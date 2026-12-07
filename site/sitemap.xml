@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://saikatnjm.github.io/apiferry/</loc></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/install.html</loc></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/connect.html</loc></url>
   <url><loc>https://saikatnjm.github.io/apiferry/benchmarks.html</loc></url>
   <url><loc>https://saikatnjm.github.io/apiferry/vs-postman.html</loc></url>
   <url><loc>https://saikatnjm.github.io/apiferry/vs-insomnia.html</loc></url>

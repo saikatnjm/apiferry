@@ -35,9 +35,10 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, ext: "" }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, ext: "" }   # Raspberry Pi 4/5, ARM servers
           - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe" }
           - { os: macos-latest, target: aarch64-apple-darwin, ext: "" }
-          - { os: macos-13, target: x86_64-apple-darwin, ext: "" }
+          - { os: macos-latest, target: x86_64-apple-darwin, ext: "" }            # Intel Macs, cross-built on Apple Silicon
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +47,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: "${{ matrix.target }}" }
       - uses: Swatinem/rust-cache@v2
+        with: { key: "${{ matrix.target }}" }
       - run: cargo build --release -p apiferry-server --target ${{ matrix.target }}
       - shell: bash
         run: |
@@ -60,10 +62,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, args: "" }
-          - { os: windows-latest, args: "" }
-          - { os: macos-latest, args: "--target aarch64-apple-darwin" }
-          - { os: macos-13, args: "--target x86_64-apple-darwin" }
+          - { os: ubuntu-22.04, args: "", targets: "" }
+          - { os: windows-latest, args: "", targets: "" }
+          - { os: macos-latest, args: "--target aarch64-apple-darwin", targets: "aarch64-apple-darwin" }
+          - { os: macos-latest, args: "--target x86_64-apple-darwin", targets: "x86_64-apple-darwin" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -74,8 +76,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.targets }}" }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: crates/desktop }
+        with: { workspaces: crates/desktop, key: "${{ matrix.targets }}" }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: tauri-apps/tauri-action@v0
@@ -96,6 +99,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { pattern: "server-*", path: dist, merge-multiple: true }
+      - run: cd dist && sha256sum apiferry-server-* > SHA256SUMS   # checked by install.sh / install.ps1
       - uses: softprops/action-gh-release@v2
         with:
           draft: true

@@ -23,10 +23,23 @@ and every save syncs to your whole team instantly.
 
 ## Run the server (2 minutes)
 
-### Option A: single binary
+**Step-by-step guides:** [Install](https://saikatnjm.github.io/apiferry/install.html) (server + desktop app, every OS) ·
+[Connect to a server](https://saikatnjm.github.io/apiferry/connect.html) (team address, invites, firewall, HTTPS, troubleshooting)
 
-1. Download `apiferry-server` for your OS from Releases (or build it, see below).
-2. Run it:
+### Option A: one command
+
+```bash
+# Linux / macOS (add  -s -- --service  to start on boot)
+curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh
+```
+```powershell
+# Windows (PowerShell)
+irm https://saikatnjm.github.io/apiferry/install.ps1 | iex
+```
+
+Or download `apiferry-server` for your OS from [Releases](https://github.com/saikatnjm/apiferry/releases/latest) (or build it, see below). Then:
+
+1. Run it:
    ```bash
    ./apiferry-server
    ```
@@ -37,8 +50,8 @@ and every save syncs to your whole team instantly.
      local:  http://localhost:8080
      team:   http://192.168.1.10:8080   <- share this with your team
    ```
-3. Open the link and **create the admin account**. The first account is the administrator.
-4. Add teammates from the user menu → **Users**, then create a team from **Workspaces → Create team workspace** and add them as members.
+2. Open the link and **create the admin account**. The first account is the administrator.
+3. Add teammates from the user menu → **Users**, then create a team from **Workspaces → Create team workspace** and add them as members.
 
 Options: `--port 8080`, `--host 0.0.0.0`, `--data ./apiferry-data`, `--allow-signup`
 (or the env vars `APIFERRY_PORT`, `APIFERRY_HOST`, `APIFERRY_DATA`, `APIFERRY_ALLOW_SIGNUP`, `APIFERRY_USERS_CREATE_TEAMS`).

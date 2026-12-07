@@ -200,3 +200,30 @@ nav.top .links a.on { color: var(--text); }
 .code { background: #070a12; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; font: 13.5px/1.7 var(--mono); overflow-x: auto; color: #cfd7e6; }
 .code .kw { color: #c792ea; } .code .ty { color: #82aaff; } .code .cm { color: #637087; } .code .st { color: #c3e88d; }
 @media (max-width: 860px) { .hero2 { grid-template-columns: 1fr; padding-top: 50px; } }
+
+/* ---------- install / connect guides ---------- */
+.ostabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; }
+.ostabs button { font: 600 14px var(--font, inherit); color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 8px 16px; cursor: pointer; }
+.ostabs button.on { color: #05070d; background: var(--us); border-color: transparent; }
+.ospanel { display: none; } .ospanel.on { display: block; }
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; }
+.steps > li { counter-increment: s; position: relative; padding: 0 0 22px 46px; }
+.steps > li::before { content: counter(s); position: absolute; left: 0; top: -2px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  font: 700 14px var(--mono); color: #05070d; background: var(--us); }
+.steps > li:not(:last-child)::after { content: ""; position: absolute; left: 14px; top: 32px; bottom: 4px; width: 2px; background: var(--line); }
+.steps h3 { margin: 0 0 6px; font-size: 17px; }
+.steps p { margin: 0 0 8px; color: var(--muted); }
+.cmd { position: relative; background: #070a12; border: 1px solid var(--line); border-radius: 12px; padding: 12px 84px 12px 16px; font: 13.5px/1.6 var(--mono); color: #e6ecf7; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmdwrap { position: relative; }
+.cmdwrap .copy { position: absolute; right: 8px; top: 8px; font: 600 12px var(--font, inherit); color: var(--text); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+.cmdwrap .copy:hover { border-color: rgba(34,211,238,.5); }
+.note { border-left: 3px solid #fbbf24; background: rgba(251,191,36,.06); padding: 10px 14px; border-radius: 0 10px 10px 0; color: var(--muted); font-size: 14.5px; margin: 10px 0; }
+.note b { color: var(--text); }
+.guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.guide-grid .card h3 { margin-top: 0; }
+.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.toc a { font-size: 14px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.toc a:hover { color: var(--text); }
+.faq details { border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin: 10px 0; background: var(--panel); }
+.faq summary { cursor: pointer; font-weight: 600; }
+.faq p, .faq ul { color: var(--muted); margin: 8px 0 0; }

@@ -32,7 +32,7 @@ def page(file, title, desc, body, script=""):
 <nav class="top">
   <div class="wrap">
     <a href="index.html" style="display:flex;gap:10px;align-items:center;color:var(--text)">{LOGO}<b>Apiferry</b></a>
-    <div class="links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="{REPO}" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="index.html#get">Get it — free</a></div>
+    <div class="links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="connect.html">Connect</a><a href="{REPO}" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
   </div>
 </nav>
 {body}
@@ -78,7 +78,7 @@ GET = '''
           <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
           <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
         </ul>
-        <div class="cta" style="justify-content:flex-start"><a class="btn primary" href="https://github.com/saikatnjm/apiferry">Star it on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
+        <div class="cta" style="justify-content:flex-start"><a class="btn primary" href="install.html">Install guide</a><a class="btn" href="connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
       </div>
     </div>
   </section>'''
@@ -102,7 +102,7 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
     <span class="crab rv">🦀 Open-source Postman alternative · written in Rust · free</span>
     <h1 class="rv">The API client you already know.<br><span class="grad">Rewritten in Rust.</span></h1>
     <p class="lead rv">A Postman-style interface you already know how to use: collections, folders, environments, <code>{{variables}}</code> and the same shortcuts. Your Postman habits work on day one. It just weighs <b data-x="disk">—</b> less on disk and starts before you finish blinking.</p>
-    <div class="cta rv"><a class="btn primary" href="#get">Get it free</a><a class="btn" href="benchmarks.html">See every number →</a></div>
+    <div class="cta rv"><a class="btn primary" href="install.html">Install it free</a><a class="btn" href="benchmarks.html">See every number →</a></div>
   </div>
   <div class="term big rv"><div class="bar3"><i></i><i></i><i></i><span>same PC · real measurements</span></div><pre data-term="hero"></pre></div>
 </header>
@@ -382,7 +382,214 @@ st.emit(<span class="ty">Event</span>::ItemUpserted { team_id, item: next.clone(
     <div class="card rv" id="breakdown"></div>
   </section>
 ''' + MORE + GET + "\n</main>", SETUP_TERM)
-PAGES = ["index.html", "benchmarks.html", "vs-postman.html", "vs-insomnia.html", "why-rust.html"]
+
+# ------------------------------------------------------------------ install
+REL = REPO + "/releases/latest"
+page("install.html", "Install Apiferry — desktop app, browser and server",
+     "How to install the Apiferry Postman alternative on Windows, macOS and Linux: desktop app, browser, and the self-hosted team server in one command.",
+     f"""
+<main class="wrap">
+  <header class="page-hero">
+    <div class="eyebrow rv">Install</div>
+    <h1 class="rv">Up and running in <span class="grad">two minutes.</span></h1>
+    <p class="lead rv">Apiferry has two parts. The <b>server</b> stores your collections and syncs your team. The <b>client</b> is the app you work in: a desktop app, or simply your browser. Everything is free.</p>
+    <div class="toc rv"><a href="#which">Which do I need?</a><a href="#server">1 · Server</a><a href="#client">2 · Client</a><a href="#update">Update &amp; uninstall</a><a href="connect.html">Connect to a server →</a></div>
+  </header>
+
+  <section id="which" style="padding-top:50px">
+    <h2 class="rv">Which do I need?</h2>
+    <div class="guide-grid">
+      <div class="card rv"><h3>🙋 Just me</h3><p class="small">Install the <b>server</b> on your own PC and open it in your browser. Nothing leaves your machine. Add the desktop app if you like.</p></div>
+      <div class="card rv"><h3>👥 My team, office network</h3><p class="small">One person installs the <b>server</b> on a PC or box everyone can reach. Everyone else installs only the <b>desktop app</b> (or uses a browser) and connects to it.</p></div>
+      <div class="card rv"><h3>🌍 My team, over the internet</h3><p class="small">Same as above, then put the server behind free HTTPS. See <a href="connect.html#internet">Connect → over the internet</a>.</p></div>
+    </div>
+    <p class="note rv"><b>My team already has a server.</b> Skip to <a href="#client">step 2</a>: install the desktop app and enter the address your admin gave you.</p>
+  </section>
+
+  <section id="server">
+    <div class="eyebrow rv">Step 1</div>
+    <h2 class="rv">Install the <span class="grad">server</span></h2>
+    <p class="sub rv">One 13 MB program with the web app built in. No database server, no Node, no admin rights needed.</p>
+    <div class="card rv">
+      <div class="ostabs" data-ostabs="srv"><button data-os="linux">🐧 Linux</button><button data-os="mac"> macOS</button><button data-os="windows">🪟 Windows</button><button data-os="docker">🐳 Docker</button></div>
+
+      <div class="ospanel" data-group="srv" data-os="linux"><ol class="steps">
+        <li><h3>Install</h3><p>Downloads the right build for your CPU (Intel/AMD or ARM, Raspberry Pi included) and checks its SHA-256.</p>
+          <pre class="cmd">curl -fsSL {SITE_URL}install.sh | sh</pre>
+          <p>Want it to start by itself after a reboot? Add <code>--service</code>:</p>
+          <pre class="cmd">curl -fsSL {SITE_URL}install.sh | sh -s -- --service</pre></li>
+        <li><h3>Start it</h3><pre class="cmd">apiferry-server</pre><p>It prints a local address, a <b>team address</b> to share, and a one-time <b>setup code</b>.</p></li>
+        <li><h3>Create the admin account</h3><p>Open the address, then create the first account using the setup code. That account is the admin.</p></li>
+      </ol></div>
+
+      <div class="ospanel" data-group="srv" data-os="mac"><ol class="steps">
+        <li><h3>Install</h3><p>Works on Apple Silicon and Intel Macs.</p><pre class="cmd">curl -fsSL {SITE_URL}install.sh | sh</pre></li>
+        <li><h3>Start it</h3><pre class="cmd">apiferry-server</pre><p>If macOS asks whether to accept incoming connections, click <b>Allow</b> so teammates can reach it.</p></li>
+        <li><h3>Create the admin account</h3><p>Open the address it prints and use the <b>setup code</b> it shows.</p></li>
+      </ol></div>
+
+      <div class="ospanel" data-group="srv" data-os="windows"><ol class="steps">
+        <li><h3>Install</h3><p>In <b>PowerShell</b> (no admin needed):</p><pre class="cmd">irm {SITE_URL}install.ps1 | iex</pre>
+          <p>Or download <code>apiferry-server-x86_64-pc-windows-msvc.exe</code> from <a href="{REL}">the latest release</a> and run it.</p></li>
+        <li><h3>Start it</h3><p>Open a <b>new</b> terminal (so it sees the updated PATH):</p><pre class="cmd">apiferry-server</pre></li>
+        <li><h3>Let teammates in</h3><p>Only if other PCs will connect. Run once in an <b>admin</b> PowerShell:</p>
+          <pre class="cmd">New-NetFirewallRule -DisplayName Apiferry -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow</pre></li>
+        <li><h3>Create the admin account</h3><p>Open the address it prints and use the <b>setup code</b> it shows.</p></li>
+      </ol></div>
+
+      <div class="ospanel" data-group="srv" data-os="docker"><ol class="steps">
+        <li><h3>Build and run</h3><p>From a clone of the repository:</p>
+          <pre class="cmd">git clone {REPO}.git && cd apiferry && docker compose up -d</pre></li>
+        <li><h3>Get the setup code</h3><pre class="cmd">docker compose logs | grep "Setup code"</pre></li>
+        <li><h3>Create the admin account</h3><p>Open <code>http://&lt;server&gt;:8080</code>. Data lives in the <code>apiferry-data</code> volume.</p></li>
+      </ol></div>
+    </div>
+    <p class="small rv">Options: <code>--port 8080</code>, <code>--host 127.0.0.1</code> (only this PC), <code>--data ./apiferry-data</code>, <code>--allow-signup</code>. Running it as a system service, backups and HTTPS: <a href="{REPO}/blob/main/docs/self-hosting.md">self-hosting guide</a>.</p>
+  </section>
+
+  <section id="client">
+    <div class="eyebrow rv">Step 2</div>
+    <h2 class="rv">Get the <span class="grad">client</span></h2>
+    <p class="sub rv">Use either. Both look and work the same.</p>
+    <div class="guide-grid">
+      <div class="card rv"><h3>🌐 Browser: nothing to install</h3>
+        <p class="small">Open the server's address in Chrome, Edge, Firefox or Safari. Good for trying it out and for occasional users.</p>
+        <p class="note"><b>Note:</b> in the browser, requests are sent <b>by the server</b>. So <code>localhost</code> means the server's machine, not yours. To call APIs running on your own PC, use the desktop app.</p></div>
+      <div class="card rv"><h3>🖥️ Desktop app: recommended</h3>
+        <p class="small">Requests go straight from your PC, so <code>localhost</code> and office-network APIs just work. Small, because it uses your OS's built-in web engine.</p>
+        <p><a class="btn primary" href="{REL}">Download the latest release</a></p></div>
+    </div>
+    <div class="card rv" style="margin-top:16px">
+      <div class="ostabs" data-ostabs="app"><button data-os="windows">🪟 Windows</button><button data-os="mac"> macOS</button><button data-os="linux">🐧 Linux</button></div>
+      <div class="ospanel" data-group="app" data-os="windows"><ol class="steps">
+        <li><h3>Download</h3><p>From <a href="{REL}">the latest release</a>: <code>Apiferry_…_x64-setup.exe</code> (or the <code>.msi</code>).</p></li>
+        <li><h3>Install</h3><p>If SmartScreen says "Windows protected your PC", click <b>More info → Run anyway</b>. The app isn't code-signed yet; it's built in public by GitHub from this repository.</p></li>
+        <li><h3>Connect</h3><p>Open Apiferry, enter your <b>server URL</b>, click <b>Connect</b> and sign in. <a href="connect.html">Details →</a></p></li>
+      </ol></div>
+      <div class="ospanel" data-group="app" data-os="mac"><ol class="steps">
+        <li><h3>Download</h3><p>From <a href="{REL}">the latest release</a>: <code>Apiferry_…_aarch64.dmg</code> for Apple Silicon (M1–M4), <code>Apiferry_…_x64.dmg</code> for Intel.</p></li>
+        <li><h3>Install</h3><p>Open the <code>.dmg</code> and drag Apiferry to Applications. The app isn't notarized yet, so the first time, <b>right-click → Open</b>. If macOS says it's damaged, run:</p>
+          <pre class="cmd">xattr -dr com.apple.quarantine /Applications/Apiferry.app</pre></li>
+        <li><h3>Connect</h3><p>Enter your <b>server URL</b>, click <b>Connect</b>, sign in. <a href="connect.html">Details →</a></p></li>
+      </ol></div>
+      <div class="ospanel" data-group="app" data-os="linux"><ol class="steps">
+        <li><h3>Download</h3><p>From <a href="{REL}">the latest release</a>: <code>.deb</code> for Ubuntu, Mint and Debian, or the <code>.AppImage</code> for any distro.</p></li>
+        <li><h3>Install</h3><pre class="cmd">sudo apt install ./apiferry_*_amd64.deb</pre><p>Or for the AppImage: <code>chmod +x Apiferry*.AppImage</code> and run it.</p></li>
+        <li><h3>Connect</h3><p>Enter your <b>server URL</b>, click <b>Connect</b>, sign in. <a href="connect.html">Details →</a></p></li>
+      </ol></div>
+    </div>
+  </section>
+
+  <section id="update">
+    <h2 class="rv">Update &amp; uninstall</h2>
+    <div class="guide-grid">
+      <div class="card rv"><h3>Update the server</h3><p class="small">Run the install command again, then restart the server. Your data stays where it is, and the database upgrades itself.</p></div>
+      <div class="card rv"><h3>Back up</h3><p class="small">Everything is one file: <code>apiferry-data/apiferry.db</code>. Copy it while the server is stopped.</p></div>
+      <div class="card rv"><h3>Uninstall</h3><p class="small">Delete <code>apiferry-server</code> (Linux/macOS: <code>~/.local/bin</code>, Windows: <code>%LOCALAPPDATA%\\Programs\\Apiferry</code>) and the data folder. With <code>--service</code>: <code>systemctl --user disable --now apiferry</code> first.</p></div>
+    </div>
+  </section>
+""" + GET.replace('id="get"', 'id="get-more"') + "\n</main>", SETUP_TERM)
+
+# ------------------------------------------------------------------ connect
+page("connect.html", "Connect to an Apiferry server — office network, internet, invites",
+     "How to connect the Apiferry desktop app or a browser to your team's server: finding the address, invite links, firewalls, HTTPS over the internet, and fixing common problems.",
+     f"""
+<main class="wrap">
+  <header class="page-hero">
+    <div class="eyebrow rv">Connect</div>
+    <h1 class="rv">Connect to <span class="grad">your team's server.</span></h1>
+    <p class="lead rv">Everything you need to get from "the server is running" to "the whole team is in": the address, invites, firewalls, the internet, and what to do when it doesn't connect.</p>
+    <div class="toc rv"><a href="#address">The address</a><a href="#app">Desktop app</a><a href="#browser">Browser</a><a href="#invite">Invite your team</a><a href="#lan">Office network</a><a href="#internet">Over the internet</a><a href="#ai">Claude / AI</a><a href="#trouble">Troubleshooting</a></div>
+  </header>
+
+  <section id="address" style="padding-top:50px">
+    <h2 class="rv">1 · Find the server address</h2>
+    <p class="sub rv">When the server starts, it prints two addresses:</p>
+    <div class="term rv"><div class="bar3"><i></i><i></i><i></i><span>server console</span></div><pre>  Apiferry server 0.1.0
+  data:   /home/you/apiferry-data
+  local:  <span class="t-us">http://localhost:8080</span>
+  team:   <span class="ok">http://192.168.1.20:8080</span>   <span class="dim">&lt;- share this with your team</span>
+
+  First run: open the link above and create the admin account.
+  Setup code: K7MPQ2XR   <span class="dim">(asked for once, so nobody else can claim this server)</span></pre></div>
+    <p class="rv">The <b>team</b> address is the server PC's address on your network. If it changes after a reboot, ask your network admin to give that PC a fixed (reserved) address, or use one of the <a href="#internet">internet options</a>, which give you a name that never changes.</p>
+  </section>
+
+  <section id="app">
+    <h2 class="rv">2 · Connect the desktop app</h2>
+    <div class="card rv"><ol class="steps">
+      <li><h3>Enter the server URL</h3><p>On first start, the app asks for the <b>Server URL</b>. Paste the team address, e.g. <code>http://192.168.1.20:8080</code> or <code>https://api.yourcompany.com</code>, and click <b>Connect</b>.</p></li>
+      <li><h3>Sign in, or create the first account</h3><p>On a brand-new server you'll see <b>Create the admin account</b>. Enter the <b>setup code</b> from the server console. Otherwise, sign in with the account your admin created or the one you made from an invite link.</p></li>
+      <li><h3>Work</h3><p>Requests are sent <b>from your own PC</b>, so <code>localhost</code> and internal APIs work. The status bar shows "Requests sent from this PC".</p></li>
+    </ol>
+    <p class="small">Switching servers: user menu → <b>Sign out</b>, then enter the new URL.</p></div>
+  </section>
+
+  <section id="browser">
+    <h2 class="rv">3 · Or use a browser</h2>
+    <div class="card rv"><p>Open the team address in any browser and sign in. Nothing to install.</p>
+    <p class="note"><b>Good to know:</b> from the browser, requests are sent <b>by the server</b> ("Requests sent via server" in the status bar). So <code>http://localhost:3000</code> means port 3000 <b>on the server machine</b>. To test an API running on your own PC, use the desktop app, or your PC's network address instead of <code>localhost</code>.</p></div>
+  </section>
+
+  <section id="invite">
+    <h2 class="rv">4 · Invite your team</h2>
+    <div class="card rv"><ol class="steps">
+      <li><h3>Create a team</h3><p><b>Workspaces → Create team workspace</b>. Your personal "My Workspace" stays private.</p></li>
+      <li><h3>Make an invite link</h3><p>In the team, click <b>👥 Invite</b>. Under <b>Invite link</b>, pick the role (Viewer, Editor or Admin) and click <b>Create invite link</b>. It's copied for you. A link works for 7 days and up to 25 people.</p></li>
+      <li><h3>Send it</h3><p>Teammates open the link in a browser, then sign in or create their account right there, and they're in. Desktop users then sign in from the app with that account.</p></li>
+      <li><h3>Manage</h3><p>Revoke a link any time. Change roles from the team dialog. Admins can also add accounts directly: user menu → <b>Users (admin)</b>.</p></li>
+    </ol>
+    <p class="small">Roles: <b>Viewer</b> can read and send, <b>Editor</b> can change requests, <b>Admin</b> manages members, <b>Owner</b> owns the team.</p></div>
+  </section>
+
+  <section id="lan">
+    <h2 class="rv">5 · Same office network</h2>
+    <p class="sub rv">Teammates on the same Wi-Fi or LAN connect straight to the team address. If they can't, the server PC's firewall is usually blocking port 8080. Allow it once:</p>
+    <div class="card rv">
+      <div class="ostabs" data-ostabs="fw"><button data-os="windows">🪟 Windows</button><button data-os="linux">🐧 Ubuntu / Mint</button><button data-os="mac"> macOS</button></div>
+      <div class="ospanel" data-group="fw" data-os="windows"><p>In an <b>admin</b> PowerShell on the server PC:</p><pre class="cmd">New-NetFirewallRule -DisplayName Apiferry -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow</pre><p class="small">Also make sure the network is set to <b>Private</b>, not Public, in Windows settings.</p></div>
+      <div class="ospanel" data-group="fw" data-os="linux"><p>Only needed if the firewall (ufw) is on:</p><pre class="cmd">sudo ufw allow 8080/tcp</pre></div>
+      <div class="ospanel" data-group="fw" data-os="mac"><p>Click <b>Allow</b> when macOS asks about incoming connections. If you missed it: System Settings → Network → Firewall → Options, and allow <code>apiferry-server</code>.</p></div>
+    </div>
+  </section>
+
+  <section id="internet">
+    <h2 class="rv">6 · Over the internet, with HTTPS (free)</h2>
+    <p class="sub rv">For teammates outside the office. Pick one. All three are free and give you HTTPS. Once you have one, start the server with <code>--host 127.0.0.1</code> so it's only reachable through it.</p>
+    <div class="guide-grid">
+      <div class="card rv"><h3>☁️ Cloudflare Tunnel</h3><p class="small">No open ports and no public IP needed. Works from an office PC behind a router.</p><pre class="cmd">cloudflared tunnel --url http://localhost:8080</pre><p class="small">That gives a quick test address. For a permanent one on your own domain, see the <a href="{REPO}/blob/main/docs/self-hosting.md#a-cloudflare-tunnel-no-open-ports-no-public-ip-needed">guide</a>.</p></div>
+      <div class="card rv"><h3>🔒 Tailscale (private)</h3><p class="small">Team-only, nothing exposed to the public internet. Install Tailscale on the server and on each teammate's PC (free for small teams), then connect to <code>http://&lt;server-name&gt;:8080</code>.</p><pre class="cmd">tailscale serve --bg 8080</pre><p class="small">That adds HTTPS inside your tailnet.</p></div>
+      <div class="card rv"><h3>🌐 Caddy (own server)</h3><p class="small">On a VPS with a domain pointing at it, Caddy gets and renews the certificate by itself. Two lines in the Caddyfile:</p><pre class="cmd">api.example.com {{
+    reverse_proxy 127.0.0.1:8080
+}}</pre></div>
+    </div>
+    <p class="note rv"><b>Public server checklist:</b> keep <code>--allow-signup</code> off and use invite links; always use HTTPS; listen on <code>127.0.0.1</code> behind the tunnel or proxy. Login throttling and hashed passwords and tokens are built in.</p>
+  </section>
+
+  <section id="ai">
+    <h2 class="rv">7 · Connect Claude and other AI tools</h2>
+    <div class="card rv"><p>Create a token in <b>⚙ Settings → AI / MCP · API tokens</b>. Apiferry shows the exact command, for example:</p>
+      <pre class="cmd">claude mcp add --transport http apiferry https://your-server/mcp --header "Authorization: Bearer af_…"</pre>
+      <p class="small">More: <a href="{REPO}/blob/main/docs/mcp.md">MCP guide</a>.</p></div>
+  </section>
+
+  <section id="trouble" class="faq">
+    <h2 class="rv">Troubleshooting</h2>
+    <details class="rv"><summary>"Can't reach the server" in the app</summary><ul>
+      <li>Check the URL starts with <code>http://</code> or <code>https://</code> and includes the port (<code>:8080</code>).</li>
+      <li>Open the same URL in a browser on that PC. If that fails too, it's the network, not the app.</li>
+      <li>Is the server running? Was it started with <code>--host 127.0.0.1</code>? That only accepts connections from the server PC itself.</li>
+      <li>Firewall on the server PC: see <a href="#lan">Office network</a>.</li></ul></details>
+    <details class="rv"><summary>It works on the server PC but not from other PCs</summary><p>Almost always the firewall, or the server PC's network set to "Public" on Windows. Also check that both PCs are on the same network (guest Wi-Fi is often isolated).</p></details>
+    <details class="rv"><summary>The team address changed after a reboot</summary><p>Reserve a fixed IP for the server PC in your router, or use Tailscale or Cloudflare Tunnel, which give a name that never changes.</p></details>
+    <details class="rv"><summary>My request to <code>localhost</code> fails in the browser</summary><p>In the browser, requests are sent by the server, so <code>localhost</code> is the server PC. Use the desktop app, or your PC's IP address.</p></details>
+    <details class="rv"><summary>I lost the setup code</summary><p>It's printed every time the server starts until the first account exists. Restart the server and look at its output (<code>journalctl --user -u apiferry</code> if you used <code>--service</code>, <code>docker compose logs</code> for Docker).</p></details>
+    <details class="rv"><summary>I forgot my password</summary><p>An admin can reset it from <b>Users (admin)</b>. Signed in already? <b>⚙ Settings → Account → Change password</b>; that also signs out your other devices.</p></details>
+    <details class="rv"><summary>"Too many attempts"</summary><p>After 10 failed sign-ins in 15 minutes, that email is paused for a while, to stop password guessing. Wait 15 minutes.</p></details>
+  </section>
+""" + MORE + "\n</main>")
+
+PAGES = ["index.html", "install.html", "connect.html", "benchmarks.html", "vs-postman.html", "vs-insomnia.html", "why-rust.html"]
 with open(os.path.join(SITE, "sitemap.xml"), "w") as f:
     f.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n')
     for p in PAGES:

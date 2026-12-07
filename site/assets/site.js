@@ -139,3 +139,28 @@
 
   console.log("%c\n   _          _  __\n  /_\\  _ __  (_)/ _|___ _ _ _ _ _  _\n / _ \\| '_ \\ | |  _/ -_) '_| '_| || |\n/_/ \\_\\ .__/ |_|_| \\___|_| |_|  \\_, |\n      |_|                       |__/\n   (\\_/)  slow sloth, fast client  🦀\n   (o.o)  https://buymeacoffee.com/njmsaikat\n", "color:#22d3ee;font-family:monospace");
 })();
+
+/* guides: copy buttons on commands, OS tabs (preselects your OS) */
+(function () {
+  document.querySelectorAll(".cmd").forEach((pre) => {
+    const b = document.createElement("button");
+    b.className = "copy"; b.type = "button"; b.textContent = "Copy";
+    b.onclick = async () => {
+      const text = pre.textContent.trim();
+      try { await navigator.clipboard.writeText(text); } catch { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+      b.textContent = "Copied ✓"; setTimeout(() => (b.textContent = "Copy"), 1500);
+    };
+    const w = document.createElement("div"); w.className = "cmdwrap";
+    pre.before(w); w.append(pre, b);
+  });
+  const ua = navigator.userAgent, mine = /Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "mac" : "linux";
+  document.querySelectorAll("[data-ostabs]").forEach((group) => {
+    const panels = document.querySelectorAll(`.ospanel[data-group="${group.dataset.ostabs}"]`);
+    const show = (os) => {
+      group.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.os === os));
+      panels.forEach((p) => p.classList.toggle("on", p.dataset.os === os));
+    };
+    group.querySelectorAll("button").forEach((b) => (b.onclick = () => show(b.dataset.os)));
+    show(group.querySelector(`[data-os="${mine}"]`) ? mine : group.querySelector("button").dataset.os);
+  });
+})();
