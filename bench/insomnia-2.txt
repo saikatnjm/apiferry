@@ -1,0 +1,5 @@
+run 1: window 1.81s  ready 7.71s  idle PSS 727 MB  peak RSS 1135 MB  processes 7  idle CPU 2.7%
+run 2: window 1.35s  ready 7.89s  idle PSS 688 MB  peak RSS 1148 MB  processes 7  idle CPU 2.9%
+run 3: window 1.36s  ready 1.63s  idle PSS 732 MB  peak RSS 1144 MB  processes 7  idle CPU 30.7%
+
+Insomnia (median of 3): window 1.36s, ready 7.71s, idle memory 727 MB PSS, peak 1144 MB RSS, 7 processes, idle CPU 2.9% of a core

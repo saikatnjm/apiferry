@@ -4,15 +4,92 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Apiferry</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%23f26b3a' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%23f26b3a'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%23f26b3a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <script>document.documentElement.dataset.theme = localStorage.getItem("af.theme") || "dark";</script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <script>
+    (function () {
+      var d = document.documentElement, ls = localStorage;
+      d.dataset.theme = ls.getItem("af.theme") || "dark";
+      d.dataset.glow = ls.getItem("af.glow") || "on";
+      d.dataset.intro = ls.getItem("af.intro") || "on";
+    })();
+  </script>
+  <style>
+    /* Opening animation: pure CSS + SVG, about 1.3 s, removed from the page when done (zero cost afterwards).
+       Off in Settings → Appearance, and skipped for "reduce motion". Click or any key skips it. */
+    #splash { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: #070a12; color: #e6ecf7;
+      font-family: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, Menlo, monospace; transition: opacity .35s ease; }
+    [data-theme="light"] #splash, [data-theme="paper"] #splash { background: #f7f9fc; color: #1c2434; }
+    [data-intro="off"] #splash { display: none; }
+    #splash.out { opacity: 0; pointer-events: none; }
+    #splash .box { display: grid; justify-items: center; gap: 14px; }
+    #splash svg { width: 240px; height: 120px; overflow: visible; }
+    #splash .wave { fill: none; stroke: url(#sg); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 260; stroke-dashoffset: 260; animation: sp-draw .7s ease-out forwards; }
+    #splash .wave2 { opacity: .35; animation-delay: .12s; }
+    #splash .ship { transform: translateX(-150px); opacity: 0; animation: sp-sail .75s cubic-bezier(.2,.9,.25,1) .15s forwards; }
+    #splash .hull { fill: url(#sg); }
+    #splash .cargo rect { rx: 2.5; }
+    #splash .cargo g { opacity: 0; transform: translateY(-34px); animation: sp-drop .32s cubic-bezier(.3,1.5,.5,1) forwards; }
+    #splash .cargo g:nth-child(1) { animation-delay: .6s; } #splash .cargo g:nth-child(2) { animation-delay: .72s; } #splash .cargo g:nth-child(3) { animation-delay: .84s; }
+    #splash .cargo text { font: 700 7px "JetBrains Mono", Consolas, Menlo, monospace; fill: #070a12; text-anchor: middle; }
+    #splash .word { font-size: 26px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; overflow: hidden; width: 0; border-right: 2px solid #22d3ee;
+      animation: sp-type .45s steps(8) .55s forwards, sp-caret .5s steps(1) 1.05s 3; }
+    #splash .word b { background: linear-gradient(90deg, #22d3ee, #a78bfa); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    #splash .line { font-size: 12px; opacity: 0; color: #8a97b3; animation: sp-fade .3s ease .95s forwards; }
+    #splash .line i { font-style: normal; color: #34d399; }
+    @keyframes sp-draw { to { stroke-dashoffset: 0; } }
+    @keyframes sp-sail { to { transform: none; opacity: 1; } }
+    @keyframes sp-drop { to { transform: none; opacity: 1; } }
+    @keyframes sp-type { to { width: 8.4ch; } }
+    @keyframes sp-caret { 50% { border-color: transparent; } }
+    @keyframes sp-fade { to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { #splash { display: none; } }
+  </style>
   <link rel="stylesheet" href="/__CSS__" />
   <link rel="preload" href="/__WASM__" as="fetch" type="application/wasm" crossorigin />
 </head>
 <body>
+  <div id="splash" aria-hidden="true">
+    <div class="box">
+      <svg viewBox="0 0 240 120">
+        <defs><linearGradient id="sg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs>
+        <g class="ship">
+          <g class="cargo">
+            <g><rect x="78" y="46" width="26" height="16" fill="#6bdd9a"/><text x="91" y="57">GET</text></g>
+            <g><rect x="107" y="46" width="28" height="16" fill="#ffe47e"/><text x="121" y="57">POST</text></g>
+            <g><rect x="138" y="46" width="26" height="16" fill="#74aef6"/><text x="151" y="57">PUT</text></g>
+          </g>
+          <path class="hull" d="M58 64 H184 L172 84 H70 Z"/>
+          <circle cx="92" cy="74" r="2.2" fill="#070a12" opacity=".55"/><circle cx="106" cy="74" r="2.2" fill="#070a12" opacity=".55"/><circle cx="120" cy="74" r="2.2" fill="#070a12" opacity=".55"/><circle cx="134" cy="74" r="2.2" fill="#070a12" opacity=".55"/><circle cx="148" cy="74" r="2.2" fill="#070a12" opacity=".55"/>
+        </g>
+        <path class="wave" d="M10 92 q15 -9 30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0"/>
+        <path class="wave wave2" d="M25 104 q15 -7 30 0 t30 0 t30 0 t30 0 t30 0 t30 0"/>
+      </svg>
+      <div class="word"><b>apiferry</b></div>
+      <div class="line" id="splash-line">› ferrying your requests <i>✓</i></div>
+    </div>
+  </div>
   <script type="module">
     import init from "/__JS__";
-    init({ module_or_path: "/__WASM__" });
+    const t0 = performance.now(), MIN = 1300;
+    const splash = document.getElementById("splash");
+    let gone = false;
+    const hide = () => {
+      if (gone || !splash) return; gone = true;
+      splash.classList.add("out");
+      setTimeout(() => splash.remove(), 380);
+    };
+    if (splash) {
+      // never hold the user back: any click or key skips the intro
+      splash.addEventListener("click", hide);
+      addEventListener("keydown", hide, { once: true });
+      if (document.documentElement.dataset.intro === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches) hide();
+    }
+    init({ module_or_path: "/__WASM__" }).then(() => {
+      // real load time, from navigation start to a running app (shown in the intro and the status bar)
+      window.afLoadMs = window.afLoadMs || Math.round(performance.now());
+      const l = document.getElementById("splash-line");
+      if (l) l.innerHTML = `🦀 ready in ${window.afLoadMs} ms <i>✓</i>`;
+    }).finally(() => setTimeout(hide, Math.max(0, MIN - (performance.now() - t0))));
   </script>
 </body>
 </html>

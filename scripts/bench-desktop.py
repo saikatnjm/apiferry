@@ -7,7 +7,9 @@
 
 For each of RUNS cold-ish launches it records:
   window   - launch -> first top-level window whose title contains the name
-  ready    - launch -> the app's whole process tree goes quiet (CPU < 2% for 2 s)
+  ready    - launch -> the window exists and the whole process tree has settled
+             (average CPU under SETTLE of one core over the next 1.5 s; Electron apps
+             never drop to zero, so the bar is "settled", not "silent")
   idle mem - total PSS of the process tree after IDLE_S seconds of idling
              (PSS splits shared pages fairly, so shared libraries are not double-counted)
   peak RSS - largest summed RSS seen during the run (an upper bound)
@@ -19,6 +21,8 @@ import os, signal, subprocess, sys, time, statistics
 
 RUNS = int(os.environ.get("RUNS", "3"))
 IDLE_S = int(os.environ.get("IDLE_S", "30"))
+SETTLE = float(os.environ.get("SETTLE", "0.10"))  # cores
+POLL = 0.25  # seconds; light polling so the measurer doesn't skew the result
 TIMEOUT_S = 90
 TICK = os.sysconf("SC_CLK_TCK")
 
@@ -85,28 +89,35 @@ def run_once(name, cmd):
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     window = ready = None
     peak_rss = 0
-    quiet_since, last_cpu, last_t = None, 0, t0
+    samples = []  # (seconds since launch, cores busy over the last poll)
+    last_cpu, last_t = 0, t0
     while time.monotonic() - t0 < TIMEOUT_S:
-        time.sleep(0.1)
+        time.sleep(POLL if window is not None else 0.1)
         now = time.monotonic()
         pids = tree(proc.pid)
         peak_rss = max(peak_rss, sum(rollup(p, "Rss") for p in pids))
         if window is None and has_window(name):
             window = now - t0
         cpu = cpu_ticks(pids)
-        busy = (cpu - last_cpu) / TICK / max(now - last_t, 1e-3)
+        samples.append((last_t - t0, (cpu - last_cpu) / TICK / max(now - last_t, 1e-3)))
         last_cpu, last_t = cpu, now
-        if window is not None and ready is None:
-            if busy < 0.02:
-                quiet_since = quiet_since or now
-                if now - quiet_since >= 2.0:
-                    ready = quiet_since - t0
-            else:
-                quiet_since = None
+        if window is not None:
+            # earliest moment after the window appeared where the next 1.5 s average under SETTLE
+            for i, (ts, _) in enumerate(samples):
+                if ts < window - 0.1:
+                    continue
+                win = [b for (u, b) in samples[i:] if u < ts + 1.5]
+                if samples[-1][0] >= ts + 1.5 and win and sum(win) / len(win) < SETTLE:
+                    ready = ts
+                    break
         if ready is not None:
             break
+    # idle CPU: how much the app burns while you are not touching it (laptop battery, fans)
+    pids = tree(proc.pid)
+    c0, i0 = cpu_ticks(pids), time.monotonic()
     time.sleep(IDLE_S)
     pids = tree(proc.pid)
+    idle_cpu = (cpu_ticks(pids) - c0) / TICK / max(time.monotonic() - i0, 1e-3) * 100  # % of one core
     idle_pss = sum(rollup(p, "Pss") for p in pids)
     peak_rss = max(peak_rss, sum(rollup(p, "Rss") for p in pids))
     nproc = len(pids)
@@ -124,7 +135,11 @@ def run_once(name, cmd):
         except OSError:
             pass
     time.sleep(3)
-    return window, ready, idle_pss / 1024, peak_rss / 1024, nproc
+    with open(os.environ.get("BENCH_LOG", "/dev/null"), "a") as log:
+        import json
+        log.write(json.dumps({"app": name, "window": window, "ready": ready, "idle_pss_mb": idle_pss / 1024,
+                              "peak_rss_mb": peak_rss / 1024, "processes": nproc, "idle_cpu_pct": idle_cpu, "settle": SETTLE, "idle_s": IDLE_S}) + "\n")
+    return window, ready, idle_pss / 1024, peak_rss / 1024, nproc, idle_cpu
 
 
 def main():
@@ -136,8 +151,8 @@ def main():
     for i in range(RUNS):
         r = run_once(name, cmd)
         rows.append(r)
-        w, rd, pss, rss, n = r
-        print(f"run {i + 1}: window {w and f'{w:.2f}s'}  ready {rd and f'{rd:.2f}s'}  idle PSS {pss:.0f} MB  peak RSS {rss:.0f} MB  processes {n}", flush=True)
+        w, rd, pss, rss, n, ic = r
+        print(f"run {i + 1}: window {w and f'{w:.2f}s'}  ready {rd and f'{rd:.2f}s'}  idle PSS {pss:.0f} MB  peak RSS {rss:.0f} MB  processes {n}  idle CPU {ic:.1f}%", flush=True)
 
     def med(xs):
         xs = [x for x in xs if x is not None]
@@ -146,7 +161,7 @@ def main():
     w, rd = med(r[0] for r in rows), med(r[1] for r in rows)
     print(f"\n{name} (median of {RUNS}): window {w and f'{w:.2f}s'}, ready {rd and f'{rd:.2f}s'}, "
           f"idle memory {med(r[2] for r in rows):.0f} MB PSS, peak {med(r[3] for r in rows):.0f} MB RSS, "
-          f"{med(r[4] for r in rows):.0f} processes")
+          f"{med(r[4] for r in rows):.0f} processes, idle CPU {med(r[5] for r in rows):.1f}% of a core")
 
 
 if __name__ == "__main__":

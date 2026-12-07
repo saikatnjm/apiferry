@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apiferry benchmarks — measured against Postman and Insomnia</title>
+<meta name="description" content="Startup, memory, idle CPU and install size of Apiferry, Postman and Insomnia, measured on the same PC.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<div class="sky" aria-hidden="true"></div>
+<nav class="top">
+  <div class="wrap">
+    <a href="index.html" style="display:flex;gap:10px;align-items:center;color:var(--text)"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <div class="links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a class="gh" href="index.html#get">Get it — free</a></div>
+  </div>
+</nav>
+
+<main class="wrap">
+  <header class="page-hero">
+    <div class="eyebrow rv">Benchmarks</div>
+    <h1 class="rv">Measured, not <span class="grad">marketed.</span></h1>
+    <p class="lead rv">Same machine, same day, fresh profiles, nothing else open. Every number comes from a script in the repository that you can run yourself.</p>
+    <p class="small rv" data-machine></p>
+  </header>
+  <section style="padding-top:40px">
+    <div class="charts" data-metrics="disk,download,idle,peak,cpu,ready,procs"></div>
+  </section>
+  <section id="race">
+    <h2 class="rv">Cold start, <span class="grad">replayed.</span></h2>
+    <div class="card rv"><div class="race-head"><button class="replay" id="replay">↻ Replay</button><span class="small">launch → ready</span><span class="clock" id="clock">0.00 s</span></div><div id="lanes"></div></div>
+  </section>
+  <section>
+    <h2 class="rv">All results</h2>
+    <div class="rv" id="method-table"></div>
+  </section>
+  <section>
+    <h2 class="rv">Where Apiferry's memory <span class="grad">actually goes</span></h2>
+    <p class="sub rv">The desktop app couldn't be compiled on the test PC, so we measured the exact same pieces: the Apiferry server plus a WebKitGTK window, the engine Tauri uses on Linux. That test window is a Python script, which costs more than Tauri's small Rust shell will. We counted it anyway.</p>
+    <div class="card rv" id="breakdown"></div>
+  </section>
+  <section>
+    <h2 class="rv">The team server</h2>
+    <p class="sub rv">Measured with <code>scripts/bench.py</code>.</p>
+    <div class="stats" id="stats"></div>
+  </section>
+  <section>
+    <h2 class="rv">Method</h2>
+    <div class="card rv">
+      <ul>
+        <li><b>Ready</b>: launch until a window exists and the app's whole process tree has settled (under 10% of one core, averaged over 1.5 s). Electron apps never go fully silent, so "settled" is the fair bar.</li>
+        <li><b>Idle memory</b>: PSS of every process in the app's tree after 30 s idle. PSS splits shared pages fairly, so shared libraries aren't double-counted.</li>
+        <li><b>Idle CPU</b>: CPU time used by the whole tree over 15 s with the window open and untouched.</li>
+        <li>Two passes: memory from the first (30 s idle); first window, ready and idle CPU from a second pass on a quiet machine (15 s idle), because background load slowed some first-pass launches. Raw numbers for every run are in <code>bench/</code>.</li>
+        <li><b>Install size</b>: the unpacked app folder (Postman snap, Insomnia AppImage unpacked, Apiferry binary). Apiferry uses the web engine that ships with the OS.</li>
+        <li>Fresh profiles, signed out. Postman and Insomnia ran straight from their install folders with <code>--no-sandbox --ozone-platform=x11</code> so the script could see their windows.</li>
+      </ul>
+      <pre class="code">python3 scripts/bench-desktop.py Postman  /snap/postman/current/usr/share/postman/postman --no-sandbox --ozone-platform=x11
+python3 scripts/bench-desktop.py Insomnia ./squashfs-root/insomnia --no-sandbox --ozone-platform=x11
+python3 scripts/bench-desktop.py Apiferry python3 scripts/webview-shell.py</pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow rv">Go deeper</div>
+    <h2 class="rv">Compare it <span class="grad">yourself.</span></h2>
+    <div class="morelinks">
+      <a class="rv" href="benchmarks.html"><b>📊 Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
+      <a class="rv" href="vs-postman.html"><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
+      <a class="rv" href="vs-insomnia.html"><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
+      <a class="rv" href="why-rust.html"><b>🦀 Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
+    </div>
+  </section>
+</main>
+<div class="wrap">
+  <footer>
+    <span>🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</span>
+    <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a>
+  </footer>
+</div>
+<script src="assets/data.js"></script>
+<script src="assets/site.js"></script>
+
+</body>
+</html>

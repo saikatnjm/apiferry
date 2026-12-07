@@ -1,0 +1,5 @@
+run 1: window 3.52s  ready 32.64s  idle PSS 510 MB  peak RSS 850 MB  processes 6
+run 2: window 0.63s  ready 12.75s  idle PSS 532 MB  peak RSS 897 MB  processes 6
+run 3: window 0.58s  ready 55.86s  idle PSS 517 MB  peak RSS 879 MB  processes 6
+
+Postman (median of 3): window 0.63s, ready 32.64s, idle memory 517 MB PSS, peak 879 MB RSS, 6 processes

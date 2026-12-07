@@ -3,130 +3,150 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Apiferry — the fast, self-hosted API client for teams</title>
-<meta name="description" content="A familiar API client for your whole team, on your own server. All Rust: a 12.7 MB server that starts in 12 ms and idles at 9 MB.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%23f26b3a' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%23f26b3a'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%23f26b3a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
-<style>
-  :root { --bg:#141414; --panel:#1c1c1c; --line:#2c2c2c; --text:#e8e8e8; --muted:#9a9a9a; --accent:#f26b3a; --good:#3fb27f; }
-  @media (prefers-color-scheme: light) { :root { --bg:#fafafa; --panel:#fff; --line:#e4e4e4; --text:#1d1d1d; --muted:#666; } }
-  * { box-sizing: border-box; }
-  body { margin:0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
-  a { color: var(--accent); }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
-  header { display:flex; align-items:center; gap:10px; padding: 18px 0; }
-  header b { font-size: 18px; }
-  header nav { margin-left:auto; display:flex; gap:18px; font-size:14px; }
-  header nav a { color: var(--muted); text-decoration:none; }
-  .hero { padding: 56px 0 40px; }
-  h1 { font-size: clamp(30px, 5vw, 48px); line-height:1.15; margin: 0 0 16px; letter-spacing:-.02em; }
-  .lead { font-size: 19px; color: var(--muted); max-width: 680px; }
-  .cta { display:flex; gap:12px; margin-top: 26px; flex-wrap: wrap; }
-  .btn { padding: 10px 18px; border-radius: 8px; border:1px solid var(--line); text-decoration:none; color:var(--text); font-weight:600; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color:#fff; }
-  h2 { font-size: 26px; margin: 56px 0 8px; letter-spacing:-.01em; }
-  .sub { color: var(--muted); margin: 0 0 22px; }
-  .stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-  .stat { background: var(--panel); border:1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
-  .stat .v { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .stat .v small { font-size: 16px; color: var(--muted); font-weight: 600; }
-  .stat .k { color: var(--muted); font-size: 14px; }
-  table { width:100%; border-collapse: collapse; background: var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; font-size: 15px; }
-  th, td { text-align:left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  tr:last-child td { border-bottom: 0; }
-  td.us { font-weight: 600; }
-  .yes { color: var(--good); } .no { color: var(--muted); }
-  .scroll { overflow-x: auto; }
-  .note { font-size: 14px; color: var(--muted); margin-top: 10px; }
-  .features { display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
-  .feature { background: var(--panel); border:1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
-  .feature h3 { margin: 0 0 4px; font-size: 17px; }
-  .feature p { margin: 0; color: var(--muted); font-size: 15px; }
-  pre { background: var(--panel); border:1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x:auto; font-size: 14px; }
-  footer { margin: 70px 0 30px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; display:flex; gap: 16px; flex-wrap: wrap; }
-  footer .coffee { margin-left:auto; }
-</style>
+<title>Apiferry — the API client you already know, rewritten in Rust</title>
+<meta name="description" content="Open-source, self-hosted API client for teams, written in Rust. Measured against Postman and Insomnia on the same PC.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect x="12" y="7" width="9" height="6" rx="1.5" fill="#f26b3a" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="#f26b3a"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="#f26b3a" stroke-width="2" stroke-linecap="round"/></svg>
-    <b>Apiferry</b>
-    <nav><a href="#benchmarks">Benchmarks</a><a href="#compare">Compare</a><a href="#setup">Self-host</a></nav>
-  </header>
+<div class="sky" aria-hidden="true"></div>
+<nav class="top">
+  <div class="wrap">
+    <a href="index.html" style="display:flex;gap:10px;align-items:center;color:var(--text)"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <div class="links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a class="gh" href="index.html#get">Get it — free</a></div>
+  </div>
+</nav>
 
-  <section class="hero">
-    <h1>The API client your team already knows,<br>on your own server.</h1>
-    <p class="lead">Collections, environments, workspaces and a request editor that work the way you're used to, with live team sync on every save. Unlimited members, no per-seat plan. Written entirely in Rust, so it's fast and light on any PC.</p>
-    <div class="cta">
-      <a class="btn primary" href="#setup">Self-host in one command</a>
-      <a class="btn" href="#benchmarks">See the numbers</a>
-    </div>
-  </section>
+<header class="wrap hero2">
+  <div>
+    <span class="crab rv">🦀 Written in Rust · MIT · self-hosted · free</span>
+    <h1 class="rv">The API client you already know.<br><span class="grad">Rewritten in Rust.</span></h1>
+    <p class="lead rv">Collections, folders, environments, <code>{{variables}}</code> and the shortcuts already in your fingers. Your Postman habits work on day one. It just weighs <b data-x="disk">—</b> less on disk and starts before you finish blinking.</p>
+    <div class="cta rv"><a class="btn primary" href="#get">Get it free</a><a class="btn" href="benchmarks.html">See every number →</a></div>
+  </div>
+  <div class="term big rv"><div class="bar3"><i></i><i></i><i></i><span>same PC · real measurements</span></div><pre data-term="hero"></pre></div>
+</header>
 
-  <section id="benchmarks">
-    <h2>Benchmarks</h2>
-    <p class="sub">Release build of the server (web app included), measured with <code>scripts/bench.py</code> on an Intel Core i5-7400 (4 cores, 2017) with 8 GB RAM, Linux. Run it on your own hardware to check.</p>
-    <div class="stats">
-      <div class="stat"><div class="v">12<small> ms</small></div><div class="k">server startup</div></div>
-      <div class="stat"><div class="v">9.2<small> MB</small></div><div class="k">memory at idle</div></div>
-      <div class="stat"><div class="v">36<small> MB</small></div><div class="k">memory with a 5,000-request workspace</div></div>
-      <div class="stat"><div class="v">2.3<small> ms</small></div><div class="k">save → teammate's screen (p50, p95 3.8 ms)</div></div>
-      <div class="stat"><div class="v">158<small> ms</small></div><div class="k">import a 5,000-request collection</div></div>
-      <div class="stat"><div class="v">68<small> ms</small></div><div class="k">load a 5,050-item workspace</div></div>
-      <div class="stat"><div class="v">12.7<small> MB</small></div><div class="k">whole server, one file</div></div>
-      <div class="stat"><div class="v">465<small> KB</small></div><div class="k">web app download (gzipped)</div></div>
-    </div>
-  </section>
+<main class="wrap">
+  <div class="multis">
+    <div class="multi rv"><div class="x" data-x="disk">—</div><div class="k">smaller install<br><b data-v="disk::0"></b> MB vs <b data-v="disk:Postman:0"></b> MB (Postman)</div></div>
+    <div class="multi rv"><div class="x" data-x="idle">—</div><div class="k">less memory at idle<br><b data-v="idle::0"></b> MB vs <b data-v="idle:Postman:0"></b> MB (Postman)</div></div>
+    <div class="multi rv"><div class="x" data-x="cpu">—</div><div class="k">less CPU while idle<br>easier on fans and laptop batteries</div></div>
+    <div class="multi rv"><div class="x" data-x="ready">—</div><div class="k">faster to a usable window<br><b data-v="ready::1"></b> s vs <b data-v="ready:Postman:1"></b> s (Postman)</div></div>
+  </div>
 
-  <section id="compare">
-    <h2>How it compares</h2>
-    <p class="sub">How each tool is built and where your team's data lives.</p>
-    <div class="scroll">
-    <table>
-      <thead><tr><th></th><th>Apiferry</th><th>Postman</th><th>Insomnia</th><th>Hoppscotch</th><th>Bruno</th></tr></thead>
-      <tbody>
-        <tr><td>Desktop app built with</td><td class="us">Rust + system webview (Tauri)</td><td>Electron</td><td>Electron</td><td>Tauri (web app is Vue)</td><td>Electron</td></tr>
-        <tr><td>Your own server</td><td class="us yes">Yes, a single binary</td><td class="no">No, vendor cloud</td><td class="no">No; vendor cloud or Git sync</td><td class="yes">Yes, Docker + PostgreSQL</td><td class="no">No server; share via Git</td></tr>
-        <tr><td>Extra services to run</td><td class="us">None (embedded SQLite)</td><td>—</td><td>—</td><td>PostgreSQL</td><td>—</td></tr>
-        <tr><td>Live sync on save</td><td class="us yes">Yes, over WebSocket</td><td class="yes">Yes (cloud)</td><td class="yes">Yes (cloud)</td><td class="yes">Yes</td><td class="no">Via Git commits</td></tr>
-        <tr><td>Team size</td><td class="us yes">Unlimited</td><td>Depends on plan</td><td>Depends on plan</td><td>Unlimited (self-hosted)</td><td>Unlimited</td></tr>
-        <tr><td>Imports</td><td class="us">Postman, Insomnia, Hoppscotch, OpenAPI / Swagger (file or link)</td><td>Many</td><td>Many</td><td>Many</td><td>Postman, Insomnia, OpenAPI</td></tr>
-      </tbody>
-    </table>
+  <section id="race">
+    <div class="eyebrow rv">Live replay · real timings</div>
+    <h2 class="rv">Cold start, same PC, <span class="grad">side by side.</span></h2>
+    <p class="sub rv">Launch until the app is up and has settled, replayed at real speed. Median of three launches each.</p>
+    <div class="card rv">
+      <div class="race-head"><button class="replay" id="replay">↻ Replay</button><span class="small">time until the app is ready to use</span><span class="clock" id="clock">0.00 s</span></div>
+      <div id="lanes"></div>
     </div>
-    <p class="note">Side-by-side memory and startup measurements of the other tools on the same machine are coming; we'll publish only numbers we measured, together with the script used to measure them.</p>
   </section>
 
   <section>
-    <h2>Familiar from the first click</h2>
-    <p class="sub">Your team doesn't have to learn anything new.</p>
-    <div class="features">
-      <div class="feature"><h3>Collections &amp; folders</h3><p>Drag to organise, inherit auth from parents, save with Ctrl+S, run with Ctrl+Enter.</p></div>
-      <div class="feature"><h3>Environments &amp; variables</h3><p><code>{{baseUrl}}</code>, collection and environment variables, dynamic <code>{{$guid}}</code> and <code>{{$timestamp}}</code>.</p></div>
-      <div class="feature"><h3>Import anything</h3><p>Postman v2.0/2.1 and data dumps, Insomnia, Hoppscotch, OpenAPI 3 / Swagger 2 in JSON or YAML. Paste a Swagger UI link and the collection is created for you.</p></div>
-      <div class="feature"><h3>Teams &amp; roles</h3><p>Workspaces per team, with viewer, editor, admin and owner roles. Edit conflicts are caught, never silently overwritten.</p></div>
-      <div class="feature"><h3>Web and desktop</h3><p>Open it in any browser, or install the desktop app for Windows, macOS and Linux to call localhost and LAN services directly.</p></div>
-      <div class="feature"><h3>Robust sync</h3><p>Revisioned saves, heartbeats, automatic reconnect and resync. Teammates see changes in milliseconds.</p></div>
+    <div class="eyebrow rv">"Postman already does all this. Why switch?"</div>
+    <h2 class="rv">Same habits. <span class="grad">None of the weight.</span></h2>
+    <div class="reasons">
+      <div class="reason rv"><div class="big grad" data-x="idle">—</div><h3>Leave it open all day</h3><p>Less memory, near-zero CPU at idle. No fans spinning because an API client is open in the background.</p></div>
+      <div class="reason rv"><div class="big grad">∞</div><h3>Your whole team, free</h3><p>Unlimited members on your own server. Invite with a link. No seats, no plans, no vendor cloud.</p></div>
+      <div class="reason rv"><div class="big grad">0</div><h3>Lines of script for the usual stuff</h3><p>Click a token in the response and it becomes a variable. Import any API docs link. Your old <code>pm.environment.set</code> lines still work.</p></div>
+      <div class="reason rv"><div class="big grad">0</div><h3>Things to relearn</h3><p>Same layout, same names, same shortcuts. Export from Postman, drop the file in, carry on.</p></div>
     </div>
   </section>
 
-  <section id="setup">
-    <h2>Self-host in one command</h2>
-    <p class="sub">Download the server for your OS and run it. Open the address it prints; the first account becomes the admin.</p>
-<pre>./apiferry-server
-# Apiferry is running:  http://192.168.1.20:8080  (share this with your team)</pre>
-    <p class="sub">Or with Docker:</p>
-<pre>docker compose up -d</pre>
+  <section>
+    <div class="eyebrow rv">Memory · disk · CPU · time</div>
+    <h2 class="rv">The difference, <span class="grad">at a glance.</span></h2>
+    <div class="charts" data-metrics="disk,idle,cpu,ready"></div>
+    <p class="small rv" data-machine></p>
   </section>
 
+  <section>
+    <div class="eyebrow rv">Why it's this light</div>
+    <h2 class="rv">No bundled browser. <span class="grad">No garbage collector.</span></h2>
+    <div class="stacks">
+      <div class="card stack rv"><h3>Postman &amp; Insomnia (Electron)</h3>
+        <div class="layer">Private copy of Chromium <span>in every install</span></div>
+        <div class="layer">Node.js runtime <span>GC heap per process</span></div>
+        <div class="layer">Large JavaScript UI <span>parsed on every start</span></div>
+      </div>
+      <div class="card stack us rv"><h3 class="grad">Apiferry (Rust)</h3>
+        <div class="layer">System web engine (Tauri) <span>already on your OS</span></div>
+        <div class="layer">Native Rust, no GC <span>memory freed instantly</span></div>
+        <div class="layer">UI compiled to WebAssembly <span>0.5 MB gzipped</span></div>
+      </div>
+    </div>
+    <p class="rv" style="margin-top:18px"><a href="why-rust.html">Why Rust makes the difference →</a></p>
+  </section>
+
+  <section id="features">
+    <div class="eyebrow rv">Everything you use daily</div>
+    <h2 class="rv">Your habits, <span class="grad">minus the busywork.</span></h2>
+    <div class="features">
+      <div class="feature rv"><div class="ic">🖱️</div><h3>Click a value → it's a variable</h3><p>Click the token in a login response and it lands in your environment, refreshed on every send.</p></div>
+      <div class="feature rv"><div class="ic">🔗</div><h3>Import from any link</h3><p>Swagger UI, Redoc or a raw spec. OpenAPI, Postman, Insomnia, Hoppscotch, HAR, cURL. You get folders, auth and a quick security check.</p></div>
+      <div class="feature rv"><div class="ic">📂</div><h3>Collections &amp; folders</h3><p>Drag and drop anywhere. Auth inherits from parents. Ctrl+S, Ctrl+Enter, Ctrl+L. Paste cURL into the URL bar.</p></div>
+      <div class="feature rv"><div class="ic">🎲</div><h3>Random test data</h3><p><code>{{$randomFirstName}}</code>, <code>{{$randomEmail}}</code>, <code>{{$guid}}</code> and more, with a picker.</p></div>
+      <div class="feature rv"><div class="ic">⚡</div><h3>Instant team sync</h3><p>Saves reach teammates in milliseconds. Conflicts are caught, never silently overwritten.</p></div>
+      <div class="feature rv"><div class="ic">🤖</div><h3>Built for AI</h3><p>A built-in MCP server lets Claude read, document, import and send your requests.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow rv">Go deeper</div>
+    <h2 class="rv">Compare it <span class="grad">yourself.</span></h2>
+    <div class="morelinks">
+      <a class="rv" href="benchmarks.html"><b>📊 Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
+      <a class="rv" href="vs-postman.html"><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
+      <a class="rv" href="vs-insomnia.html"><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
+      <a class="rv" href="why-rust.html"><b>🦀 Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
+    </div>
+  </section>
+  <section id="get">
+    <div class="eyebrow rv">Free. Really.</div>
+    <h2 class="rv">Try it in <span class="grad">one command.</span></h2>
+    <div class="setup">
+      <div class="term rv"><div class="bar3"><i></i><i></i><i></i><span>~/apiferry</span></div><pre data-term="setup"></pre></div>
+      <div class="rv">
+        <ul>
+          <li><b>Alone?</b> Run it on your own PC. Nothing leaves your machine.</li>
+          <li><b>Team?</b> Run it on any box, even a Raspberry Pi, and invite people with a link.</li>
+          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
+        </ul>
+        <div class="cta" style="justify-content:flex-start"><a class="btn primary" href="../docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="../docs/single-user.md">Use it alone</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="wrap">
   <footer>
-    <span>Apiferry, an independent open-source project, not affiliated with Postman, Kong, Hoppscotch or Bruno. Product names are trademarks of their owners.</span>
+    <span>🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</span>
     <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a>
   </footer>
 </div>
-<script>
-console.log("%c\n   _          _  __\n  /_\\  _ __  (_)/ _|___ _ _ _ _ _  _\n / _ \\| '_ \\ | |  _/ -_) '_| '_| || |\n/_/ \\_\\ .__/ |_|_| \\___|_| |_|  \\_, |\n      |_|                       |__/\n   (\\_/)  slow sloth, fast client\n   (o.o)  https://buymeacoffee.com/njmsaikat\n", "color:#f26b3a;font-family:monospace");
-</script>
+<script src="assets/data.js"></script>
+<script src="assets/site.js"></script>
+<script>window.TERMS = Object.assign(window.TERMS || {}, { setup: [
+  ["p", "❯ ./apiferry-server"], ["dim", ""],
+  ["", "  Apiferry server 0.1.0"],
+  ["", "  local:  http://localhost:8080"],
+  ["", "  team:   http://192.168.1.20:8080   <- share this"],
+  ["ok", "  ✓ ready in 12 ms · 9 MB of RAM · one 13 MB file"], ["dim", ""],
+  ["p", "❯ cloudflared tunnel --url http://localhost:8080"],
+  ["ok", "  ✓ https://your-team.trycloudflare.com  (free HTTPS)"],
+]});
+(function () {
+  const { R, app, x, times, bar } = AF;
+  const rows = (k, unit, d) => { const max = Math.max(...R.apps.map((a) => a[k] || 0)); return R.apps.filter((a) => a[k] != null).map((a) => [a.us ? "t-us" : "t-them", `  ${a.name.toLowerCase().padEnd(9)} ${(a[k].toFixed(d) + " " + unit).padStart(8)}  ${bar(a[k], max)}`]); };
+  const lines = [["p", "❯ apiferry-bench --same-pc"], ["dim", "  Postman 11.71.7 · Insomnia 13.5.0 · Apiferry 0.1.0"], ["dim", ""],
+    ["t-hl", "  installed size"], ...rows("disk", "MB", 0), ["dim", ""],
+    ["t-hl", "  memory at idle"], ...rows("idle", "MB", 0), ["dim", ""]];
+  if (R.apps.every((a) => a.cpu != null)) lines.push(["t-hl", "  CPU while idle"], ...rows("cpu", "%", 1), ["dim", ""]);
+  lines.push(["ok", `  ✓ ${x(times("disk"))} smaller · ${x(times("idle"))} lighter` + (times("ready") ? ` · ${x(times("ready"))} faster to ready` : "")]);
+  window.TERMS.hero = lines;
+})();</script>
 </body>
 </html>

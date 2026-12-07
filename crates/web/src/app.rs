@@ -23,6 +23,7 @@ pub fn App() -> impl IntoView {
         }
     });
     s.boot();
+    let _ = load_ms(); // record "app running" now, not when the workspace first shows (that could be after sign-in)
     // Only the signed-in / signed-out transition rebuilds the shell, not every /me refresh.
     let authed = Memo::new(move |_| s.me.with(|m| m.is_some()));
     view! {
@@ -425,10 +426,11 @@ fn Header() -> impl IntoView {
                 <button class="btn ghost" on:click=move |_| s.modal.set(Some(Modal::Team))>"👥 Invite"</button>
             </Show>
             <button class="icon-btn" title="Toggle theme" on:click=move |_| {
-                let next = if theme.get_untracked() == "dark" { "light" } else { "dark" };
+                // quick switch between the light and dark families; Settings has every theme
+                let next = if matches!(theme.get_untracked().as_str(), "light" | "paper") { "dark" } else { "light" };
                 api::ls_set("af.theme", next);
                 theme.set(next.into());
-            }>{move || if theme.get() == "dark" { "☀" } else { "☾" }}</button>
+            }>{move || if matches!(theme.get().as_str(), "light" | "paper") { "☾" } else { "☀" }}</button>
             <button class="icon-btn" title="Settings" on:click=move |_| s.modal.set(Some(Modal::Settings))>"⚙"</button>
             <div class="dropdown">
                 <button class="avatar" on:click=move |_| user_open.update(|o| *o = !*o) title=move || s.me.with(|m| m.as_ref().map(|m| m.user.email.clone()).unwrap_or_default())>
@@ -534,6 +536,7 @@ fn StatusBar() -> impl IntoView {
             }}</span>
             <span class="spacer"></span>
             <span class="muted">{move || if api::is_desktop() { "Requests sent from this PC" } else { "Requests sent via server" }}</span>
+            {load_ms().map(|ms| view! { <span class="muted load-ms" title="Time from opening to a running app. Rust compiled to WebAssembly.">{format!("🦀 ready in {ms} ms")}</span> })}
             <button class="link small" on:click=move |_| s.modal.set(Some(Modal::Shortcuts))>"Shortcuts"</button>
             <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a>
         </footer>
@@ -543,4 +546,16 @@ fn StatusBar() -> impl IntoView {
 #[allow(dead_code)]
 fn _unused(_: Collection) {
     let _ = method_short("GET");
+}
+
+/// Load time measured by index.html (navigation start → app running), if available.
+/// Measured the first time the workspace appears, then shared with the intro screen.
+fn load_ms() -> Option<u64> {
+    let key = wasm_bindgen::JsValue::from_str("afLoadMs");
+    if let Some(v) = js_sys::Reflect::get(&window(), &key).ok().and_then(|v| v.as_f64()) {
+        return Some(v as u64);
+    }
+    let ms = window().performance()?.now().round();
+    let _ = js_sys::Reflect::set(&window(), &key, &ms.into());
+    Some(ms as u64)
 }

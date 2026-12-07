@@ -1,0 +1,5 @@
+run 1: window 0.82s  ready 2.21s  idle PSS 263 MB  peak RSS 455 MB  processes 4
+run 2: window 0.46s  ready 1.30s  idle PSS 261 MB  peak RSS 457 MB  processes 4
+run 3: window 0.45s  ready 1.28s  idle PSS 258 MB  peak RSS 447 MB  processes 4
+
+Apiferry (median of 3): window 0.46s, ready 1.30s, idle memory 261 MB PSS, peak 455 MB RSS, 4 processes

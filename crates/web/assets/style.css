@@ -2,26 +2,58 @@
 :root {
   --font: Inter, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", Menlo, monospace;
-  --accent: #f26b3a;
   --send: #097bed;
   --send-hover: #0265d2;
   --radius: 4px;
 }
-[data-theme="dark"] {
-  --bg: #212121; --bg2: #1a1a1a; --panel: #262626; --raise: #2f2f2f; --hover: #333333; --input: #1c1c1c;
-  --border: #383838; --border2: #444; --text: #ececec; --muted: #9a9a9a; --faint: #6b6b6b;
-  --sel: #353535; --ok: #4dd98b; --bad: #ff7a6b; --warn: #ffcc66;
+/* ---- themes: shared palettes for the dark and light families ---- */
+[data-theme="dark"], [data-theme="midnight"], [data-theme="harbor"], [data-theme="contrast"] {
+  --ok: #4dd98b; --bad: #ff7a6b; --warn: #ffcc66;
   --get: #6bdd9a; --post: #ffe47e; --put: #74aef6; --patch: #c0a8e1; --delete: #f79a8e; --head: #6bdd9a; --options: #f15eb0;
   --jk: #9cdcfe; --js: #ce9178; --jn: #b5cea8; --jb: #569cd6; --jl: #c586c0;
+  --accent: #22c7e0; --glow: 34, 211, 238;
   color-scheme: dark;
 }
-[data-theme="light"] {
-  --bg: #ffffff; --bg2: #f9f9f9; --panel: #ffffff; --raise: #f2f2f2; --hover: #f2f2f2; --input: #ffffff;
-  --border: #e6e6e6; --border2: #d4d4d4; --text: #212121; --muted: #6b6b6b; --faint: #a6a6a6;
-  --sel: #ebebeb; --ok: #007f31; --bad: #c4291c; --warn: #a86800;
+[data-theme="light"], [data-theme="paper"] {
+  --ok: #007f31; --bad: #c4291c; --warn: #a86800;
   --get: #007f31; --post: #ad7a03; --put: #0053b8; --patch: #623497; --delete: #8e1a10; --head: #007f31; --options: #a61468;
   --jk: #0451a5; --js: #a31515; --jn: #098658; --jb: #0000ff; --jl: #af00db;
+  --accent: #0e8fa8; --glow: 14, 143, 168;
   color-scheme: light;
+}
+/* Dark: neutral graphite (the default) */
+[data-theme="dark"] {
+  --bg: #212121; --bg2: #1a1a1a; --panel: #262626; --raise: #2f2f2f; --hover: #333333; --input: #1c1c1c;
+  --border: #383838; --border2: #444; --text: #ececec; --muted: #9a9a9a; --faint: #6b6b6b; --sel: #353535;
+}
+/* Light */
+[data-theme="light"] {
+  --bg: #ffffff; --bg2: #f9f9f9; --panel: #ffffff; --raise: #f2f2f2; --hover: #f2f2f2; --input: #ffffff;
+  --border: #e6e6e6; --border2: #d4d4d4; --text: #212121; --muted: #6b6b6b; --faint: #a6a6a6; --sel: #ebebeb;
+}
+/* Midnight: deep navy with cyan and violet, the Apiferry brand look */
+[data-theme="midnight"] {
+  --bg: #0b1020; --bg2: #080c18; --panel: #0f1629; --raise: #141d33; --hover: #18223b; --input: #0a1020;
+  --border: #1e2a45; --border2: #2a3858; --text: #e6ecf7; --muted: #8a97b3; --faint: #5b6785; --sel: #1a2540;
+  --send: #7c5cff; --send-hover: #6a48f5; --accent: #22d3ee;
+}
+/* Harbor: dark sea teal */
+[data-theme="harbor"] {
+  --bg: #0d1b1e; --bg2: #0a1517; --panel: #102226; --raise: #14292e; --hover: #183238; --input: #0b1719;
+  --border: #1f3a40; --border2: #2a4c53; --text: #e2f1f0; --muted: #8fb0ad; --faint: #5d7f7c; --sel: #1a363b;
+  --send: #0e9fd8; --send-hover: #0b8bbd; --accent: #2dd4bf; --glow: 45, 212, 191;
+}
+/* High contrast: black, white and yellow, for bright rooms and tired eyes */
+[data-theme="contrast"] {
+  --bg: #000; --bg2: #000; --panel: #0a0a0a; --raise: #141414; --hover: #1f1f1f; --input: #000;
+  --border: #5a5a5a; --border2: #808080; --text: #fff; --muted: #cfcfcf; --faint: #a0a0a0; --sel: #262626;
+  --send: #1d8cff; --send-hover: #0a74e0; --accent: #ffd400; --glow: 255, 212, 0;
+}
+/* Paper: warm light */
+[data-theme="paper"] {
+  --bg: #fbf8f1; --bg2: #f4efe3; --panel: #fffdf8; --raise: #f1ebdd; --hover: #efe8d8; --input: #fffdf8;
+  --border: #e5dccb; --border2: #d6cab3; --text: #2b2620; --muted: #75695a; --faint: #a89c8a; --sel: #ece3d0;
+  --send: #2563eb; --send-hover: #1d4fd8; --accent: #0f766e; --glow: 15, 118, 110;
 }
 
 * { box-sizing: border-box; }
@@ -319,3 +351,26 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
 .subtabs > * { flex: none; }
 .header { min-width: 0; overflow: hidden; }
 .tabsbar { min-width: 0; }
+
+/* ---- optional glow (Settings → Appearance). Static shadows only: no looping animation, so it costs nothing at idle. ---- */
+[data-glow="on"] .btn.send:not(:disabled), [data-glow="on"] .btn.primary:not(:disabled) { box-shadow: 0 0 0 1px rgba(var(--glow), .25), 0 6px 22px -6px var(--send); }
+[data-glow="on"] .btn.send:hover:not(:disabled) { box-shadow: 0 0 0 1px rgba(var(--glow), .45), 0 8px 28px -6px var(--send); }
+[data-glow="on"] input:focus, [data-glow="on"] select:focus, [data-glow="on"] textarea:focus { border-color: rgba(var(--glow), .7); box-shadow: 0 0 0 3px rgba(var(--glow), .18); }
+[data-glow="on"] .url-bar:focus-within { border-color: rgba(var(--glow), .6); box-shadow: 0 0 0 3px rgba(var(--glow), .14), 0 0 24px -8px rgba(var(--glow), .6); }
+[data-glow="on"] .tab.active { box-shadow: 0 -6px 14px -10px rgba(var(--glow), .9); }
+[data-glow="on"] .subtab.active, [data-glow="on"] .rail-btn.active { text-shadow: 0 0 12px rgba(var(--glow), .7); }
+[data-glow="on"] .subtab.active { box-shadow: 0 6px 12px -10px rgba(var(--glow), .9); }
+[data-glow="on"] .m-get, [data-glow="on"] .m-post, [data-glow="on"] .m-put, [data-glow="on"] .m-patch,
+[data-glow="on"] .m-delete, [data-glow="on"] .m-head, [data-glow="on"] .m-options { text-shadow: 0 0 10px color-mix(in srgb, currentColor 55%, transparent); }
+[data-glow="on"] .status { text-shadow: 0 0 12px color-mix(in srgb, currentColor 60%, transparent); }
+[data-glow="on"] .avatar { box-shadow: 0 0 0 2px rgba(var(--glow), .25), 0 0 16px -2px rgba(var(--glow), .8); }
+[data-glow="on"] .row.active, [data-glow="on"] .row.selected { box-shadow: inset 2px 0 0 var(--accent), inset 14px 0 18px -14px rgba(var(--glow), .6); }
+[data-glow="on"] .modal { box-shadow: 0 0 0 1px rgba(var(--glow), .14), 0 24px 70px -20px rgba(var(--glow), .35); }
+
+/* theme picker */
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 10px; }
+.theme-chip { border: 1px solid var(--border2); border-radius: 8px; padding: 8px; cursor: pointer; background: none; color: var(--text); text-align: left; font: inherit; }
+.theme-chip.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.theme-chip .sw { display: flex; height: 26px; border-radius: 5px; overflow: hidden; margin-bottom: 6px; border: 1px solid rgba(128,128,128,.25); }
+.theme-chip .sw i { flex: 1; }
+.load-ms { margin-left: 12px; font-family: var(--mono); font-size: 11px; }

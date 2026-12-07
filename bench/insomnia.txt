@@ -1,0 +1,5 @@
+run 1: window 2.09s  ready None  idle PSS 633 MB  peak RSS 1134 MB  processes 7
+run 2: window 1.31s  ready None  idle PSS 630 MB  peak RSS 1159 MB  processes 7
+run 3: window 1.18s  ready None  idle PSS 641 MB  peak RSS 1178 MB  processes 7
+
+Insomnia (median of 3): window 1.31s, ready None, idle memory 633 MB PSS, peak 1159 MB RSS, 7 processes

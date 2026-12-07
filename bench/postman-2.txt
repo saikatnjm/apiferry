@@ -1,0 +1,5 @@
+run 1: window 0.68s  ready 12.28s  idle PSS 553 MB  peak RSS 878 MB  processes 6  idle CPU 1.6%
+run 2: window 0.59s  ready 7.55s  idle PSS 552 MB  peak RSS 877 MB  processes 6  idle CPU 4.8%
+run 3: window 0.47s  ready 6.07s  idle PSS 555 MB  peak RSS 872 MB  processes 6  idle CPU 2.5%
+
+Postman (median of 3): window 0.59s, ready 7.55s, idle memory 553 MB PSS, peak 877 MB RSS, 6 processes, idle CPU 2.5% of a core

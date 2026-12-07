@@ -654,6 +654,7 @@ fn SettingsDialog() -> impl IntoView {
     view! {
         <ModalHead title="Settings".into() />
         <div class="modal-body settings">
+            <Appearance />
             <div class="sub-label">"REQUESTS"</div>
             <label class="setting">
                 <span><b>"SSL certificate verification"</b><br /><span class="muted small">"Turn off to call internal servers with self-signed certificates."</span></span>
@@ -687,6 +688,57 @@ fn SettingsDialog() -> impl IntoView {
             <p class="muted small">{format!("Apiferry {} · ", env!("CARGO_PKG_VERSION"))}
                 <a href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a></p>
         </div>
+    }
+}
+
+/// Theme, glow and opening animation. All stored per browser (localStorage), applied instantly.
+#[component]
+fn Appearance() -> impl IntoView {
+    let theme = expect_context::<RwSignal<String>>();
+    // (id, label, [bg, panel, accent, send])
+    const THEMES: &[(&str, &str, [&str; 4])] = &[
+        ("dark", "Dark", ["#212121", "#2f2f2f", "#22c7e0", "#097bed"]),
+        ("light", "Light", ["#ffffff", "#f2f2f2", "#0e8fa8", "#097bed"]),
+        ("midnight", "Midnight", ["#0b1020", "#141d33", "#22d3ee", "#7c5cff"]),
+        ("harbor", "Harbor", ["#0d1b1e", "#14292e", "#2dd4bf", "#0e9fd8"]),
+        ("paper", "Paper", ["#fbf8f1", "#f1ebdd", "#0f766e", "#2563eb"]),
+        ("contrast", "High contrast", ["#000000", "#141414", "#ffd400", "#1d8cff"]),
+    ];
+    let flag = |key: &'static str| {
+        let sig = RwSignal::new(api::ls_get(key).as_deref() != Some("off"));
+        let set = move |on: bool| {
+            let v = if on { "on" } else { "off" };
+            api::ls_set(key, v);
+            if let Some(el) = document().document_element() {
+                let _ = el.set_attribute(&format!("data-{}", key.trim_start_matches("af.")), v);
+            }
+            sig.set(on);
+        };
+        (sig, set)
+    };
+    let (glow, set_glow) = flag("af.glow");
+    let (intro, set_intro) = flag("af.intro");
+    view! {
+        <div class="sub-label">"APPEARANCE"</div>
+        <div class="themes">
+            {THEMES.iter().map(|(id, label, c)| {
+                let id = *id;
+                view! {
+                    <button class="theme-chip" class:on=move || theme.get() == id on:click=move |_| { api::ls_set("af.theme", id); theme.set(id.into()) }>
+                        <div class="sw">{c.iter().map(|c| view! { <i style=format!("background:{c}")></i> }).collect_view()}</div>
+                        {*label}
+                    </button>
+                }
+            }).collect_view()}
+        </div>
+        <label class="setting">
+            <span><b>"Glow effects"</b><br /><span class="muted small">"Soft highlights on Send, the active tab, focus and methods. Static, so they cost nothing."</span></span>
+            <input type="checkbox" prop:checked=move || glow.get() on:change=move |ev| set_glow(event_target_checked(&ev)) />
+        </label>
+        <label class="setting">
+            <span><b>"Opening animation"</b><br /><span class="muted small">"The ferry intro while the app loads (about a second; click to skip)."</span></span>
+            <input type="checkbox" prop:checked=move || intro.get() on:change=move |ev| set_intro(event_target_checked(&ev)) />
+        </label>
     }
 }
 
