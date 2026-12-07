@@ -5,6 +5,7 @@ Numbers are NOT written here: pages read them from site/assets/data.js at load t
 """
 import os
 
+REPO = "https://github.com/saikatnjm/apiferry"
 SITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site")
 LOGO = '''<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg>'''
 ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"
@@ -26,12 +27,13 @@ def page(file, title, desc, body, script=""):
 <nav class="top">
   <div class="wrap">
     <a href="index.html" style="display:flex;gap:10px;align-items:center;color:var(--text)">{LOGO}<b>Apiferry</b></a>
-    <div class="links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a class="gh" href="index.html#get">Get it — free</a></div>
+    <div class="links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="{REPO}" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="index.html#get">Get it — free</a></div>
   </div>
 </nav>
 {body}
 <div class="wrap">
   <footer>
+    <span><a href="{REPO}">GitHub</a> · <a href="{REPO}/blob/main/docs/mcp.md">Connect Claude (MCP)</a> · <a href="{REPO}/blob/main/LICENSE">MIT license</a></span>
     <span>🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</span>
     <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a>
   </footer>
@@ -71,7 +73,7 @@ GET = '''
           <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
           <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
         </ul>
-        <div class="cta" style="justify-content:flex-start"><a class="btn primary" href="../docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="../docs/single-user.md">Use it alone</a></div>
+        <div class="cta" style="justify-content:flex-start"><a class="btn primary" href="https://github.com/saikatnjm/apiferry">Star it on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
       </div>
     </div>
   </section>'''
@@ -187,7 +189,7 @@ page("benchmarks.html", "Apiferry benchmarks — measured against Postman and In
   <header class="page-hero">
     <div class="eyebrow rv">Benchmarks</div>
     <h1 class="rv">Measured, not <span class="grad">marketed.</span></h1>
-    <p class="lead rv">Same machine, same day, fresh profiles, nothing else open. Every number comes from a script in the repository that you can run yourself.</p>
+    <p class="lead rv">Same machine, same day, fresh profiles, nothing else open. Every number comes from <a href="https://github.com/saikatnjm/apiferry/blob/main/scripts/bench-desktop.py">a script in the repository</a> that you can run yourself.</p>
     <p class="small rv" data-machine></p>
   </header>
   <section style="padding-top:40px">
@@ -218,7 +220,7 @@ page("benchmarks.html", "Apiferry benchmarks — measured against Postman and In
         <li><b>Ready</b>: launch until a window exists and the app's whole process tree has settled (under 10% of one core, averaged over 1.5 s). Electron apps never go fully silent, so "settled" is the fair bar.</li>
         <li><b>Idle memory</b>: PSS of every process in the app's tree after 30 s idle. PSS splits shared pages fairly, so shared libraries aren't double-counted.</li>
         <li><b>Idle CPU</b>: CPU time used by the whole tree over 15 s with the window open and untouched.</li>
-        <li>Two passes: memory from the first (30 s idle); first window, ready and idle CPU from a second pass on a quiet machine (15 s idle), because background load slowed some first-pass launches. Raw numbers for every run are in <code>bench/</code>.</li>
+        <li>Two passes: memory from the first (30 s idle); first window, ready and idle CPU from a second pass on a quiet machine (15 s idle), because background load slowed some first-pass launches. Raw numbers for every run are in <a href="https://github.com/saikatnjm/apiferry/tree/main/bench"><code>bench/</code></a>.</li>
         <li><b>Install size</b>: the unpacked app folder (Postman snap, Insomnia AppImage unpacked, Apiferry binary). Apiferry uses the web engine that ships with the OS.</li>
         <li>Fresh profiles, signed out. Postman and Insomnia ran straight from their install folders with <code>--no-sandbox --ozone-platform=x11</code> so the script could see their windows.</li>
       </ul>

@@ -6,3 +6,4 @@ crates/server/web-dist/*
 *.db-shm
 apiferry-data/
 __pycache__/
+.claude/

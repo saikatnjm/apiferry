@@ -1,5 +1,11 @@
 # Apiferry
 
+**[Website & benchmarks](https://saikatnjm.github.io/apiferry/)** · 🦀 Written in Rust · MIT
+
+> Measured on the same PC against Postman 11.71 and Insomnia 13.5: **50× smaller** on disk,
+> **13× less CPU** while idle, **4.8× faster** to a usable window, **2× less memory**.
+> [Method and raw numbers](https://saikatnjm.github.io/apiferry/benchmarks.html).
+
 A fast, lightweight, self-hosted API client for teams, written in Rust end to end.
 It works like the API clients developers already know (collections, folders, environments,
 `{{variables}}`, request tabs, Params / Authorization / Headers / Body, a response viewer),
