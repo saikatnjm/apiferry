@@ -9,7 +9,11 @@ and every save syncs to your whole team instantly.
 - **Web app:** Rust compiled to WebAssembly (Leptos). Open the server's address in any browser.
 - **Desktop app:** the same UI in the system WebView (Tauri, no bundled Chromium), for Windows, Linux and macOS. Requests go straight from your PC, so `localhost` and office-LAN APIs work.
 - **Teams:** unlimited users and teams, with Owner / Admin / Editor / Viewer roles. Each person also has a private "My Workspace".
-- **Import:** Postman collections, environments and data dumps (v2.0 / v2.1), Insomnia v4 JSON, Hoppscotch, and OpenAPI 3 / Swagger 2 JSON. From Apidog, export as Postman or OpenAPI. **Export:** Postman v2.1.
+- **Import anything:** drop a file, paste text or paste a link to any API docs page (Swagger UI, Redoc, springdoc, a raw spec). Postman v2.0 / v2.1 collections, environments and dumps, Insomnia v4 and v5, Hoppscotch, OpenAPI 3.x / Swagger 2 in JSON or YAML, HAR files and cURL commands. Imports from a link also get a quick security check (plain HTTP, missing auth, secrets in query strings…). **Export:** Postman v2.1.
+- **Postman habits just work:** same layout, tabs and shortcuts; `pm.environment.set("token", pm.response.json().token)` in Post-response runs as-is; `{{$randomFirstName}}`, `{{$guid}}` and the other random-data variables. No-code extras: click any value in a JSON response to save it as a variable, kept fresh on every send.
+- **AI ready:** built-in MCP server, so Claude and other assistants can read, document, import and send your requests. See [docs/mcp.md](docs/mcp.md).
+
+**Docs:** [Self-hosting & HTTPS](docs/self-hosting.md) · [Using it alone](docs/single-user.md) · [AI / MCP](docs/mcp.md) · [Why it's light](docs/why-rust.md)
 
 ## Run the server (2 minutes)
 

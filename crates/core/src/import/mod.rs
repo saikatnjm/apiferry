@@ -4,6 +4,8 @@
 use crate::model::*;
 use serde_json::Value;
 
+pub mod curl;
+mod har;
 mod hoppscotch;
 mod insomnia;
 pub mod openapi;
@@ -44,6 +46,8 @@ pub struct ImportResult {
     pub format: &'static str,
     pub collections: Vec<ImportedCollection>,
     pub environments: Vec<ImportedEnvironment>,
+    /// Security / quality findings about the imported API (OpenAPI specs).
+    pub warnings: Vec<String>,
 }
 
 impl ImportedCollection {
@@ -81,9 +85,7 @@ pub fn parse_text(text: &str) -> Result<Value, String> {
                     }
                 }
             }
-            if text.starts_with("type:") || text.contains("collection.insomnia.rest/5") {
-                Err("This looks like an Insomnia v5 YAML export. In Insomnia choose Export → \"Insomnia v4 (JSON)\", then import that.".to_string())
-            } else if cfg!(feature = "yaml") {
+            if cfg!(feature = "yaml") {
                 Err("Not valid JSON or YAML.".into())
             } else {
                 Err(format!("Not valid JSON: {e}"))
@@ -94,6 +96,9 @@ pub fn parse_text(text: &str) -> Result<Value, String> {
 
 /// Like [`import_any`], with the URL the text came from (resolves relative OpenAPI servers).
 pub fn import_text(text: &str, source_url: Option<&str>) -> Result<ImportResult, String> {
+    if curl::looks_like_curl(text) {
+        return curl::import(text);
+    }
     import_value(parse_text(text)?, source_url)
 }
 
@@ -108,16 +113,22 @@ pub fn import_value(v: Value, source_url: Option<&str>) -> Result<ImportResult, 
         return Err("This is a Postman v1 collection. In Postman, export it again as \"Collection v2.1\" and import that file.".into());
     }
     if postman::is_collection(&v) {
-        return Ok(ImportResult { format: "Postman collection", collections: vec![postman::import_collection(&v)?], environments: vec![] });
+        return Ok(ImportResult { format: "Postman collection", collections: vec![postman::import_collection(&v)?], environments: vec![], warnings: vec![] });
     }
     if postman::is_environment(&v) {
-        return Ok(ImportResult { format: "Postman environment", collections: vec![], environments: vec![postman::import_environment(&v)] });
+        return Ok(ImportResult { format: "Postman environment", collections: vec![], environments: vec![postman::import_environment(&v)], warnings: vec![] });
     }
     if postman::is_dump(&v) {
         return postman::import_dump(&v);
     }
     if openapi::is_spec(&v) {
         return openapi::import(&v, source_url);
+    }
+    if insomnia::is_v5(&v) {
+        return insomnia::import_v5(&v);
+    }
+    if har::is_har(&v) {
+        return har::import(&v);
     }
     if insomnia::is_export(&v) {
         return insomnia::import(&v);
@@ -128,10 +139,15 @@ pub fn import_value(v: Value, source_url: Option<&str>) -> Result<ImportResult, 
     if hoppscotch::is_environments(&v) {
         return hoppscotch::import_envs(&v);
     }
-    Err("Unknown format. Supported: Postman collection / environment (v2.0, v2.1), Postman data dump, Insomnia v4 JSON, Hoppscotch collections / environments, OpenAPI 3 / Swagger 2 (JSON or YAML).".into())
+    Err("Unknown format. Supported: Postman collection / environment (v2.0, v2.1), Postman data dump, Insomnia v4 JSON / v5 YAML, Hoppscotch collections / environments, OpenAPI 3 / Swagger 2 (JSON or YAML), HAR, cURL.".into())
 }
 
 // ---- helpers shared by importers ----
+
+/// Pretty-print JSON text, or return it unchanged.
+pub(crate) fn pretty(text: &str) -> String {
+    serde_json::from_str::<Value>(text).ok().and_then(|v| serde_json::to_string_pretty(&v).ok()).unwrap_or_else(|| text.to_string())
+}
 
 pub(crate) fn s(v: &Value, key: &str) -> String {
     match v.get(key) {

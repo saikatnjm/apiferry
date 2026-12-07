@@ -213,9 +213,16 @@ pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #
     // A memo, so typing inside a field does not rebuild (and unfocus) the mode's editor.
     let mode_m = Memo::new(move |_| body.with(|b| b.mode()));
     let mode = move || mode_m.get();
+    // What each mode held, so a misclick on "none" doesn't wipe a body.
+    let cache = StoredValue::new(std::collections::HashMap::<&'static str, Body>::new());
     let set_mode = move |m: &str| {
         let cur = body.get_untracked();
         if cur.mode() == m {
+            return;
+        }
+        cache.update_value(|c| { c.insert(cur.mode(), cur.clone()); });
+        if let Some(prev) = cache.with_value(|c| c.get(m).cloned()) {
+            on_change.run(prev);
             return;
         }
         // keep text when switching between raw and graphql

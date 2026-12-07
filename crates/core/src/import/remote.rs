@@ -66,7 +66,9 @@ impl Fetcher {
 
 pub async fn import_url(url: &str, insecure: bool) -> Result<RemoteImport, String> {
     let url = url.trim();
-    let start = Url::parse(url).or_else(|_| Url::parse(&format!("https://{url}"))).map_err(|e| format!("Invalid link: {e}"))?;
+    // "localhost:8080/v3/api-docs" parses with scheme "localhost": add one first.
+    let with_scheme = if url.contains("://") { url.to_string() } else if url.starts_with("localhost") || url.starts_with("127.") || url.starts_with("192.168.") || url.starts_with("10.") { format!("http://{url}") } else { format!("https://{url}") };
+    let start = Url::parse(&with_scheme).map_err(|e| format!("Invalid link: {e}"))?;
     if !matches!(start.scheme(), "http" | "https") {
         return Err("Only http and https links can be imported.".into());
     }
@@ -78,8 +80,10 @@ pub async fn import_url(url: &str, insecure: bool) -> Result<RemoteImport, Strin
         if let Some(specs) = config_spec_urls(&v, &start) {
             return import_specs(&mut f, specs).await;
         }
-        let result = import_value(v, Some(start.as_str()))?;
-        return Ok(RemoteImport { result, sources: vec![start.to_string()] });
+        // A plain-text page can parse as a YAML map: only stop here if it really imports.
+        if let Ok(result) = import_value(v, Some(start.as_str())) {
+            return Ok(RemoteImport { result, sources: vec![start.to_string()] });
+        }
     }
 
     // 2. A docs page: look for spec / config links in the page and its initializer scripts.
@@ -91,9 +95,11 @@ pub async fn import_url(url: &str, insecure: bool) -> Result<RemoteImport, Strin
             scan_page(&js, &s, &mut candidates, &mut vec![]);
         }
     }
-    // 3. Usual spec locations, next to the page and at the origin root.
-    for base in [start.join("./").ok(), start.join("/").ok()].into_iter().flatten() {
-        for p in COMMON_PATHS {
+    // 3. Usual spec locations, alternating next-to-the-page and origin-root guesses so
+    //    the most common ones are tried within the fetch budget.
+    let bases: Vec<Url> = [start.join("./").ok(), start.join("/").ok()].into_iter().flatten().collect();
+    for p in COMMON_PATHS {
+        for base in bases.iter().rev() {
             if let Ok(u) = base.join(p) {
                 candidates.push(u);
             }
@@ -132,7 +138,7 @@ pub async fn import_url(url: &str, insecure: bool) -> Result<RemoteImport, Strin
 }
 
 async fn import_specs(f: &mut Fetcher, specs: Vec<Url>) -> Result<RemoteImport, String> {
-    let mut out = RemoteImport { result: ImportResult { format: "OpenAPI", collections: vec![], environments: vec![] }, sources: vec![] };
+    let mut out = RemoteImport { result: ImportResult { format: "OpenAPI", collections: vec![], environments: vec![], warnings: vec![] }, sources: vec![] };
     let mut last_err = String::from("The API docs config lists no specs.");
     for u in specs.into_iter().take(MAX_SPECS) {
         match f.get(&u).await.and_then(|t| import_text(&t, Some(u.as_str()))) {
@@ -140,6 +146,7 @@ async fn import_specs(f: &mut Fetcher, specs: Vec<Url>) -> Result<RemoteImport, 
                 out.result.format = r.format;
                 out.result.collections.extend(r.collections);
                 out.result.environments.extend(r.environments);
+                out.result.warnings.extend(r.warnings);
                 out.sources.push(u.to_string());
             }
             Err(e) => last_err = e,

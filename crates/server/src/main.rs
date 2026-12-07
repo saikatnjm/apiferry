@@ -4,6 +4,7 @@
 //!   apiferry-server --port 9000 --data /var/lib/apiferry
 mod api;
 mod db;
+mod mcp;
 mod ws;
 
 use axum::http::{header, HeaderValue, StatusCode, Uri};
@@ -27,6 +28,11 @@ pub struct AppState {
     pub events: broadcast::Sender<Arc<Broadcast>>,
     pub allow_signup: bool,
     pub users_create_teams: bool,
+    /// Failed sign-ins per email: (count, window start).
+    pub failed_logins: std::sync::Mutex<std::collections::HashMap<String, (u32, i64)>>,
+    /// Printed on first run; creating the first (admin) account needs it, so whoever
+    /// reaches a fresh server first can't take it over.
+    pub setup_code: std::sync::Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -155,14 +161,22 @@ async fn main() {
         events,
         allow_signup: cfg.allow_signup,
         users_create_teams: cfg.users_create_teams,
+        failed_logins: Default::default(),
+        setup_code: std::sync::Mutex::new(first_run.then(api::setup_code)),
     });
+    let setup_code = state.setup_code.lock().ok().and_then(|c| c.clone());
 
-    let api = Router::new()
-        .route("/info", get(api::server_info))
+    // Unauthenticated routes get a small body limit.
+    let auth = Router::new()
         .route("/auth/register", post(api::register))
         .route("/auth/login", post(api::login))
         .route("/auth/logout", post(api::logout))
         .route("/auth/password", post(api::change_password))
+        .route("/invite/{token}", get(api::invite_info).post(api::accept_invite))
+        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024));
+    let api = Router::new()
+        .merge(auth)
+        .route("/info", get(api::server_info))
         .route("/me", get(api::me))
         .route("/admin/users", get(api::admin_users).post(api::admin_create_user))
         .route("/admin/users/{id}", put(api::admin_update_user).delete(api::admin_delete_user))
@@ -181,14 +195,21 @@ async fn main() {
         .route("/collections/{id}/items", post(api::create_item))
         .route("/items/{id}", put(api::update_item).delete(api::delete_item))
         .route("/items/{id}/duplicate", post(api::duplicate_item))
+        .route("/items/{id}/move", post(api::move_item))
         .route("/environments/{id}", put(api::update_env).delete(api::delete_env))
         .route("/environments/{id}/export", get(api::export_env))
+        .route("/tokens", get(api::list_tokens).post(api::create_token))
+        .route("/tokens/{id}", axum::routing::delete(api::delete_token))
+        .route("/teams/{tid}/invites", get(api::list_invites).post(api::create_invite))
+        .route("/invites/{id}", axum::routing::delete(api::delete_invite))
         .route("/send", post(api::send))
         .route("/ws", get(ws::handler))
         .fallback(|| async { api::ApiError::new(StatusCode::NOT_FOUND, "No such API endpoint") });
 
     let app = Router::new()
         .nest("/api", api)
+        // Model Context Protocol (streamable HTTP) for Claude and other LLM clients
+        .route("/mcp", post(mcp::handle).get(mcp::get_not_allowed))
         .fallback(static_file)
         .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024))
         .layer(CompressionLayer::new())
@@ -205,8 +226,9 @@ async fn main() {
     if let Some(ip) = lan_ip() {
         println!("  team:   http://{ip}:{}   <- share this with your team", cfg.port);
     }
-    if first_run {
+    if let Some(code) = &setup_code {
         println!("\n  First run: open the link above and create the admin account.");
+        println!("  Setup code: {code}   (asked for once, so nobody else can claim this server)");
     }
     println!();
 

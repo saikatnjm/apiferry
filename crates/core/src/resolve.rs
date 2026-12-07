@@ -158,7 +158,7 @@ fn dynamic_var(name: &str) -> Option<String> {
         "$timestamp" => (now / 1000).to_string(),
         "$isoTimestamp" => iso_time(now),
         "$randomInt" => (rand_u64() % 1001).to_string(),
-        _ => return None,
+        other => return crate::fake::value(other, &mut rand_u64, now),
     })
 }
 
@@ -178,7 +178,7 @@ fn clock_ms() -> u64 {
     }
 }
 
-fn iso_time(ms: u64) -> String {
+pub(crate) fn iso_time(ms: u64) -> String {
     let secs = ms / 1000;
     let days = secs / 86400;
     let rem = secs % 86400;

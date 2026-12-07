@@ -140,6 +140,7 @@ fn request(r: &Value) -> ImportedItem {
             description: String::new(),
             pre_request_script: s(r, "preRequestScript"),
             test_script: s(r, "testScript"),
+            captures: vec![],
         }),
         children: vec![],
     }
@@ -166,7 +167,7 @@ fn collection(c: &Value) -> ImportedCollection {
         },
         variables: arr(c, "variables")
             .iter()
-            .map(|v| KV::new(s(v, "key"), vars(&any_str(v.get("currentValue").or(v.get("initialValue")).or(v.get("value"))))))
+            .map(|v| KV::new(s(v, "key"), vars(&any_str(v.get("currentValue").filter(|x| x.as_str() != Some("")).or(v.get("initialValue")).or(v.get("value"))))))
             .collect(),
         items: f.children,
     }
@@ -177,7 +178,7 @@ pub fn import(v: &Value) -> Result<ImportResult, String> {
         Value::Array(a) => a.iter().collect(),
         other => vec![other],
     };
-    Ok(ImportResult { format: "Hoppscotch", collections: list.into_iter().map(collection).collect(), environments: vec![] })
+    Ok(ImportResult { format: "Hoppscotch", collections: list.into_iter().map(collection).collect(), environments: vec![], warnings: vec![] })
 }
 
 pub fn import_envs(v: &Value) -> Result<ImportResult, String> {
@@ -194,10 +195,11 @@ pub fn import_envs(v: &Value) -> Result<ImportResult, String> {
                 name: s(e, "name"),
                 variables: arr(e, "variables")
                     .iter()
-                    .map(|x| KV::new(s(x, "key"), vars(&any_str(x.get("currentValue").or(x.get("initialValue")).or(x.get("value"))))))
+                    .map(|x| KV::new(s(x, "key"), vars(&any_str(x.get("currentValue").filter(|y| y.as_str() != Some("")).or(x.get("initialValue")).or(x.get("value"))))))
                     .collect(),
             })
             .collect(),
+        warnings: vec![],
     })
 }
 

@@ -118,6 +118,20 @@ pub struct RequestData {
     pub pre_request_script: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub test_script: String,
+    /// No-code "post-response": after each send, copy values from the response into
+    /// variables (e.g. a login's token into {{token}}).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub captures: Vec<Capture>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Capture {
+    /// Variable name, without braces.
+    pub var: String,
+    /// Where from: `body.data.token`, `body.items[0].id`, `header.X-Token`, `status`, `body`.
+    pub from: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
 }
 
 impl Default for RequestData {
@@ -132,6 +146,7 @@ impl Default for RequestData {
             description: String::new(),
             pre_request_script: String::new(),
             test_script: String::new(),
+            captures: vec![],
         }
     }
 }

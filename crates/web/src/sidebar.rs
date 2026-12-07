@@ -61,7 +61,7 @@ pub fn ContextMenu() -> impl IntoView {
                     if label == "-" {
                         view! { <div class="menu-sep"></div> }.into_any()
                     } else {
-                        view! { <button class="menu-item" class:danger=danger on:click=move |_| { m.set(None); f.run(()) }>{label}</button> }.into_any()
+                        view! { <button class="menu-item" class:danger=danger on:click=move |_| { m.set(None); let _ = f.try_run(()); }>{label}</button> }.into_any()
                     }
                 }).collect_view())}
             </div>
@@ -74,7 +74,7 @@ pub fn Sidebar() -> impl IntoView {
     let s = store();
     let rail = move |p: Panel, icon: &'static str, label: &'static str| {
         view! {
-            <button class="rail-btn" class:active=move || s.panel.get() == p on:click=move |_| s.panel.set(p) title=label>
+            <button class="rail-btn" class:active=move || s.panel.get() == p on:click=move |_| { if s.panel.get_untracked() != p { s.filter.set(String::new()) } s.panel.set(p) } title=label>
                 <span class="rail-ico">{icon}</span>
                 <span class="rail-label">{label}</span>
             </button>
@@ -173,7 +173,7 @@ fn CollectionsPanel() -> impl IntoView {
     let s = store();
     let visible = Memo::new(move |_| visible_ids(s, &s.filter.get()));
     let drag = RwSignal::new(None::<String>);
-    provide_context(DragCtx { drag, visible });
+    provide_context(DragCtx { drag, over: RwSignal::new(None), visible });
     view! {
         <PanelSearch placeholder="Search collections" on_add=Callback::new(move |_| s.create_collection("New Collection")) />
         <div class="tree">
@@ -200,6 +200,8 @@ fn CollectionsPanel() -> impl IntoView {
 #[derive(Clone, Copy)]
 struct DragCtx {
     drag: RwSignal<Option<String>>,
+    /// Drop indicator: (row id, "before" | "into" | "after").
+    over: RwSignal<Option<(String, &'static str)>>,
     visible: Memo<Option<HashSet<String>>>,
 }
 
@@ -248,13 +250,18 @@ fn CollectionNode(id: String) -> impl IntoView {
             s.move_item(d, id_s.get_value(), None, None);
         }
         ctx.drag.set(None);
+        ctx.over.set(None);
     };
+    let col_over = move || ctx.over.with(|o| o.as_ref().is_some_and(|(i, _)| id_s.with_value(|me| i == me)));
     let key = id_s.with_value(|id| format!("c:{id}"));
     view! {
         <div class="node collection">
             <div class="row" class:selected=move || s.selected.get().as_ref() == Some(&id_s.get_value())
                 on:click=toggle on:contextmenu=menu
-                on:dragover=move |ev| ev.prevent_default() on:drop=drop_here>
+                class:drop-into=col_over
+                on:dragover=move |ev| { ev.prevent_default(); if ctx.drag.with_untracked(|d| d.is_some()) { ctx.over.set(Some((id_s.get_value(), "into"))) } }
+                on:dragleave=move |_| if col_over() { ctx.over.set(None) }
+                on:drop=drop_here>
                 <span class="chev" class:open=open>"›"</span>
                 <span class="name">{name}</span>
                 <button class="icon-btn more" title="View more actions" on:click=menu>"⋯"</button>
@@ -346,22 +353,48 @@ fn ItemNode(id: String, depth: usize, collection: String) -> AnyView {
             open_menu(&ev, entries);
         }
     };
+    // Where in the row the pointer is: top → before, bottom → after, middle of a folder → into.
+    let zone = move |ev: &leptos::ev::DragEvent| -> &'static str {
+        use wasm_bindgen::JsCast;
+        let Some(el) = ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return "into" };
+        let r = el.get_bounding_client_rect();
+        let f = (ev.client_y() as f64 - r.top()) / r.height().max(1.0);
+        if untrack(is_folder) {
+            if f < 0.25 { "before" } else if f > 0.75 { "after" } else { "into" }
+        } else if f < 0.5 { "before" } else { "after" }
+    };
+    let on_over = move |ev: leptos::ev::DragEvent| {
+        ev.prevent_default();
+        ev.stop_propagation();
+        let Some(d) = ctx.drag.get_untracked() else { return };
+        let me = id_s.get_value();
+        let z = if d == me || is_inside(&me, &d) { "" } else { zone(&ev) };
+        if ctx.over.with_untracked(|o| o.as_ref().map(|(i, zz)| (i.as_str(), *zz)) != Some((me.as_str(), z))) {
+            ctx.over.set((!z.is_empty()).then_some((me, z)));
+        }
+    };
     let on_drop = move |ev: leptos::ev::DragEvent| {
         ev.prevent_default();
         ev.stop_propagation();
+        let z = zone(&ev);
+        ctx.over.set(None);
         let Some(d) = ctx.drag.get_untracked() else { return };
         ctx.drag.set(None);
         let me = id_s.get_value();
         if d == me || is_inside(&me, &d) {
             return; // a folder cannot go inside itself
         }
-        if is_folder() {
-            s.move_item(d, col.get_value(), Some(me), None);
-        } else {
-            let parent = item.with_untracked(|i| i.as_ref().and_then(|i| i.3.clone()));
-            s.move_item(d, col.get_value(), parent, Some(me));
+        let parent = item.with_untracked(|i| i.as_ref().and_then(|i| i.3.clone()));
+        match z {
+            "into" => s.move_item(d, col.get_value(), Some(me), None),
+            "before" => s.move_item(d, col.get_value(), parent, Some(me)),
+            _ => {
+                let next = s.next_sibling(&me).filter(|n| *n != d);
+                s.move_item(d, col.get_value(), parent, next)
+            }
         }
     };
+    let over_zone = move |z: &'static str| ctx.over.with(|o| o.as_ref().is_some_and(|(i, zz)| *zz == z && id_s.with_value(|me| i == me)));
     let open_tab = move || s.active_tab().and_then(|t| t.item_id.get()).as_ref() == Some(&id_s.get_value());
     view! {
         <div class="node">
@@ -375,8 +408,11 @@ fn ItemNode(id: String, depth: usize, collection: String) -> AnyView {
                     }
                     ctx.drag.set(Some(id_s.get_value()))
                 }
-                on:dragend=move |_| ctx.drag.set(None)
-                on:dragover=move |ev| ev.prevent_default()
+                on:dragend=move |_| { ctx.drag.set(None); ctx.over.set(None) }
+                on:dragover=on_over
+                class:drop-before=move || over_zone("before")
+                class:drop-after=move || over_zone("after")
+                class:drop-into=move || over_zone("into")
                 on:drop=on_drop
                 on:click=click on:dblclick=dbl on:contextmenu=menu>
                 {move || if is_folder() {
@@ -485,7 +521,7 @@ fn HistoryPanel() -> impl IntoView {
                 {entries.into_iter().map(|(_, e)| {
                     let e2 = e.clone();
                     view! {
-                        <div class="row hist" on:click=move |_| s.new_request_tab(e2.req.clone(), &e2.name)>
+                        <div class="row hist" on:click=move |_| s.open_history(e2.req.clone(), &e2.name)>
                             <span class=format!("mbadge {}", method_class(&e.req.method))>{method_short(&e.req.method)}</span>
                             <span class="name" title=e.req.url.clone()>{if e.req.url.is_empty() { e.name.clone() } else { e.req.url.clone() }}</span>
                             <span class="muted small">{time_label(e.at)}</span>

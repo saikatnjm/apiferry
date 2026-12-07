@@ -18,7 +18,8 @@ use tokio::sync::broadcast::error::RecvError;
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub async fn handler(ws: WebSocketUpgrade, State(st): State<Arc<AppState>>) -> Response {
-    ws.on_upgrade(move |socket| run(socket, st))
+    // Clients only send the token and pongs: keep frames small.
+    ws.max_message_size(16 * 1024).on_upgrade(move |socket| run(socket, st))
 }
 
 fn teams(st: &AppState, user_id: &str) -> HashSet<String> {

@@ -62,8 +62,26 @@ fn AuthScreen() -> impl IntoView {
     let name = RwSignal::new(String::new());
     let email = RwSignal::new(String::new());
     let password = RwSignal::new(String::new());
+    let code = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let err = RwSignal::new(String::new());
+    // Opened from an invite link: offer to create an account and join in one step.
+    let invite = RwSignal::new(None::<serde_json::Value>);
+    if let Some(t) = api::ls_get("af.invite") {
+        spawn_local(async move {
+            match api::get::<serde_json::Value>(&format!("/invite/{t}")).await {
+                Ok(v) => {
+                    invite.set(Some(v));
+                    mode.set("join");
+                }
+                Err(e) => {
+                    api::ls_del("af.invite");
+                    err.set(e.msg);
+                }
+            }
+        });
+    }
+    let invite_team = move || invite.with(|i| i.as_ref().and_then(|i| i.get("team")).and_then(|t| t.as_str()).unwrap_or("").to_string());
 
     let check = move || {
         checking.set(true);
@@ -71,7 +89,7 @@ fn AuthScreen() -> impl IntoView {
         spawn_local(async move {
             match api::get::<serde_json::Value>("/info").await {
                 Ok(v) => {
-                    if v.get("needs_setup").and_then(|x| x.as_bool()).unwrap_or(false) {
+                    if v.get("needs_setup").and_then(|x| x.as_bool()).unwrap_or(false) && mode.get_untracked() != "join" {
                         mode.set("setup");
                     }
                     info.set(Some(v));
@@ -99,12 +117,23 @@ fn AuthScreen() -> impl IntoView {
         err.set(String::new());
         let m = mode.get_untracked();
         spawn_local(async move {
-            let res = if m == "login" {
+            let res = if m == "join" {
+                let t = api::ls_get("af.invite").unwrap_or_default();
+                let r = api::post::<serde_json::Value>(
+                    &format!("/invite/{t}"),
+                    &serde_json::json!({ "name": name.get_untracked(), "email": email.get_untracked(), "password": password.get_untracked() }),
+                )
+                .await;
+                if r.is_ok() {
+                    api::ls_del("af.invite"); // already joined
+                }
+                r
+            } else if m == "login" {
                 api::post::<serde_json::Value>("/auth/login", &serde_json::json!({ "email": email.get_untracked(), "password": password.get_untracked() })).await
             } else {
                 api::post::<serde_json::Value>(
                     "/auth/register",
-                    &serde_json::json!({ "name": name.get_untracked(), "email": email.get_untracked(), "password": password.get_untracked() }),
+                    &serde_json::json!({ "name": name.get_untracked(), "email": email.get_untracked(), "password": password.get_untracked(), "setup_code": code.get_untracked() }),
                 )
                 .await
             };
@@ -144,9 +173,16 @@ fn AuthScreen() -> impl IntoView {
                 })}
                 <Show when=move || info.with(|i| i.is_some())>
                     <form class="auth-form" on:submit=submit>
-                        <h2>{move || match mode.get() { "setup" => "Create the admin account", "register" => "Create your account", _ => "Sign in" }}</h2>
+                        <h2>{move || match mode.get() { "setup" => "Create the admin account".to_string(), "register" => "Create your account".to_string(), "join" => format!("Join {}", invite_team()), _ => "Sign in".to_string() }}</h2>
+                        <Show when=move || invite.with(|i| i.is_some())>
+                            <p class="hint">{move || format!("You were invited to the team \"{}\" as {}. {}", invite_team(),
+                                invite.with(|i| i.as_ref().and_then(|i| i.get("role")).and_then(|r| r.as_str()).unwrap_or("member").to_string()),
+                                if mode.get() == "join" { "Create your account to join." } else { "Sign in to join." })}</p>
+                        </Show>
                         <Show when=move || mode.get() == "setup">
                             <p class="hint">"This is a new server. The first account becomes the administrator, who can add your teammates."</p>
+                            <label class="field"><span>"Setup code"</span>
+                                <input required autocomplete="off" placeholder="Shown in the server console on first start" prop:value=move || code.get() on:input=move |ev| code.set(event_target_value(&ev)) /></label>
                         </Show>
                         <Show when=move || mode.get() != "login">
                             <label class="field"><span>"Name"</span>
@@ -160,12 +196,17 @@ fn AuthScreen() -> impl IntoView {
                         <button class="btn primary wide" type="submit" disabled=move || busy.get()>
                             {move || if busy.get() { "Please wait…" } else if mode.get() == "login" { "Sign in" } else { "Create account" }}
                         </button>
-                        <Show when=move || mode.get() != "setup" && signup_open()>
+                        <Show when=move || invite.with(|i| i.is_some())>
+                            <button type="button" class="link" on:click=move |_| mode.set(if mode.get_untracked() == "join" { "login" } else { "join" })>
+                                {move || if mode.get() == "join" { "Already have an account? Sign in" } else { "New here? Create an account" }}
+                            </button>
+                        </Show>
+                        <Show when=move || mode.get() != "setup" && signup_open() && invite.with(|i| i.is_none())>
                             <button type="button" class="link" on:click=move |_| mode.set(if mode.get_untracked() == "login" { "register" } else { "login" })>
                                 {move || if mode.get() == "login" { "New here? Create an account" } else { "Have an account? Sign in" }}
                             </button>
                         </Show>
-                        <Show when=move || mode.get() == "login" && !signup_open()>
+                        <Show when=move || mode.get() == "login" && !signup_open() && invite.with(|i| i.is_none())>
                             <p class="muted small">"No account? Ask your Apiferry admin to add you."</p>
                         </Show>
                     </form>
@@ -229,7 +270,11 @@ fn Workspace() -> impl IntoView {
             (true, _, "s") => {
                 ev.prevent_default();
                 if let Some(t) = req_tab {
-                    s.save(t, false);
+                    if ev.shift_key() {
+                        s.modal.set(Some(Modal::SaveAs { tab: t.key }));
+                    } else {
+                        s.save(t, false);
+                    }
                 } else if tab.is_some() {
                     s.save_signal.update(|n| *n += 1);
                 }
@@ -246,6 +291,32 @@ fn Workspace() -> impl IntoView {
                     if let Some(t) = tab {
                         s.close_tab(t.key);
                     }
+                }
+            }
+            // Postman: Ctrl+L focuses the URL, Ctrl+Shift+S is "Save as"
+            (true, false, "l") => {
+                if req_tab.is_some() {
+                    ev.prevent_default();
+                    if let Some(el) = document().query_selector(".url-bar input.url").ok().flatten() {
+                        use wasm_bindgen::JsCast;
+                        if let Ok(i) = el.dyn_into::<web_sys::HtmlInputElement>() {
+                            let _ = i.focus();
+                            i.select();
+                        }
+                    }
+                }
+            }
+            (true, false, "n") if api::is_desktop() => {
+                ev.prevent_default();
+                s.new_request_tab(RequestData::default(), "Untitled Request");
+            }
+            (true, false, "tab") if api::is_desktop() => {
+                ev.prevent_default();
+                let tabs = s.tabs.get_untracked();
+                if let Some(i) = tabs.iter().position(|t| Some(t.key) == s.active.get_untracked()) {
+                    let n = tabs.len();
+                    let j = if ev.shift_key() { (i + n - 1) % n } else { (i + 1) % n };
+                    s.active.set(Some(tabs[j].key));
                 }
             }
             (true, _, "o") => {
@@ -276,7 +347,12 @@ fn Workspace() -> impl IntoView {
             }
         }
     });
+    // Unsaved edits survive a crash or power cut: save open tabs every few seconds.
+    let autosave = set_interval_with_handle(move || s.persist_tabs(), std::time::Duration::from_secs(4)).ok();
     on_cleanup(move || {
+        if let Some(h) = autosave {
+            h.clear();
+        }
         k.remove();
         b.remove();
         dov.remove();

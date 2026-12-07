@@ -75,6 +75,7 @@ pub fn pretty_json(text: &str) -> Option<String> {
 }
 
 /// Syntax-highlight already-pretty JSON into HTML spans (escaped).
+#[cfg(test)]
 pub fn highlight_json(src: &str) -> String {
     let b = src.as_bytes();
     let mut out = String::with_capacity(src.len() * 2);
@@ -174,4 +175,98 @@ mod tests {
         assert!(h.contains("&lt;b&gt;"));
         assert!(h.contains("ঢাকা"));
     }
+}
+
+/// "5 min ago" for a unix time in seconds.
+pub fn ago(secs: i64) -> String {
+    let d = (crate::api::now_ms() / 1000.0) as i64 - secs;
+    match d {
+        i64::MIN..=59 => "just now".into(),
+        60..=3599 => format!("{} min ago", d / 60),
+        3600..=86399 => format!("{} h ago", d / 3600),
+        _ => format!("{} days ago", d / 86400),
+    }
+}
+
+/// Pretty JSON as highlighted HTML plus the plain text, laid out exactly like
+/// `serde_json::to_string_pretty`. Every scalar value carries `data-p` = its path
+/// (`data.items[0].id`), so a click can turn it into a variable.
+pub fn render_json(v: &serde_json::Value) -> (String, String) {
+    use serde_json::Value;
+    fn attr(p: &str) -> String {
+        escape(p)
+    }
+    fn go(v: &Value, path: &str, indent: usize, html: &mut String, text: &mut String) {
+        let pad = |n: usize| "  ".repeat(n);
+        match v {
+            Value::Object(m) if m.is_empty() => {
+                html.push_str("{}");
+                text.push_str("{}");
+            }
+            Value::Array(a) if a.is_empty() => {
+                html.push_str("[]");
+                text.push_str("[]");
+            }
+            Value::Object(m) => {
+                html.push_str("{\n");
+                text.push_str("{\n");
+                let n = m.len();
+                for (i, (k, val)) in m.iter().enumerate() {
+                    let ks = serde_json::to_string(k).unwrap_or_default();
+                    let p = apiferry_core::capture::push_key(path, k);
+                    html.push_str(&pad(indent + 1));
+                    html.push_str(&format!("<span class=\"jk\">{}</span>: ", escape(&ks)));
+                    text.push_str(&pad(indent + 1));
+                    text.push_str(&ks);
+                    text.push_str(": ");
+                    go(val, &p, indent + 1, html, text);
+                    if i + 1 < n {
+                        html.push(',');
+                        text.push(',');
+                    }
+                    html.push('\n');
+                    text.push('\n');
+                }
+                html.push_str(&pad(indent));
+                html.push('}');
+                text.push_str(&pad(indent));
+                text.push('}');
+            }
+            Value::Array(a) => {
+                html.push_str("[\n");
+                text.push_str("[\n");
+                let n = a.len();
+                for (i, val) in a.iter().enumerate() {
+                    let p = format!("{path}[{i}]");
+                    html.push_str(&pad(indent + 1));
+                    text.push_str(&pad(indent + 1));
+                    go(val, &p, indent + 1, html, text);
+                    if i + 1 < n {
+                        html.push(',');
+                        text.push(',');
+                    }
+                    html.push('\n');
+                    text.push('\n');
+                }
+                html.push_str(&pad(indent));
+                html.push(']');
+                text.push_str(&pad(indent));
+                text.push(']');
+            }
+            scalar => {
+                let s = serde_json::to_string(scalar).unwrap_or_default();
+                let cls = match scalar {
+                    Value::String(_) => "js",
+                    Value::Number(_) => "jn",
+                    Value::Bool(_) => "jb",
+                    _ => "jl",
+                };
+                html.push_str(&format!("<span class=\"{cls} jv\" data-p=\"{}\">{}</span>", attr(path), escape(&s)));
+                text.push_str(&s);
+            }
+        }
+    }
+    let (mut html, mut text) = (String::new(), String::new());
+    go(v, "", 0, &mut html, &mut text);
+    (html, text)
 }

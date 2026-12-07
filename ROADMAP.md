@@ -21,14 +21,14 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
       auto-discovery (`/v3/api-docs`, `/swagger/v1/swagger.json`, `/openapi.json`, `/api-json`,
       `swagger-config`, `swagger-initializer.js`, ...)
 - [x] OpenAPI / Swagger **YAML**
-- [ ] Insomnia v5 YAML
+- [x] Insomnia v5 YAML, HAR files
 - [ ] **Re-sync a collection from its spec link** (keeps your saved examples, adds new endpoints)
 - [ ] Apidog: import its Postman / OpenAPI export (documented how-to)
-- [ ] cURL import (paste a `curl` command into the URL bar, like Postman)
+- [x] cURL import (paste a `curl` command into the URL bar, like Postman)
 
 ## v0.3 — daily-driver parity with Postman
 - [ ] Variable highlighting in the URL bar (green = resolved, red = missing) with hover values
-- [ ] `{{` autocomplete for variables
+- [ ] `{{` autocomplete for variables (including `{{$random…}}` as you type, like Postman)
 - [ ] Code snippets: cURL, fetch, axios, Python requests, Go, Rust reqwest
 - [ ] Cookies manager (per-domain jar), "Send and download"
 - [ ] File fields in form-data and binary bodies (desktop sends from disk)
@@ -41,7 +41,8 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 ## v0.4 — scripts and tests
 - [ ] Pre-request and test scripts with a `pm.*`-compatible API (sandboxed JS engine:
       QuickJS / Boa in Rust), so imported Postman tests run unchanged
-- [ ] Test results tab, chained requests (`pm.environment.set` from a response)
+- [ ] Test results tab
+- [x] Chained requests: `pm.environment.set` from a response (common lines), click-to-capture, Capture tab
 
 ## v0.5 — team features
 - [ ] Activity feed (who changed what), version history per request with restore

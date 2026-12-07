@@ -51,7 +51,18 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
             id TEXT PRIMARY KEY, team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
             name TEXT NOT NULL, data TEXT NOT NULL, rev INTEGER NOT NULL,
             updated_by TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL);
-         CREATE INDEX IF NOT EXISTS environments_team ON environments(team_id);",
+         CREATE INDEX IF NOT EXISTS environments_team ON environments(team_id);
+         CREATE TABLE IF NOT EXISTS api_tokens(
+            id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            name TEXT NOT NULL, created_at INTEGER NOT NULL, last_used INTEGER NOT NULL DEFAULT 0);
+         CREATE INDEX IF NOT EXISTS api_tokens_user ON api_tokens(user_id);
+         CREATE TABLE IF NOT EXISTS invites(
+            id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE,
+            team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+            role TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL, max_uses INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0);
+         CREATE INDEX IF NOT EXISTS invites_team ON invites(team_id);",
     )?;
     Ok(c)
 }
@@ -110,6 +121,18 @@ pub fn session_user(c: &Connection, token_hash: &str) -> rusqlite::Result<Option
     if u.is_some() {
         // touch at most once a minute
         c.execute("UPDATE sessions SET last_seen=?1 WHERE token_hash=?2 AND last_seen < ?1 - 60", params![now(), token_hash])?;
+        return Ok(u);
+    }
+    // Personal API tokens (MCP clients, scripts, CI) do not expire until revoked.
+    let u = c
+        .query_row(
+            "SELECT u.id,u.name,u.email,u.is_admin FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=?1",
+            params![token_hash],
+            user_row,
+        )
+        .optional()?;
+    if u.is_some() {
+        c.execute("UPDATE api_tokens SET last_used=?1 WHERE token_hash=?2 AND last_used < ?1 - 60", params![now(), token_hash])?;
     }
     Ok(u)
 }
@@ -257,7 +280,7 @@ pub fn save_collection(c: &Connection, col: &Collection) -> rusqlite::Result<()>
 pub fn save_item(c: &Connection, it: &Item) -> rusqlite::Result<()> {
     c.execute(
         "INSERT INTO items(id,collection_id,parent_id,name,sort,data,rev,updated_by,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
-         ON CONFLICT(id) DO UPDATE SET parent_id=?3,name=?4,sort=?5,data=?6,rev=?7,updated_by=?8,updated_at=?9",
+         ON CONFLICT(id) DO UPDATE SET collection_id=?2,parent_id=?3,name=?4,sort=?5,data=?6,rev=?7,updated_by=?8,updated_at=?9",
         params![
             it.id,
             it.collection_id,

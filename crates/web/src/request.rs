@@ -34,9 +34,24 @@ fn count_badge(n: usize) -> AnyView {
 fn RequestView(tab: Tab) -> impl IntoView {
     let s = store();
     let draft = tab.draft;
-    let readonly = move || !s.can_edit();
+    // A memo: team changes (e.g. someone added) must not rebuild editors while typing.
+    let editable = Memo::new(move |_| s.can_edit());
+    let readonly = move || !editable.get();
 
     let set_url = move |url: String| {
+        // Postman habit: paste a cURL command into the URL bar to fill the whole request.
+        if url.trim_start().starts_with("curl ") {
+            if let Some(req) = apiferry_core::import::curl::first_request(&url) {
+                draft.update(|d| {
+                    let (desc, scripts) = (d.description.clone(), (d.pre_request_script.clone(), d.test_script.clone(), d.captures.clone()));
+                    *d = req;
+                    if d.description.is_empty() { d.description = desc; }
+                    (d.pre_request_script, d.test_script, d.captures) = scripts;
+                });
+                store().toast("Imported the cURL command into this request");
+                return;
+            }
+        }
         draft.update(|d| {
             d.params = params_from_url(&url, &d.params);
             d.url = url;
@@ -139,6 +154,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
                     prop:value=move || draft.with(|d| d.url.clone())
                     on:input=move |ev| set_url(event_target_value(&ev))
                     on:keydown=on_url_key />
+                <RandomVars />
                 <button class="btn send" disabled=move || tab.sending.get() on:click=move |_| s.send(tab)>
                     {move || if tab.sending.get() { "Sending" } else { "Send" }}
                 </button>
@@ -158,6 +174,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
                         {sub_tab(tab.section, "auth", move || view! { "Authorization" }.into_any())}
                         {sub_tab(tab.section, "headers", move || view! { "Headers" {count_badge(draft.with(|d| d.headers.iter().filter(|p| p.enabled && !p.key.is_empty()).count()))} }.into_any())}
                         {sub_tab(tab.section, "body", move || view! { "Body" {move || draft.with(|d| d.body != Body::None).then(|| view! { <span class="dot green"></span> })} }.into_any())}
+                        {sub_tab(tab.section, "capture", move || view! { "Capture" {count_badge(draft.with(|d| d.captures.iter().filter(|c| c.enabled && !c.var.is_empty()).count()))} }.into_any())}
                         {sub_tab(tab.section, "scripts", move || view! { "Scripts" {move || has_scripts().then(|| view! { <span class="dot green"></span> })} }.into_any())}
                         {sub_tab(tab.section, "docs", move || view! { "Docs" }.into_any())}
                     </div>
@@ -181,8 +198,15 @@ fn RequestView(tab: Tab) -> impl IntoView {
                                 <BodyEditor body=Signal::derive(move || draft.with(|d| d.body.clone()))
                                     on_change=Callback::new(move |b| draft.update(|d| d.body = b)) readonly=readonly() />
                             }.into_any(),
+                            "capture" => view! {
+                                <p class="hint">"After each send, save parts of the response into variables (active environment, or the collection when none is selected). Tip: click any value in the JSON response to add one. Paths: "<code>"body.data.token"</code>", "<code>"body.items[0].id"</code>", "<code>"header.Location"</code>", "<code>"status"</code>"."</p>
+                                <KvTable key_label="Variable" value_label="From response" description=false
+                                    rows=Signal::derive(move || draft.with(|d| d.captures.iter().map(|c| KV { key: c.var.clone(), value: c.from.clone(), enabled: c.enabled, ..Default::default() }).collect::<Vec<_>>()))
+                                    on_change=Callback::new(move |rows: Vec<KV>| draft.update(|d| d.captures = rows.into_iter().map(|k| Capture { var: k.key, from: k.value, enabled: k.enabled }).collect()))
+                                    readonly=readonly() />
+                            }.into_any(),
                             "scripts" => view! {
-                                <p class="hint">"Scripts are kept from imported collections and synced with your team. Running them is coming in a later version."</p>
+                                <p class="hint">"Postman-style lines like pm.environment.set(\"token\", pm.response.json().token) in Post-response run after every send, no setup needed. Other script code is kept and synced but not run yet."</p>
                                 <div class="graphql">
                                     <div class="gq-col"><div class="sub-label">"PRE-REQUEST"</div>
                                         <CodeArea value=Signal::derive(move || draft.with(|d| d.pre_request_script.clone()))
@@ -272,10 +296,21 @@ fn ResponseView(tab: Tab) -> impl IntoView {
             if t.len() > 8 * 1024 * 1024 {
                 return (crate::util::escape(t), None);
             }
-            match pretty_json(t) {
-                Some(p) if p.len() <= HIGHLIGHT_MAX => (highlight_json(&p), Some(p)),
-                Some(p) => (crate::util::escape(&p), Some(p)),
-                None => (crate::util::escape(t), None),
+            let tt = t.trim_start();
+            if !(tt.starts_with('{') || tt.starts_with('[')) {
+                return (crate::util::escape(t), None);
+            }
+            match serde_json::from_str::<serde_json::Value>(t) {
+                // values carry their path: click one to make it a variable
+                Ok(v) if t.len() <= HIGHLIGHT_MAX => {
+                    let (html, text) = crate::util::render_json(&v);
+                    (html, Some(text))
+                }
+                Ok(v) => {
+                    let p = serde_json::to_string_pretty(&v).unwrap_or_default();
+                    (crate::util::escape(&p), Some(p))
+                }
+                Err(_) => (crate::util::escape(t), None),
             }
         })
     });
@@ -286,6 +321,37 @@ fn ResponseView(tab: Tab) -> impl IntoView {
         if m == "preview" && !is_html.get() { "pretty" } else { m }
     };
     let shown_text = move || if mode() == "raw" { body_text.get() } else { pretty.with(|p| p.1.clone()).unwrap_or_else(|| body_text.get()) };
+    let picker = RwSignal::new(None::<Picked>);
+    let var_input = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if let Some(i) = var_input.get() {
+            let _ = i.focus();
+            i.select();
+        }
+    });
+    let keep = RwSignal::new(true);
+    let s = store();
+    let save_var = move || {
+        let Some(p) = picker.get_untracked() else { return };
+        let var = p.var.trim().trim_matches(|c| c == '{' || c == '}').to_string();
+        if var.is_empty() {
+            return;
+        }
+        picker.set(None);
+        s.set_variables(tab.item_id.get_untracked(), vec![(var.clone(), p.value.clone())]);
+        if keep.get_untracked() {
+            // also update it on every send of this request
+            let was_clean = !tab.dirty();
+            tab.draft.update(|d| {
+                d.captures.retain(|c| c.var != var);
+                d.captures.push(Capture { var: var.clone(), from: p.path.clone(), enabled: true });
+            });
+            tab.section.set("capture");
+            if was_clean && tab.item_id.get_untracked().is_some() {
+                s.save(tab, false);
+            }
+        }
+    };
     let copy = move |_| {
         let text = shown_text();
         spawn_local(async move {
@@ -366,7 +432,19 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                     _ => view! {
                                         <div class="code-view">
                                             <pre class="gutter">{move || lines.get()}</pre>
-                                            <pre class="resp-body" inner_html=move || pretty.with(|p| p.0.clone())></pre>
+                                            <pre class="resp-body" title="Click a value to save it as a variable" inner_html=move || pretty.with(|p| p.0.clone())
+                                                on:click=move |ev: leptos::ev::MouseEvent| {
+                                                    use wasm_bindgen::JsCast;
+                                                    let Some(el) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return };
+                                                    let Some(path) = el.get_attribute("data-p") else { return };
+                                                    // only on a plain click, not when selecting text
+                                                    if window().get_selection().ok().flatten().is_some_and(|s| !s.is_collapsed()) { return }
+                                                    let raw = el.text_content().unwrap_or_default();
+                                                    let value = serde_json::from_str::<serde_json::Value>(&raw).ok().map(|v| match v { serde_json::Value::String(s) => s, other => other.to_string() }).unwrap_or(raw);
+                                                    let key = path.rsplit(['.', '[']).next().unwrap_or("").trim_end_matches(']').trim_matches('"').to_string();
+                                                    let key = if key.chars().all(|c| c.is_ascii_digit()) || key.is_empty() { "value".to_string() } else { key };
+                                                    picker.set(Some(Picked { path: format!("body.{path}").replace("body.[", "body["), value, var: key, x: ev.client_x(), y: ev.client_y() }));
+                                                }></pre>
                                         </div>
                                     }.into_any(),
                                 }}
@@ -375,12 +453,46 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                     }.into_any()
                 }
             })}
+            {move || picker.get().map(|p| {
+                // keep the popover inside the window
+                let (w, h) = (window().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1e4), window().inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(1e4));
+                let x = (p.x as f64).min(w - 330.0).max(8.0);
+                let y = if p.y as f64 + 200.0 > h { p.y as f64 - 190.0 } else { p.y as f64 + 12.0 };
+                view! {
+                    <div class="menu-backdrop" on:click=move |_| picker.set(None)></div>
+                    <form class="var-pop" style=format!("left:{x}px;top:{y}px") on:submit=move |ev| { ev.prevent_default(); save_var() }>
+                        <div class="var-pop-title">"Save as variable"</div>
+                        <div class="muted small mono ellipsis" title=p.value.clone()>{format!("{} = {}", p.path, p.value.chars().take(60).collect::<String>())}</div>
+                        <div class="inline">
+                            <span class="muted">"{{"</span>
+                            <input node_ref=var_input required prop:value=p.var.clone() on:input=move |ev| { let v = event_target_value(&ev); picker.update(|pp| if let Some(pp) = pp { pp.var = v }) } />
+                            <span class="muted">"}}"</span>
+                        </div>
+                        <label class="radio"><input type="checkbox" prop:checked=move || keep.get() on:change=move |ev| keep.set(event_target_checked(&ev)) />" Update on every send"</label>
+                        <div class="inline">
+                            <span class="muted small">{move || if s.active_env.get().is_some() { "Saved in the active environment" } else if tab.item_id.get().is_some() { "Saved in the collection (no environment selected)" } else { "Select an environment (top right) to store it" }}</span>
+                            <span class="spacer"></span>
+                            <button class="btn primary" type="submit">"Save"</button>
+                        </div>
+                    </form>
+                }
+            })}
             <Show when=move || tab.sending.get() && resp.with(|r| r.is_some())>
                 <div class="sending-overlay">"Sending request…"</div>
             </Show>
         </div>
     }
     .into_any()
+}
+
+/// A response value the user clicked.
+#[derive(Clone)]
+struct Picked {
+    path: String,
+    value: String,
+    var: String,
+    x: i32,
+    y: i32,
 }
 
 // ---------------- collection settings tab ----------------
@@ -463,7 +575,9 @@ fn CollectionView(id: String) -> impl IntoView {
             save(());
         }
     });
-    let readonly = move || !s.can_edit();
+    // A memo: team changes (e.g. someone added) must not rebuild editors while typing.
+    let editable = Memo::new(move |_| s.can_edit());
+    let readonly = move || !editable.get();
     view! {
         <div class="request settings-view">
             <div class="req-head">
@@ -564,7 +678,9 @@ fn EnvView(id: String) -> impl IntoView {
     let id3 = StoredValue::new(id3);
     let is_active = move || s.active_env.get() == Some(id3.get_value());
     let id4 = StoredValue::new(id.clone());
-    let readonly = move || !s.can_edit();
+    // A memo: team changes (e.g. someone added) must not rebuild editors while typing.
+    let editable = Memo::new(move |_| s.can_edit());
+    let readonly = move || !editable.get();
     view! {
         <div class="request settings-view">
             <div class="req-head">
@@ -582,5 +698,49 @@ fn EnvView(id: String) -> impl IntoView {
                 <p class="hint">"Use variables as {{name}} in URLs, headers, bodies and auth. Values are shared with everyone in this workspace."</p>
             </div>
         </div>
+    }
+}
+
+/// Picker for the built-in random-data variables ({{$randomFirstName}} and friends).
+/// Click one to copy it, then paste it anywhere a variable works.
+#[component]
+fn RandomVars() -> impl IntoView {
+    let open = RwSignal::new(false);
+    let filter = RwSignal::new(String::new());
+    let s = store();
+    let input = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if let Some(i) = input.get() {
+            let _ = i.focus();
+        }
+    });
+    view! {
+        <button class="icon-btn rand-btn" title="Random test data: {{$randomFirstName}}, {{$guid}}…" on:click=move |_| open.update(|o| *o = !*o)>"{$}"</button>
+        <Show when=move || open.get()>
+            <div class="menu-backdrop" on:click=move |_| open.set(false)></div>
+            <div class="menu rand-menu">
+                <input node_ref=input placeholder="Filter (name, email, uuid…)" prop:value=move || filter.get() on:input=move |ev| filter.set(event_target_value(&ev)) />
+                <div class="muted small" style="padding:4px 6px">"Click to copy. A fresh value is made on every send."</div>
+                {move || {
+                    let f = filter.get().to_lowercase();
+                    apiferry_core::fake::VARIABLES.iter()
+                        .filter(|(n, d)| f.is_empty() || n.to_lowercase().contains(&f) || d.to_lowercase().contains(&f))
+                        .map(|(n, d)| {
+                            let token = format!("{{{{{n}}}}}");
+                            let t2 = token.clone();
+                            view! {
+                                <div class="menu-item" on:click=move |_| {
+                                    let t = t2.clone();
+                                    open.set(false);
+                                    spawn_local(async move { crate::api::copy_text(t).await; });
+                                    s.toast(format!("Copied {}", t2));
+                                }>
+                                    <code class="var">{token}</code><span class="muted small">{*d}</span>
+                                </div>
+                            }
+                        }).collect_view()
+                }}
+            </div>
+        </Show>
     }
 }

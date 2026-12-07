@@ -2,6 +2,8 @@
 //! the server, the web UI (compiled to WebAssembly) and the desktop app.
 pub mod import;
 pub mod model;
+pub mod capture;
+pub mod fake;
 pub mod resolve;
 
 pub use model::*;

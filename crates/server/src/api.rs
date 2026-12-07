@@ -8,6 +8,7 @@ use axum::http::{request::Parts, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use apiferry_core::*;
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -60,13 +61,59 @@ pub fn hash_token(token: &str) -> String {
 }
 
 /// Argon2 is deliberately slow: run it on the blocking pool, not on async workers.
+/// Argon2 uses ~19 MB and real CPU per hash: at most a few at once.
+static HASH_PERMITS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+pub fn setup_code() -> String {
+    let mut b = [0u8; 5];
+    let _ = getrandom::getrandom(&mut b);
+    // 8 characters, no look-alikes
+    const A: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let n = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], 0, 0, 0]);
+    (0..8).map(|i| A[((n >> (i * 5)) & 31) as usize] as char).collect()
+}
+
+const MAX_PASSWORD: usize = 1024;
+const LOGIN_WINDOW: i64 = 15 * 60;
+const LOGIN_MAX_FAILS: u32 = 10;
+
+fn too_many_attempts(st: &AppState, email: &str) -> bool {
+    let m = st.failed_logins.lock().unwrap_or_else(|e| e.into_inner());
+    m.get(email).is_some_and(|(n, t)| *n >= LOGIN_MAX_FAILS && now() - t < LOGIN_WINDOW)
+}
+
+fn note_login(st: &AppState, email: &str, ok: bool) {
+    let mut m = st.failed_logins.lock().unwrap_or_else(|e| e.into_inner());
+    if ok {
+        m.remove(email);
+        return;
+    }
+    let e = m.entry(email.to_string()).or_insert((0, now()));
+    if now() - e.1 >= LOGIN_WINDOW {
+        *e = (0, now());
+    }
+    e.0 += 1;
+    if m.len() > 10_000 {
+        let t = now();
+        m.retain(|_, (_, start)| t - *start < LOGIN_WINDOW);
+    }
+}
+
 async fn hash_password_async(pw: String) -> Result<String, ApiError> {
+    if pw.len() > MAX_PASSWORD {
+        return Err(ApiError::bad("That password is too long."));
+    }
+    let _permit = HASH_PERMITS.acquire().await;
     tokio::task::spawn_blocking(move || hash_password(&pw))
         .await
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "hash task failed"))?
 }
 
 async fn check_password_async(pw: String, hash: String) -> bool {
+    if pw.len() > MAX_PASSWORD {
+        return false;
+    }
+    let _permit = HASH_PERMITS.acquire().await;
     tokio::task::spawn_blocking(move || check_password(&pw, &hash)).await.unwrap_or(false)
 }
 
@@ -105,7 +152,7 @@ pub fn user_for_token(state: &AppState, token: &str) -> Option<User> {
     db::session_user(&c, &hash_token(token)).ok().flatten()
 }
 
-fn role(state: &AppState, team_id: &str, user: &User) -> Result<Role, ApiError> {
+pub(crate) fn role(state: &AppState, team_id: &str, user: &User) -> Result<Role, ApiError> {
     let c = state.conn();
     db::role_in(&c, team_id, &user.id)?.ok_or_else(ApiError::not_found)
 }
@@ -142,6 +189,9 @@ pub struct Register {
     name: String,
     email: String,
     password: String,
+    /// Required for the very first account (printed by the server on first run).
+    #[serde(default)]
+    setup_code: String,
 }
 
 #[derive(Deserialize)]
@@ -186,6 +236,18 @@ pub async fn server_info(State(st): S) -> ApiResult<Value> {
 
 pub async fn register(State(st): S, Json(b): Json<Register>) -> ApiResult<Value> {
     let (name, email) = validate_account(&b.name, &b.email, &b.password)?;
+    // Check before the (expensive) hash, so a closed server does no work for strangers.
+    let first = db::user_count(&st.conn())? == 0;
+    if first {
+        let expected = st.setup_code.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(code) = expected {
+            if !b.setup_code.trim().eq_ignore_ascii_case(&code) {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "Wrong setup code. It's printed in the server's console (or log) on first start."));
+            }
+        }
+    } else if !st.allow_signup {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Sign-up is closed. Ask your admin for an invite link."));
+    }
     let hash = hash_password_async(b.password.clone()).await?;
     let user = {
         let c = st.conn();
@@ -201,16 +263,23 @@ pub async fn register(State(st): S, Json(b): Json<Register>) -> ApiResult<Value>
 
 pub async fn login(State(st): S, Json(b): Json<Login>) -> ApiResult<Value> {
     let email = b.email.trim().to_lowercase();
+    if too_many_attempts(&st, &email) {
+        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Wait 15 minutes and try again."));
+    }
     let found = db::user_by_email(&st.conn(), &email)?;
     // verify even when the user is missing, so timing does not reveal which emails exist
     let dummy = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$2GbBlG9oLPnZWkG2nqRQqxFJ3EGB5m4sY1n5aRrGXNo";
     let ok = check_password_async(b.password.clone(), found.as_ref().map(|(_, h)| h.clone()).unwrap_or_else(|| dummy.to_string())).await;
     match found {
         Some((user, _)) if ok => {
+            note_login(&st, &email, true);
             let token = new_session(&st, &user)?;
             Ok(Json(json!({ "token": token, "user": user })))
         }
-        _ => Err(ApiError::new(StatusCode::UNAUTHORIZED, "Wrong email or password.")),
+        _ => {
+            note_login(&st, &email, false);
+            Err(ApiError::new(StatusCode::UNAUTHORIZED, "Wrong email or password."))
+        }
     }
 }
 
@@ -232,7 +301,7 @@ pub struct ChangePassword {
     new: String,
 }
 
-pub async fn change_password(State(st): S, AuthUser(u): AuthUser, Json(b): Json<ChangePassword>) -> ApiResult<Value> {
+pub async fn change_password(State(st): S, AuthUser(u): AuthUser, headers: axum::http::HeaderMap, Json(b): Json<ChangePassword>) -> ApiResult<Value> {
     let (_, hash) = db::user_by_email(&st.conn(), &u.email)?.ok_or_else(ApiError::not_found)?;
     if !check_password_async(b.current.clone(), hash).await {
         return Err(ApiError::bad("Current password is wrong."));
@@ -240,6 +309,10 @@ pub async fn change_password(State(st): S, AuthUser(u): AuthUser, Json(b): Json<
     validate_account(&u.name, &u.email, &b.new)?;
     let h = hash_password_async(b.new.clone()).await?;
     st.conn().execute("UPDATE users SET pw_hash=? WHERE id=?", [h, u.id.clone()])?;
+    // Sign out everywhere else (a stolen session must not survive a password change).
+    if let Some(t) = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")) {
+        st.conn().execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", [u.id.clone(), hash_token(t)])?;
+    }
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -379,8 +452,8 @@ pub async fn delete_team(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<St
     }
     let ids = {
         let c = st.conn();
-        let personal: i64 = c.query_row("SELECT personal FROM teams WHERE id=?", [tid.clone()], |r| r.get(0))?;
-        if personal == 1 {
+        let personal: Option<i64> = c.query_row("SELECT personal FROM teams WHERE id=?", [tid.clone()], |r| r.get(0)).optional()?;
+        if personal.ok_or_else(ApiError::not_found)? == 1 {
             return Err(ApiError::bad("Your personal workspace can't be deleted."));
         }
         let ids = db::member_ids(&c, &tid)?;
@@ -854,7 +927,7 @@ pub async fn import(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>
     need_edit(&st, &tid, &u)?;
     let result = apiferry_core::import::import_any(&b.text).map_err(ApiError::bad)?;
     let summary = store_import(&st, &tid, &u, &result)?;
-    Ok(Json(json!({ "format": result.format, "imported": summary })))
+    Ok(Json(json!({ "format": result.format, "imported": summary, "warnings": result.warnings })))
 }
 
 #[derive(Deserialize)]
@@ -869,7 +942,7 @@ pub async fn import_url(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<Str
     need_edit(&st, &tid, &u)?;
     let r = apiferry_core::import::remote::import_url(&b.url, b.insecure).await.map_err(ApiError::bad)?;
     let summary = store_import(&st, &tid, &u, &r.result)?;
-    Ok(Json(json!({ "format": r.result.format, "imported": summary, "sources": r.sources })))
+    Ok(Json(json!({ "format": r.result.format, "imported": summary, "sources": r.sources, "warnings": r.result.warnings })))
 }
 
 fn store_import(st: &AppState, tid: &str, u: &User, result: &apiferry_core::import::ImportResult) -> Result<Vec<Value>, ApiError> {
@@ -920,4 +993,233 @@ pub async fn send(AuthUser(_u): AuthUser, Json(req): Json<SendRequest>) -> Respo
         Ok(r) => Json(json!({ "ok": r })).into_response(),
         Err(e) => Json(json!({ "error": e })).into_response(),
     }
+}
+
+// ---------------- personal API tokens (MCP clients, scripts) ----------------
+
+fn random_hex(bytes: usize) -> Result<String, ApiError> {
+    let mut b = vec![0u8; bytes];
+    getrandom::getrandom(&mut b).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "random"))?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+pub async fn list_tokens(State(st): S, AuthUser(u): AuthUser) -> ApiResult<Value> {
+    let c = st.conn();
+    let mut q = c.prepare("SELECT id,name,created_at,last_used FROM api_tokens WHERE user_id=? ORDER BY created_at DESC")?;
+    let rows: Vec<Value> = q
+        .query_map([u.id.clone()], |r| {
+            Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "created_at": r.get::<_, i64>(2)?, "last_used": r.get::<_, i64>(3)? }))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(Json(json!(rows)))
+}
+
+#[derive(Deserialize)]
+pub struct NewToken {
+    name: String,
+}
+
+/// The token is shown once; only its hash is stored.
+pub async fn create_token(State(st): S, AuthUser(u): AuthUser, Json(b): Json<NewToken>) -> ApiResult<Value> {
+    let name = clean_name(&b.name, "Token name")?;
+    let token = format!("af_{}", random_hex(24)?);
+    let id = new_id();
+    st.conn().execute(
+        "INSERT INTO api_tokens(id,token_hash,user_id,name,created_at) VALUES(?,?,?,?,?)",
+        rusqlite::params![id, hash_token(&token), u.id, name, now()],
+    )?;
+    Ok(Json(json!({ "id": id, "name": name, "token": token })))
+}
+
+pub async fn delete_token(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
+    let n = st.conn().execute("DELETE FROM api_tokens WHERE id=? AND user_id=?", [id, u.id])?;
+    if n == 0 {
+        return Err(ApiError::not_found());
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------- invite links ----------------
+
+#[derive(Deserialize)]
+pub struct NewInvite {
+    role: Role,
+    /// Days until the link expires (1..=30, default 7).
+    days: Option<i64>,
+    /// How many people may use it (1..=500, default 25).
+    max_uses: Option<i64>,
+}
+
+pub async fn create_invite(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>, Json(b): Json<NewInvite>) -> ApiResult<Value> {
+    let my = need_manage(&st, &tid, &u)?;
+    if b.role > my || b.role == Role::Owner {
+        return Err(ApiError::bad("Invite links can give at most the Admin role, and not more than your own."));
+    }
+    let days = b.days.unwrap_or(7).clamp(1, 30);
+    let max_uses = b.max_uses.unwrap_or(25).clamp(1, 500);
+    let token = random_hex(18)?;
+    let id = new_id();
+    {
+        let c = st.conn();
+        let personal: i64 = c.query_row("SELECT personal FROM teams WHERE id=?", [tid.clone()], |r| r.get(0))?;
+        if personal == 1 {
+            return Err(ApiError::bad("Create a team to invite people; your personal workspace is just for you."));
+        }
+        c.execute(
+            "INSERT INTO invites(id,token_hash,team_id,role,created_by,created_at,expires_at,max_uses) VALUES(?,?,?,?,?,?,?,?)",
+            rusqlite::params![id, hash_token(&token), tid, b.role.as_str(), u.name, now(), now() + days * 86400, max_uses],
+        )?;
+    }
+    Ok(Json(json!({ "id": id, "token": token, "role": b.role, "expires_at": now() + days * 86400, "max_uses": max_uses })))
+}
+
+pub async fn list_invites(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>) -> ApiResult<Value> {
+    need_manage(&st, &tid, &u)?;
+    let c = st.conn();
+    let mut q = c.prepare("SELECT id,role,created_by,created_at,expires_at,max_uses,uses FROM invites WHERE team_id=? AND expires_at > ? AND uses < max_uses ORDER BY created_at DESC")?;
+    let rows: Vec<Value> = q
+        .query_map(rusqlite::params![tid, now()], |r| {
+            Ok(json!({ "id": r.get::<_, String>(0)?, "role": r.get::<_, String>(1)?, "created_by": r.get::<_, String>(2)?,
+                "created_at": r.get::<_, i64>(3)?, "expires_at": r.get::<_, i64>(4)?, "max_uses": r.get::<_, i64>(5)?, "uses": r.get::<_, i64>(6)? }))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(Json(json!(rows)))
+}
+
+pub async fn delete_invite(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
+    let tid: Option<String> = st.conn().query_row("SELECT team_id FROM invites WHERE id=?", [id.clone()], |r| r.get(0)).optional()?;
+    let tid = tid.ok_or_else(ApiError::not_found)?;
+    need_manage(&st, &tid, &u)?;
+    st.conn().execute("DELETE FROM invites WHERE id=?", [id])?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// (invite id, team id, team name, role) of a usable invite.
+fn find_invite(st: &AppState, token: &str) -> Result<(String, String, String, Role), ApiError> {
+    let c = st.conn();
+    let row: Option<(String, String, String, String)> = c
+        .query_row(
+            "SELECT i.id,i.team_id,t.name,i.role FROM invites i JOIN teams t ON t.id=i.team_id WHERE i.token_hash=? AND i.expires_at > ? AND i.uses < i.max_uses",
+            rusqlite::params![hash_token(token), now()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let (id, tid, name, role) = row.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "This invite link is invalid, used up or expired. Ask for a new one."))?;
+    Ok((id, tid, name, Role::parse(&role).unwrap_or(Role::Viewer)))
+}
+
+/// Public: what an invite link is for (shown before joining).
+pub async fn invite_info(State(st): S, Path(token): Path<String>) -> ApiResult<Value> {
+    let (_, _, team, role) = find_invite(&st, &token)?;
+    Ok(Json(json!({ "team": team, "role": role })))
+}
+
+#[derive(Deserialize)]
+pub struct AcceptInvite {
+    /// For people without an account: create one (works even when sign-up is closed).
+    name: Option<String>,
+    email: Option<String>,
+    password: Option<String>,
+}
+
+/// Join with an invite link: signed in → join; otherwise create the account and join.
+pub async fn accept_invite(State(st): S, headers: axum::http::HeaderMap, Path(token): Path<String>, Json(b): Json<AcceptInvite>) -> ApiResult<Value> {
+    let (invite_id, tid, team, role) = find_invite(&st, &token)?;
+    let signed_in = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .and_then(|t| user_for_token(&st, t));
+    let (user, session) = match signed_in {
+        Some(u) => (u, None),
+        None => {
+            let (Some(name), Some(email), Some(password)) = (b.name, b.email, b.password) else {
+                return Err(ApiError::bad("Enter your name, email and a password to join."));
+            };
+            let (name, email) = validate_account(&name, &email, &password)?;
+            if db::user_by_email(&st.conn(), &email)?.is_some() {
+                return Err(ApiError::new(StatusCode::CONFLICT, "That email already has an account. Sign in first, then open the invite link again."));
+            }
+            let hash = hash_password_async(password).await?;
+            let user = db::create_user(&st.conn(), &name, &email, &hash, false)?;
+            let s = new_session(&st, &user)?;
+            (user, Some(s))
+        }
+    };
+    let ids = {
+        let c = st.conn();
+        let tx = c.unchecked_transaction()?;
+        // Use the invite atomically (two people racing for the last use: one wins).
+        let n = tx.execute("UPDATE invites SET uses=uses+1 WHERE id=? AND uses < max_uses AND expires_at > ?", rusqlite::params![invite_id, now()])?;
+        if n == 0 {
+            return Err(ApiError::new(StatusCode::GONE, "This invite link was just used up. Ask for a new one."));
+        }
+        // Never lower an existing role through an invite.
+        let cur = db::role_in(&tx, &tid, &user.id)?;
+        if cur.is_none_or(|r| r < role) {
+            tx.execute(
+                "INSERT INTO team_members(team_id,user_id,role) VALUES(?1,?2,?3) ON CONFLICT(team_id,user_id) DO UPDATE SET role=?3",
+                [tid.clone(), user.id.clone(), role.as_str().into()],
+            )?;
+        }
+        tx.commit()?;
+        db::member_ids(&c, &tid)?
+    };
+    st.emit(Event::TeamsChanged { user_ids: ids });
+    Ok(Json(json!({ "team_id": tid, "team": team, "role": role, "token": session, "user": user })))
+}
+
+// ---------------- move between collections ----------------
+
+#[derive(Deserialize)]
+pub struct MoveItem {
+    collection_id: String,
+    parent_id: Option<String>,
+    sort: Option<f64>,
+}
+
+/// Move a request or folder (with everything inside) to another collection, possibly in
+/// another workspace where the user can also edit.
+pub async fn move_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>, Json(b): Json<MoveItem>) -> ApiResult<Vec<Item>> {
+    let cur = db::get_item(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
+    let from_team = team_of_collection(&st, &cur.collection_id)?;
+    let to_team = team_of_collection(&st, &b.collection_id)?;
+    need_edit(&st, &from_team, &u)?;
+    need_edit(&st, &to_team, &u)?;
+    let (moved, removed) = {
+        let c = st.conn();
+        let all = db::collection_items(&c, &cur.collection_id)?;
+        let ids = db::subtree_ids(&all, &cur.id);
+        if let Some(pid) = &b.parent_id {
+            let target = db::collection_items(&c, &b.collection_id)?;
+            let parent = target.iter().find(|i| &i.id == pid).ok_or_else(|| ApiError::bad("Folder not found."))?;
+            if !parent.data.is_folder() || ids.contains(pid) {
+                return Err(ApiError::bad("Can't move an item into itself."));
+            }
+        }
+        let tx = c.unchecked_transaction()?;
+        let mut moved = vec![];
+        for it in all.iter().filter(|i| ids.contains(&i.id)) {
+            let mut n = it.clone();
+            n.collection_id = b.collection_id.clone();
+            if n.id == cur.id {
+                n.parent_id = b.parent_id.clone();
+                if let Some(s) = b.sort {
+                    n.sort = s;
+                }
+            }
+            n.rev += 1;
+            n.updated_by = u.name.clone();
+            n.updated_at = now();
+            db::save_item(&tx, &n)?;
+            moved.push(n);
+        }
+        tx.commit()?;
+        (moved, ids)
+    };
+    if from_team != to_team {
+        st.emit(Event::ItemsDeleted { team_id: from_team, ids: removed });
+    }
+    st.emit(Event::ItemsUpserted { team_id: to_team, items: moved.clone() });
+    Ok(Json(moved))
 }

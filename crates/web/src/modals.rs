@@ -99,6 +99,9 @@ fn ImportDialog() -> impl IntoView {
                         for src in v.get("sources").and_then(|i| i.as_array()).cloned().unwrap_or_default() {
                             out.push((format!("↳ from {}", src.as_str().unwrap_or("")), true));
                         }
+                        for w in v.get("warnings").and_then(|i| i.as_array()).cloned().unwrap_or_default() {
+                            out.push((format!("⚠ {}", w.as_str().unwrap_or("")), false));
+                        }
                         for i in v.get("imported").and_then(|i| i.as_array()).cloned().unwrap_or_default() {
                             let kind = i.get("kind").and_then(|k| k.as_str()).unwrap_or("");
                             let n = i.get("name").and_then(|k| k.as_str()).unwrap_or("");
@@ -109,7 +112,7 @@ fn ImportDialog() -> impl IntoView {
                     Err(e) => out.push((format!("✗ {name}: {}", e.msg), false)),
                 }
             }
-            if out.iter().all(|o| o.1) && !out.is_empty() {
+            if out.iter().any(|o| o.0.starts_with('✓')) && !out.iter().any(|o| o.0.starts_with('✗')) {
                 s.toast("Import complete");
                 s.panel.set(Panel::Collections);
             }
@@ -361,7 +364,8 @@ fn TeamDialog() -> impl IntoView {
                     </select>
                     <button class="btn primary" type="submit">"Add to team"</button>
                 </form>
-                <p class="muted small">"People need an account on this server first. Admins add accounts from the user menu → Users."</p>
+                <p class="muted small">"Adding by email needs an existing account. Or share an invite link: people create their own account and join."</p>
+                <InviteLinks />
             </Show>
             <table class="kv readonly members">
                 <thead><tr><th>"Name"</th><th>"Email"</th><th>"Role"</th><th></th></tr></thead>
@@ -438,6 +442,89 @@ fn TeamDialog() -> impl IntoView {
                 </form>
             </Show>
         </div>
+    }
+}
+
+/// Invite links: anyone with the link can create an account (even when sign-up is closed)
+/// or sign in, and joins this team with the chosen role.
+#[component]
+fn InviteLinks() -> impl IntoView {
+    let s = store();
+    let tid = move || s.team_id.get_untracked().unwrap_or_default();
+    let invites = RwSignal::new(Vec::<serde_json::Value>::new());
+    let role = RwSignal::new("editor".to_string());
+    let created = RwSignal::new(None::<String>);
+    let load = move || {
+        let tid = tid();
+        spawn_local(async move {
+            if let Ok(v) = api::get::<Vec<serde_json::Value>>(&format!("/teams/{tid}/invites")).await {
+                invites.set(v);
+            }
+        });
+    };
+    load();
+    let origin = move || {
+        let b = api::base();
+        if b.is_empty() { window().location().origin().unwrap_or_default() } else { b }
+    };
+    let create = move |_| {
+        let tid = tid();
+        let body = serde_json::json!({ "role": role.get_untracked(), "days": 7 });
+        spawn_local(async move {
+            match api::post::<serde_json::Value>(&format!("/teams/{tid}/invites"), &body).await {
+                Ok(v) => {
+                    let link = format!("{}/invite/{}", origin(), v.get("token").and_then(|t| t.as_str()).unwrap_or(""));
+                    if api::copy_text(link.clone()).await {
+                        s.toast("Invite link copied");
+                    }
+                    created.set(Some(link));
+                    load();
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
+    };
+    view! {
+        <div class="sub-label">"Invite link"</div>
+        <div class="inline">
+            <select prop:value=move || role.get() on:change=move |ev| role.set(event_target_value(&ev))>
+                {ROLES.iter().filter(|(v, _)| *v != "owner").map(|(v, l)| view! { <option value=*v>{*l}</option> }).collect_view()}
+            </select>
+            <button class="btn" on:click=create>"Create invite link"</button>
+        </div>
+        {move || created.get().map(|link| view! {
+            <div class="inline invite-link">
+                <input readonly class="wide" prop:value=link.clone() on:focus=move |ev| { let i: web_sys::HtmlInputElement = event_target(&ev); i.select() } />
+                <button class="btn" on:click=move |_| { let l = link.clone(); spawn_local(async move { if api::copy_text(l).await { store().toast("Copied") } }) }>"Copy"</button>
+            </div>
+            <p class="muted small">"Valid for 7 days, up to 25 people. It's shown only once."</p>
+        })}
+        <Show when=move || invites.with(|i| !i.is_empty())>
+            <table class="kv readonly">
+                <thead><tr><th>"Role"</th><th>"Created by"</th><th>"Used"</th><th>"Expires"</th><th></th></tr></thead>
+                <tbody>
+                    {move || invites.get().into_iter().map(|i| {
+                        let id = i.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                        let exp = i.get("expires_at").and_then(|x| x.as_i64()).unwrap_or(0);
+                        let days = ((exp as f64 - api::now_ms() / 1000.0) / 86400.0).ceil().max(0.0);
+                        view! {
+                            <tr>
+                                <td>{i.get("role").and_then(|x| x.as_str()).unwrap_or("").to_string()}</td>
+                                <td>{i.get("created_by").and_then(|x| x.as_str()).unwrap_or("").to_string()}</td>
+                                <td>{format!("{} / {}", i.get("uses").and_then(|x| x.as_i64()).unwrap_or(0), i.get("max_uses").and_then(|x| x.as_i64()).unwrap_or(0))}</td>
+                                <td>{format!("in {days} days")}</td>
+                                <td><button class="btn small danger" on:click=move |_| {
+                                    let id = id.clone();
+                                    spawn_local(async move {
+                                        match api::del(&format!("/invites/{id}")).await { Ok(_) => load(), Err(e) => s.error(e.msg) }
+                                    });
+                                }>"Revoke"</button></td>
+                            </tr>
+                        }
+                    }).collect_view()}
+                </tbody>
+            </table>
+        </Show>
     }
 }
 
@@ -581,6 +668,7 @@ fn SettingsDialog() -> impl IntoView {
                 <div class="sub-label">"SERVER"</div>
                 <p class="muted">"Connected to " <code>{api::ls_get("af.server").unwrap_or_default()}</code> ". Sign out to connect to a different server."</p>
             })}
+            <ApiTokens />
             <div class="sub-label">"ACCOUNT"</div>
             <form class="inline wrap" on:submit=move |ev| {
                 ev.prevent_default();
@@ -602,6 +690,78 @@ fn SettingsDialog() -> impl IntoView {
     }
 }
 
+/// Personal API tokens: connect Claude (or any MCP client) and scripts to this workspace.
+#[component]
+fn ApiTokens() -> impl IntoView {
+    let s = store();
+    let tokens = RwSignal::new(Vec::<serde_json::Value>::new());
+    let name = RwSignal::new("Claude".to_string());
+    let fresh = RwSignal::new(None::<String>);
+    let load = move || {
+        spawn_local(async move {
+            if let Ok(v) = api::get::<Vec<serde_json::Value>>("/tokens").await {
+                tokens.set(v);
+            }
+        });
+    };
+    load();
+    let origin = move || {
+        let b = api::base();
+        if b.is_empty() { window().location().origin().unwrap_or_default() } else { b }
+    };
+    let cmd = move |t: &str| format!("claude mcp add --transport http apiferry {}/mcp --header \"Authorization: Bearer {t}\"", origin());
+    view! {
+        <div class="sub-label">"AI / MCP · API TOKENS"</div>
+        <p class="muted small">"Connect Claude or another MCP client: it can read and build your collections, import API docs and send requests, with your permissions. Changes sync to your team live."</p>
+        <form class="inline" on:submit=move |ev| {
+            ev.prevent_default();
+            let body = serde_json::json!({ "name": name.get_untracked() });
+            spawn_local(async move {
+                match api::post::<serde_json::Value>("/tokens", &body).await {
+                    Ok(v) => { fresh.set(v.get("token").and_then(|t| t.as_str()).map(|t| t.to_string())); load() }
+                    Err(e) => s.error(e.msg),
+                }
+            });
+        }>
+            <input required placeholder="Token name" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) />
+            <button class="btn" type="submit">"Create token"</button>
+        </form>
+        {move || fresh.get().map(|t| {
+            let c = cmd(&t);
+            let c2 = c.clone();
+            view! {
+                <p class="hint">"Copy it now: it won't be shown again. For Claude Code, run:"</p>
+                <div class="inline invite-link">
+                    <input readonly class="wide code-font" prop:value=c.clone() on:focus=move |ev| { let i: web_sys::HtmlInputElement = event_target(&ev); i.select() } />
+                    <button class="btn" on:click=move |_| { let l = c2.clone(); spawn_local(async move { if api::copy_text(l).await { store().toast("Copied") } }) }>"Copy"</button>
+                </div>
+                <p class="muted small">"Other MCP clients: URL " <code>{format!("{}/mcp", origin())}</code> ", header " <code>"Authorization: Bearer <token>"</code></p>
+            }
+        })}
+        <Show when=move || tokens.with(|t| !t.is_empty())>
+            <table class="kv readonly">
+                <thead><tr><th>"Name"</th><th>"Last used"</th><th></th></tr></thead>
+                <tbody>
+                    {move || tokens.get().into_iter().map(|t| {
+                        let id = t.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                        let used = t.get("last_used").and_then(|x| x.as_i64()).unwrap_or(0);
+                        view! {
+                            <tr>
+                                <td>{t.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string()}</td>
+                                <td>{if used == 0 { "never".to_string() } else { crate::util::ago(used) }}</td>
+                                <td><button class="btn small danger" on:click=move |_| {
+                                    let id = id.clone();
+                                    spawn_local(async move { match api::del(&format!("/tokens/{id}")).await { Ok(_) => load(), Err(e) => s.error(e.msg) } });
+                                }>"Revoke"</button></td>
+                            </tr>
+                        }
+                    }).collect_view()}
+                </tbody>
+            </table>
+        </Show>
+    }
+}
+
 #[component]
 fn ShortcutsDialog() -> impl IntoView {
     let rows = [
@@ -609,6 +769,10 @@ fn ShortcutsDialog() -> impl IntoView {
         ("Save request", "Ctrl / ⌘ + S"),
         ("New tab", "Ctrl + T (desktop) · Alt + T (web)"),
         ("Close tab", "Ctrl + W (desktop) · Alt + W (web)"),
+        ("Save as", "Ctrl / ⌘ + Shift + S"),
+        ("Focus URL", "Ctrl / ⌘ + L"),
+        ("New request", "Ctrl + N (desktop)"),
+        ("Next / previous tab", "Ctrl + Tab / Ctrl + Shift + Tab (desktop)"),
         ("Import", "Ctrl / ⌘ + O"),
         ("Keyboard shortcuts", "Ctrl / ⌘ + /"),
         ("Close dialog / menu", "Esc"),

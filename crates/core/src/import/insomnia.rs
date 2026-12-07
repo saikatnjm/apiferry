@@ -127,6 +127,7 @@ pub fn import(v: &Value) -> Result<ImportResult, String> {
                             description: s(r, "description"),
                             pre_request_script: s(r, "preRequestScript"),
                             test_script: s(r, "afterResponseScript"),
+                            captures: vec![],
                         }),
                         children: vec![],
                     })
@@ -157,6 +158,88 @@ pub fn import(v: &Value) -> Result<ImportResult, String> {
     }
     if out.collections.is_empty() && out.environments.is_empty() {
         return Err("No workspaces found in this Insomnia export.".into());
+    }
+    Ok(out)
+}
+
+// ---------- Insomnia v5 (YAML: `type: collection.insomnia.rest/5.0`) ----------
+
+pub fn is_v5(v: &Value) -> bool {
+    v.get("type").and_then(|t| t.as_str()).is_some_and(|t| t.starts_with("collection.insomnia.rest/5") || t.starts_with("environment.insomnia.rest/5"))
+}
+
+fn v5_items(list: &[Value], depth: u32) -> Vec<ImportedItem> {
+    if depth > 64 {
+        return vec![];
+    }
+    let mut list: Vec<&Value> = list.iter().collect();
+    list.sort_by(|a, b| {
+        let k = |x: &Value| x.pointer("/meta/sortKey").and_then(|k| k.as_f64()).unwrap_or(0.0);
+        k(a).total_cmp(&k(b))
+    });
+    list.into_iter()
+        .map(|r| {
+            if r.get("children").is_some() || r.get("url").is_none() && r.get("method").is_none() {
+                ImportedItem {
+                    name: name_or(r, "Folder"),
+                    data: ItemData::Folder(FolderData { auth: auth(r.get("authentication")), description: s(r, "description") }),
+                    children: v5_items(arr(r, "children"), depth + 1),
+                }
+            } else {
+                let url = normalize_vars(&s(r, "url"));
+                let params = kvs(arr(r, "parameters"));
+                let mut full = url.clone();
+                let q: Vec<String> = params.iter().filter(|p| p.enabled).map(|p| format!("{}={}", p.key, p.value)).collect();
+                if !q.is_empty() {
+                    full.push(if full.contains('?') { '&' } else { '?' });
+                    full.push_str(&q.join("&"));
+                }
+                ImportedItem {
+                    name: name_or(r, "Request"),
+                    data: ItemData::Request(RequestData {
+                        method: { let m = s(r, "method").to_uppercase(); if m.is_empty() { "GET".into() } else { m } },
+                        params: crate::resolve::params_from_url(&full, &params),
+                        url: full,
+                        headers: kvs(arr(r, "headers")),
+                        auth: auth(r.get("authentication")),
+                        body: body(r.get("body")),
+                        description: s(r, "description"),
+                        pre_request_script: r.pointer("/scripts/preRequest").and_then(|x| x.as_str()).unwrap_or("").into(),
+                        test_script: r.pointer("/scripts/afterResponse").and_then(|x| x.as_str()).unwrap_or("").into(),
+                        captures: vec![],
+                    }),
+                    children: vec![],
+                }
+            }
+        })
+        .collect()
+}
+
+fn name_or(v: &Value, d: &str) -> String {
+    let n = s(v, "name");
+    if n.trim().is_empty() { d.into() } else { n }
+}
+
+pub fn import_v5(v: &Value) -> Result<ImportResult, String> {
+    let mut out = ImportResult { format: "Insomnia v5", ..Default::default() };
+    let envs = v.get("environments");
+    let variables = env_vars(envs.and_then(|e| e.get("data")));
+    for e in envs.map(|e| arr(e, "subEnvironments")).unwrap_or(&[]) {
+        out.environments.push(ImportedEnvironment { name: name_or(e, "Environment"), variables: env_vars(e.get("data")) });
+    }
+    if v.get("collection").is_some() {
+        out.collections.push(ImportedCollection {
+            name: name_or(v, "Insomnia collection"),
+            description: s(v, "description"),
+            auth: Auth::None,
+            variables,
+            items: v5_items(arr(v, "collection"), 0),
+        });
+    } else if !variables.is_empty() {
+        out.environments.insert(0, ImportedEnvironment { name: name_or(v, "Base environment"), variables });
+    }
+    if out.collections.is_empty() && out.environments.is_empty() {
+        return Err("Nothing to import in this Insomnia v5 file.".into());
     }
     Ok(out)
 }

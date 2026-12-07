@@ -219,15 +219,17 @@ impl Store {
                 }
                 m.into_iter()
                     .map(|(k, mut v)| {
-                        // folders first (like Postman), then by sort order
-                        v.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)));
+                        // manual order, folders and requests mixed (like Postman)
+                        v.sort_by(|a, b| a.0.total_cmp(&b.0));
                         (k, v.into_iter().map(|x| x.2).collect())
                     })
                     .collect()
             })
         });
         let settings: Settings = ls_get("af.settings").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        let history: Vec<HistoryEntry> = ls_get("af.history").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        // History is per user (loaded on sign-in): a shared PC must not show the last person's calls.
+        api::ls_del("af.history");
+        let history: Vec<HistoryEntry> = vec![];
         Store {
             me: RwSignal::new(None),
             booted: RwSignal::new(false),
@@ -339,6 +341,17 @@ impl Store {
 
     pub fn boot(&self) {
         let s = *self;
+        // An invite link (/invite/<token>): remember it, then clean the address bar.
+        if let Some(w) = web_sys::window() {
+            if let Ok(path) = w.location().pathname() {
+                if let Some(t) = path.strip_prefix("/invite/").filter(|t| !t.is_empty() && t.len() < 100) {
+                    ls_set("af.invite", t);
+                    if let Ok(h) = w.history() {
+                        let _ = h.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some("/"));
+                    }
+                }
+            }
+        }
         spawn_local(async move {
             if api::token().is_some() {
                 match api::get::<Me>("/me").await {
@@ -351,7 +364,13 @@ impl Store {
         });
     }
 
+    fn history_key(&self) -> String {
+        format!("af.history.{}", self.me.with_untracked(|m| m.as_ref().map(|m| m.user.id.clone()).unwrap_or_default()))
+    }
+
     pub fn signed_in(&self, me: Me) {
+        let key = format!("af.history.{}", me.user.id);
+        self.history.set(ls_get(&key).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default());
         let saved_team = ls_get("af.team");
         let team = me
             .teams
@@ -364,6 +383,30 @@ impl Store {
             self.switch_team(t);
         }
         self.connect();
+        self.accept_pending_invite();
+    }
+
+    /// Signed in with an invite link pending: join that team and open it.
+    pub fn accept_pending_invite(&self) {
+        let Some(token) = ls_get("af.invite") else { return };
+        api::ls_del("af.invite");
+        let s = *self;
+        spawn_local(async move {
+            match api::post::<serde_json::Value>(&format!("/invite/{token}"), &serde_json::json!({})).await {
+                Ok(v) => {
+                    let team = v.get("team").and_then(|t| t.as_str()).unwrap_or("the team").to_string();
+                    let tid = v.get("team_id").and_then(|t| t.as_str()).map(|t| t.to_string());
+                    if let Ok(me) = api::get::<Me>("/me").await {
+                        s.me.set(Some(me));
+                    }
+                    if let Some(tid) = tid {
+                        s.switch_team(tid);
+                    }
+                    s.toast(format!("You joined {team}"));
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
     }
 
     pub fn sign_out(&self) {
@@ -378,6 +421,8 @@ impl Store {
     /// Back to the signed-out state (sign out, or the session expired).
     pub fn reset(&self) {
         self.persist_tabs();
+        self.modal.set(None);
+        self.history.set(vec![]);
         self.me.set(None);
         close_socket();
         sync(|st| *st = SyncState::default());
@@ -397,7 +442,9 @@ impl Store {
                 let cur = s.team_id.get_untracked();
                 let still = me.teams.iter().any(|t| Some(&t.id) == cur.as_ref());
                 let first = me.teams.first().map(|t| t.id.clone());
-                s.me.set(Some(me));
+                if s.me.with_untracked(|m| m.as_ref() != Some(&me)) {
+                    s.me.set(Some(me));
+                }
                 if !still {
                     if let Some(f) = first {
                         s.toast("You no longer have access to that workspace.");
@@ -413,6 +460,7 @@ impl Store {
             return;
         }
         self.persist_tabs();
+        self.modal.set(None);
         ls_set("af.team", &id);
         self.team_id.set(Some(id.clone()));
         self.clear_tabs();
@@ -825,6 +873,12 @@ impl Store {
         self.insert_tab(tab, false);
     }
 
+    /// A tab for a request from history: not dirty (nothing to save until edited).
+    pub fn open_history(&self, req: RequestData, name: &str) {
+        let tab = self.new_tab(TabKind::Request, None, name.to_string(), req, 0);
+        self.insert_tab(tab, false);
+    }
+
     pub fn new_request_tab(&self, req: RequestData, name: &str) {
         let blank = RequestData::default();
         let tab = self.new_tab(TabKind::Request, None, name.to_string(), blank, 0);
@@ -898,7 +952,14 @@ impl Store {
                 })
                 .collect()
         });
-        ls_set(&format!("af.tabs.{tid}"), &serde_json::to_string(&list).unwrap_or_default());
+        let json = serde_json::to_string(&list).unwrap_or_default();
+        // Called every few seconds: skip the write when nothing changed.
+        thread_local! { static LAST: RefCell<String> = const { RefCell::new(String::new()) }; }
+        let key = format!("af.tabs.{tid}");
+        if LAST.with(|l| *l.borrow() != format!("{key}\u{0}{json}")) {
+            ls_set(&key, &json);
+            LAST.with(|l| *l.borrow_mut() = format!("{key}\u{0}{json}"));
+        }
     }
 
     fn restore_tabs(&self) {
@@ -976,6 +1037,57 @@ impl Store {
     }
 
     /// Variables visible to a tab: active environment + the request's collection.
+    /// Store values as variables: in the active environment, or (with no environment
+    /// selected) in the request's collection. Syncs to the team like any other save.
+    pub fn set_variables(&self, item_id: Option<String>, vals: Vec<(String, String)>) {
+        fn merge(list: &mut Vec<KV>, vals: &[(String, String)]) {
+            for (k, v) in vals {
+                match list.iter_mut().find(|x| &x.key == k) {
+                    Some(x) => {
+                        x.value = v.clone();
+                        x.enabled = true;
+                    }
+                    None => list.push(KV::new(k.clone(), v.clone())),
+                }
+            }
+        }
+        let names = vals.iter().map(|(k, _)| format!("{{{{{k}}}}}")).collect::<Vec<_>>().join(", ");
+        let s = *self;
+        if !self.can_edit() {
+            return self.error("You can view this workspace but not change its variables.");
+        }
+        if let Some(env) = self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).cloned())) {
+            let mut vars = env.variables.clone();
+            merge(&mut vars, &vals);
+            spawn_local(async move {
+                match api::put::<Environment>(&format!("/environments/{}", env.id), &serde_json::json!({ "variables": vars, "force": true })).await {
+                    Ok(e) => {
+                        let en = e.name.clone();
+                        s.apply(Event::EnvironmentUpserted { team_id: String::new(), environment: e });
+                        s.toast(format!("Set {names} in {en}"));
+                    }
+                    Err(e) => s.error(e.msg),
+                }
+            });
+            return;
+        }
+        let Some(col) = item_id.and_then(|id| self.item(&id)).and_then(|it| self.collection(&it.collection_id)) else {
+            return self.error("Select an environment (top right) to store captured values.");
+        };
+        let mut vars = col.variables.clone();
+        merge(&mut vars, &vals);
+        spawn_local(async move {
+            match api::put::<Collection>(&format!("/collections/{}", col.id), &serde_json::json!({ "variables": vars, "force": true })).await {
+                Ok(c) => {
+                    let cn = c.name.clone();
+                    s.apply(Event::CollectionUpserted { team_id: String::new(), collection: c });
+                    s.toast(format!("Set {names} in collection {cn}"));
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
+    }
+
     pub fn vars_for(&self, tab: &Tab) -> Vars {
         let env = self.active_env.get().and_then(|id| self.envs.with(|es| es.iter().find(|e| e.id == id).map(|e| e.variables.clone())));
         let col_vars = tab
@@ -1026,16 +1138,43 @@ impl Store {
                 Ok(r) => r.status,
                 Err(_) => 0,
             };
+            // No-code captures: response values → variables (e.g. a login token).
+            // Postman habit: `pm.environment.set("token", pm.response.json().token)` in the
+            // post-response script works as-is (the common set-variable lines are understood).
+            let mut rules = draft.captures.clone();
+            for c in apiferry_core::capture::from_script(&draft.test_script) {
+                if !rules.iter().any(|r| r.var == c.var) {
+                    rules.push(c);
+                }
+            }
+            let captured: Vec<(String, String)> = match &res {
+                Ok(r) => rules
+                    .iter()
+                    .filter(|c| c.enabled && !c.var.trim().is_empty())
+                    .filter_map(|c| apiferry_core::capture::extract(r, &c.from).map(|v| (c.var.trim().to_string(), v)))
+                    .collect(),
+                Err(_) => vec![],
+            };
             tab.response.set(Some(match res {
                 Ok(r) => RespState::Done(r),
                 Err(e) => RespState::Failed(e),
             }));
             tab.sending.set(false);
+            if !captured.is_empty() {
+                s.set_variables(tab.item_id.get_untracked(), captured);
+            }
+            let mut req = draft;
+            // keep localStorage small: big bodies are not worth storing in history
+            if let Body::Raw { text, .. } = &mut req.body {
+                if text.len() > 32 * 1024 {
+                    text.truncate(text.char_indices().nth(32 * 1024).map(|(i, _)| i).unwrap_or(text.len()));
+                }
+            }
             s.history.update(|h| {
-                h.insert(0, HistoryEntry { at: api::now_ms(), name, req: draft, status });
-                h.truncate(200);
+                h.insert(0, HistoryEntry { at: api::now_ms(), name, req, status });
+                h.truncate(100);
             });
-            ls_set("af.history", &serde_json::to_string(&s.history.get_untracked()).unwrap_or_default());
+            ls_set(&s.history_key(), &serde_json::to_string(&s.history.get_untracked()).unwrap_or_default());
         });
     }
 
@@ -1244,6 +1383,16 @@ impl Store {
             };
             match api::del(&path).await {
                 Ok(_) => {
+                    // Our own delete: close its tabs instead of showing "deleted by a teammate".
+                    let gone: Vec<String> = match &ev {
+                        Event::ItemsDeleted { ids, .. } => ids.clone(),
+                        Event::CollectionDeleted { id, .. } => s.items.with_untracked(|is| is.iter().filter(|i| &i.collection_id == id).map(|i| i.id.clone()).collect()),
+                        _ => vec![],
+                    };
+                    let keys: Vec<u64> = s.tabs.with_untracked(|ts| ts.iter().filter(|t| t.item_id.get_untracked().is_some_and(|i| gone.contains(&i))).map(|t| t.key).collect());
+                    for k in keys {
+                        s.close_tab_now(k);
+                    }
                     s.apply(ev);
                     s.modal.set(None);
                 }
@@ -1307,11 +1456,20 @@ impl Store {
     }
 
     /// Move an item (drag & drop) before `target` or into folder/collection.
+    /// The item after `id` among its siblings (for "drop below").
+    pub fn next_sibling(&self, id: &str) -> Option<String> {
+        let it = self.item(id)?;
+        self.items.with_untracked(|is| {
+            let mut v: Vec<&Item> = is.iter().filter(|i| i.collection_id == it.collection_id && i.parent_id == it.parent_id).collect();
+            v.sort_by(|a, b| a.sort.total_cmp(&b.sort));
+            let p = v.iter().position(|i| i.id == id)?;
+            v.get(p + 1).map(|i| i.id.clone())
+        })
+    }
+
     pub fn move_item(&self, id: String, collection_id: String, parent: Option<String>, before: Option<String>) {
         let Some(it) = self.item(&id) else { return };
-        if it.collection_id != collection_id {
-            return self.error("Moving between collections isn't supported yet. Use Duplicate + Delete.");
-        }
+        let cross = it.collection_id != collection_id;
         let siblings: Vec<Item> = self.items.with_untracked(|is| {
             let mut v: Vec<Item> = is.iter().filter(|i| i.collection_id == collection_id && i.parent_id == parent && i.id != id).cloned().collect();
             v.sort_by(|a, b| a.sort.partial_cmp(&b.sort).unwrap_or(std::cmp::Ordering::Equal));
@@ -1323,6 +1481,22 @@ impl Store {
             None => siblings.last().map(|s| s.sort + 1024.0).unwrap_or(1024.0),
         };
         let s = *self;
+        if cross {
+            spawn_local(async move {
+                let body = serde_json::json!({ "collection_id": collection_id, "parent_id": parent, "sort": sort });
+                match api::post::<Vec<Item>>(&format!("/items/{id}/move"), &body).await {
+                    Ok(items) => {
+                        if let Some(top) = items.iter().find(|i| i.id == id) {
+                            s.expand_to(top);
+                        }
+                        s.apply(Event::ItemsUpserted { team_id: String::new(), items });
+                        s.toast("Moved");
+                    }
+                    Err(e) => s.error(e.msg),
+                }
+            });
+            return;
+        }
         spawn_local(async move {
             match api::put::<Item>(&format!("/items/{id}"), &serde_json::json!({ "parent_id": parent, "sort": sort })).await {
                 Ok(item) => {

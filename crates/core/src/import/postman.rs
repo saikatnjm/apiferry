@@ -103,7 +103,7 @@ pub fn import_collection(v: &Value) -> Result<ImportedCollection, String> {
     Ok(ImportedCollection {
         name: non_empty(s(&info, "name"), "Imported collection"),
         description: description(info.get("description")),
-        auth: v.get("auth").map(auth).unwrap_or(Auth::None),
+        auth: v.get("auth").filter(|a| a.is_object()).map(auth).unwrap_or(Auth::None),
         variables: arr(v, "variable").iter().map(var).collect(),
         items: arr(v, "item").iter().map(item).collect(),
     })
@@ -115,7 +115,7 @@ fn item(v: &Value) -> ImportedItem {
         ImportedItem {
             name,
             data: ItemData::Folder(FolderData {
-                auth: v.get("auth").map(auth).unwrap_or(Auth::Inherit),
+                auth: v.get("auth").filter(|a| a.is_object()).map(auth).unwrap_or(Auth::Inherit),
                 description: description(v.get("description")),
             }),
             children: arr(v, "item").iter().map(item).collect(),
@@ -126,7 +126,10 @@ fn item(v: &Value) -> ImportedItem {
             let code = script(ev);
             match ev.get("listen").and_then(|l| l.as_str()) {
                 Some("prerequest") => req.pre_request_script = code,
-                Some("test") => req.test_script = code,
+                Some("test") => {
+                    req.captures = crate::capture::from_script(&code);
+                    req.test_script = code;
+                }
                 _ => {}
             }
         }
@@ -227,10 +230,11 @@ fn request(v: &Value) -> RequestData {
         params,
         body: v.get("body").map(|b| body(b, &headers)).unwrap_or(Body::None),
         headers,
-        auth: v.get("auth").map(auth).unwrap_or(Auth::Inherit),
+        auth: v.get("auth").filter(|a| a.is_object()).map(auth).unwrap_or(Auth::Inherit),
         description: description(v.get("description")),
         pre_request_script: String::new(),
         test_script: String::new(),
+        captures: vec![],
     }
 }
 

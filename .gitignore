@@ -5,3 +5,4 @@ crates/server/web-dist/*
 *.db-wal
 *.db-shm
 apiferry-data/
+__pycache__/
