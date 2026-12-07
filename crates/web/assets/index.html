@@ -9,17 +9,19 @@
     (function () {
       var d = document.documentElement, ls = localStorage;
       d.dataset.theme = ls.getItem("af.theme") || "dark";
-      d.dataset.glow = ls.getItem("af.glow") || "on";
-      d.dataset.intro = ls.getItem("af.intro") || "on";
+      // Decoration is opt-in (Settings > Appearance), so the default costs nothing.
+      d.dataset.glow = ls.getItem("af.glow") === "on" ? "on" : "off";
+      d.dataset.intro = ls.getItem("af.intro") === "on" ? "on" : "auto";
     })();
   </script>
   <style>
-    /* Opening animation: pure CSS + SVG, about 1.3 s, removed from the page when done (zero cost afterwards).
-       Off in Settings → Appearance, and skipped for "reduce motion". Click or any key skips it. */
+    /* Opening animation: pure CSS + SVG, removed from the page when done (zero cost afterwards).
+       By default it never delays the app: it shows only if loading is slow. Settings → Appearance
+       can make it play on every start. Skipped for "reduce motion". Click or any key skips it. */
     #splash { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: #070a12; color: #e6ecf7;
       font-family: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, Menlo, monospace; transition: opacity .35s ease; }
     [data-theme="light"] #splash, [data-theme="paper"] #splash { background: #f7f9fc; color: #1c2434; }
-    [data-intro="off"] #splash { display: none; }
+    [data-intro="off"] #splash, [data-intro="auto"] #splash:not(.show) { display: none; }
     #splash.out { opacity: 0; pointer-events: none; }
     #splash .box { display: grid; justify-items: center; gap: 14px; }
     #splash svg { width: 240px; height: 120px; overflow: visible; }
@@ -70,19 +72,23 @@
   </div>
   <script type="module">
     import init from "/__JS__";
-    const t0 = performance.now(), MIN = 1300;
+    // The intro never holds a ready app back. Default ("auto"): it only appears if loading takes
+    // long enough to notice, and leaves the moment the app is ready. "on" (Settings): always plays.
+    const t0 = performance.now(), mode = document.documentElement.dataset.intro, MIN = mode === "on" ? 1300 : 0;
     const splash = document.getElementById("splash");
-    let gone = false;
+    let gone = false, late = 0;
     const hide = () => {
       if (gone || !splash) return; gone = true;
+      clearTimeout(late);
       splash.classList.add("out");
       setTimeout(() => splash.remove(), 380);
     };
     if (splash) {
-      // never hold the user back: any click or key skips the intro
+      // any click or key skips the intro
       splash.addEventListener("click", hide);
       addEventListener("keydown", hide, { once: true });
-      if (document.documentElement.dataset.intro === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches) hide();
+      if (mode === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches) hide();
+      else if (mode !== "on") late = setTimeout(() => splash.classList.add("show"), 400);
     }
     init({ module_or_path: "/__WASM__" }).then(() => {
       // real load time, from navigation start to a running app (shown in the intro and the status bar)

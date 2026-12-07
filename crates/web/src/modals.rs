@@ -723,10 +723,11 @@ fn Appearance() -> impl IntoView {
         ("paper", "Paper", ["#fbf8f1", "#f1ebdd", "#0f766e", "#2563eb"]),
         ("contrast", "High contrast", ["#000000", "#141414", "#ffd400", "#1d8cff"]),
     ];
-    let flag = |key: &'static str| {
-        let sig = RwSignal::new(api::ls_get(key).as_deref() != Some("off"));
+    // Decoration is opt-in: both are off unless switched on here.
+    let flag = |key: &'static str, off: &'static str| {
+        let sig = RwSignal::new(api::ls_get(key).as_deref() == Some("on"));
         let set = move |on: bool| {
-            let v = if on { "on" } else { "off" };
+            let v = if on { "on" } else { off };
             api::ls_set(key, v);
             if let Some(el) = document().document_element() {
                 let _ = el.set_attribute(&format!("data-{}", key.trim_start_matches("af.")), v);
@@ -735,8 +736,8 @@ fn Appearance() -> impl IntoView {
         };
         (sig, set)
     };
-    let (glow, set_glow) = flag("af.glow");
-    let (intro, set_intro) = flag("af.intro");
+    let (glow, set_glow) = flag("af.glow", "off");
+    let (intro, set_intro) = flag("af.intro", "auto");
     view! {
         <div class="sub-label">"APPEARANCE"</div>
         <div class="themes">
@@ -751,11 +752,11 @@ fn Appearance() -> impl IntoView {
             }).collect_view()}
         </div>
         <label class="setting">
-            <span><b>"Glow effects"</b><br /><span class="muted small">"Soft highlights on Send, the active tab, focus and methods. Static, so they cost nothing."</span></span>
+            <span><b>"Glow effects"</b><br /><span class="muted small">"Soft highlights on Send, the active tab, focus and methods. Off by default: shadows make every repaint a little heavier."</span></span>
             <input type="checkbox" prop:checked=move || glow.get() on:change=move |ev| set_glow(event_target_checked(&ev)) />
         </label>
         <label class="setting">
-            <span><b>"Opening animation"</b><br /><span class="muted small">"The ferry intro while the app loads (about a second; click to skip)."</span></span>
+            <span><b>"Opening animation"</b><br /><span class="muted small">"Play the ferry intro on every start (about a second; click to skip). Off: it only shows when loading is slow."</span></span>
             <input type="checkbox" prop:checked=move || intro.get() on:change=move |ev| set_intro(event_target_checked(&ev)) />
         </label>
     }

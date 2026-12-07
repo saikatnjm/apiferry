@@ -23,9 +23,19 @@ jobs:
         with: { targets: wasm32-unknown-unknown }
       - uses: Swatinem/rust-cache@v2
       - run: cargo install wasm-bindgen-cli --version ${{ env.WASM_BINDGEN }} --locked
-      - run: sudo apt-get update && sudo apt-get install -y binaryen
+      # wasm-opt: pinned and checksum-verified (Ubuntu's own binaryen is too old for current Rust output)
+      - name: Install wasm-opt (binaryen)
+        run: |
+          V=version_123
+          curl -fsSL -o /tmp/binaryen.tar.gz "https://github.com/WebAssembly/binaryen/releases/download/$V/binaryen-$V-x86_64-linux.tar.gz"
+          echo "e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe  /tmp/binaryen.tar.gz" | sha256sum -c -
+          tar xzf /tmp/binaryen.tar.gz -C /tmp
+          echo "/tmp/binaryen-$V/bin" >> "$GITHUB_PATH"
       - run: cargo test -p apiferry-core
       - run: ./scripts/build-web.sh
+        env:
+          REQUIRE_WASM_OPT: "1"   # a release must never ship the unoptimised bundle by accident
+          BINARYEN_CORES: "4"
       - uses: actions/upload-artifact@v4
         with: { name: web-dist, path: crates/server/web-dist }
 
@@ -42,6 +52,14 @@ jobs:
         with:
           script: |
             const tag = context.ref.replace("refs/tags/", "");
+            // Re-run for the same tag: reuse its draft and clear the old files, never make a second draft.
+            const all = await github.paginate(github.rest.repos.listReleases, { ...context.repo, per_page: 100 });
+            const old = all.find((r) => r.tag_name === tag);
+            if (old) {
+              if (!old.draft) throw new Error(`Release ${tag} is already published. Use a new version tag.`);
+              for (const a of old.assets) await github.rest.repos.deleteReleaseAsset({ ...context.repo, asset_id: a.id });
+              return old.id;
+            }
             const { data } = await github.rest.repos.createRelease({
               ...context.repo, tag_name: tag, name: `Apiferry ${tag}`, draft: true,
               body: "Install guide: https://saikatnjm.github.io/apiferry/install.html",

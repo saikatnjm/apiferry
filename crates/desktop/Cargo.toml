@@ -16,9 +16,11 @@ tauri = { version = "2", features = [] }
 apiferry-core = { path = "../core", features = ["engine"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 
+# Small and lean: the shell only hosts the WebView and forwards requests, so size beats raw speed
+# here (TLS and compression use their own optimised code either way).
 [profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 4
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
 strip = true
 panic = "abort"

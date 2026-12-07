@@ -16,10 +16,12 @@ serde_json = { version = "1", features = ["preserve_order"] }
 base64 = "0.22"
 apiferry-core = { path = "crates/core" }
 
+# One whole-program pass: slower to build, but a smaller and slightly faster server.
+# (Panics still unwind: one bad request must never take the server down.)
 [profile.release]
 opt-level = 3
-lto = "thin"
-codegen-units = 4
+lto = "fat"
+codegen-units = 1
 strip = true
 
 [profile.wasm-release]
