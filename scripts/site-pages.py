@@ -127,7 +127,11 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
       <div class="reason rv"><div class="big grad" data-x="idle">—</div><h3>Leave it open all day</h3><p>Less memory, near-zero CPU at idle. No fans spinning because an API client is open in the background.</p></div>
       <div class="reason rv"><div class="big grad">∞</div><h3>Your whole team, free</h3><p>Unlimited members on your own server. Invite with a link. No seats, no plans, no vendor cloud.</p></div>
       <div class="reason rv"><div class="big grad">0</div><h3>Lines of script for the usual stuff</h3><p>Click a token in the response and it becomes a variable. Import any API docs link. Your old <code>pm.environment.set</code> lines still work.</p></div>
-      <div class="reason rv"><div class="big grad">0</div><h3>Things to relearn</h3><p>Same layout, same names, same shortcuts. Export from Postman, drop the file in, carry on.</p></div>
+      <div class="reason rv"><div class="big grad">0</div><h3>Things to relearn</h3><p>A Postman-style layout with the same names and shortcuts. Export from Postman, drop the file in, carry on.</p></div>
+      <div class="reason rv"><div class="big grad"><span data-v="disk::0">13</span> MB</div><h3>Runs on any PC</h3><p>Old office laptops included. The team server is happy on a Raspberry Pi or the smallest VPS. Teammates can even use it from a browser tab, with nothing to install.</p></div>
+      <div class="reason rv"><div class="big grad">100%</div><h3>Your data stays in your network</h3><p>Collections, tokens and API keys live on your own server. No vendor account, and it works on an office LAN with no internet at all.</p></div>
+      <div class="reason rv"><div class="big grad">0</div><h3>Tracking</h3><p>No analytics, no telemetry, no ads. It only talks to your own server and the APIs you call. Check the source: it's all open.</p></div>
+      <div class="reason rv"><div class="big grad">MIT</div><h3>No lock-in</h3><p>Open source and free forever. Your collections export to Postman's format any time, so you can always leave.</p></div>
     </div>
   </section>
 
