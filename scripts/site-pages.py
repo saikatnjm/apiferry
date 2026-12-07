@@ -89,14 +89,14 @@ SETUP_TERM = '''window.TERMS = Object.assign(window.TERMS || {}, { setup: [
 ]});'''
 
 # ------------------------------------------------------------------ index
-page("index.html", "Apiferry — the API client you already know, rewritten in Rust",
-     "Open-source, self-hosted API client for teams, written in Rust. Measured against Postman and Insomnia on the same PC.",
+page("index.html", "Apiferry — open-source Postman alternative, written in Rust",
+     "Apiferry is a free, open-source, self-hosted Postman alternative with a Postman-style interface, written in Rust. 50x smaller and 13x less idle CPU than Postman, measured on the same PC.",
      '''
 <header class="wrap hero2">
   <div>
-    <span class="crab rv">🦀 Written in Rust · MIT · self-hosted · free</span>
+    <span class="crab rv">🦀 Open-source Postman alternative · written in Rust · free</span>
     <h1 class="rv">The API client you already know.<br><span class="grad">Rewritten in Rust.</span></h1>
-    <p class="lead rv">Collections, folders, environments, <code>{{variables}}</code> and the shortcuts already in your fingers. Your Postman habits work on day one. It just weighs <b data-x="disk">—</b> less on disk and starts before you finish blinking.</p>
+    <p class="lead rv">A Postman-style interface you already know how to use: collections, folders, environments, <code>{{variables}}</code> and the same shortcuts. Your Postman habits work on day one. It just weighs <b data-x="disk">—</b> less on disk and starts before you finish blinking.</p>
     <div class="cta rv"><a class="btn primary" href="#get">Get it free</a><a class="btn" href="benchmarks.html">See every number →</a></div>
   </div>
   <div class="term big rv"><div class="bar3"><i></i><i></i><i></i><span>same PC · real measurements</span></div><pre data-term="hero"></pre></div>
@@ -232,14 +232,14 @@ python3 scripts/bench-desktop.py Apiferry python3 scripts/webview-shell.py</pre>
 ''' + MORE + "\n</main>")
 
 # ------------------------------------------------------------------ vs postman
-page("vs-postman.html", "Apiferry vs Postman — same habits, a fraction of the weight",
+page("vs-postman.html", "Apiferry vs Postman — an open-source Postman alternative",
      "Apiferry compared with Postman: install size, memory, idle CPU, where your data lives, and when Postman is still the better pick.",
      '''
 <main class="wrap">
   <header class="page-hero">
-    <div class="eyebrow rv">Apiferry vs Postman</div>
+    <div class="eyebrow rv">The open-source Postman alternative</div>
     <h1 class="rv">Everything you do in Postman daily. <span class="grad">Without the weight.</span></h1>
-    <p class="lead rv">Apiferry keeps Postman's layout, names, shortcuts and file format, so your team switches without retraining. What changes: it's a fraction of the size, it lives on your server, and it's free for any team size.</p>
+    <p class="lead rv">Apiferry is a Postman alternative with a Postman-style interface: the same kind of layout, the same names and shortcuts, and Postman's collection format, so your team switches without retraining. What changes: it's a fraction of the size, it lives on your server, and it's free for any team size.</p>
   </header>
   <div class="multis" style="margin-top:40px">
     <div class="multi rv"><div class="x" data-x="disk:Postman">—</div><div class="k">smaller on disk<br><b data-v="disk::0"></b> MB vs <b data-v="disk:Postman:0"></b> MB</div></div>

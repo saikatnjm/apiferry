@@ -6,8 +6,8 @@
 > **13× less CPU** while idle, **4.8× faster** to a usable window, **2× less memory**.
 > [Method and raw numbers](https://saikatnjm.github.io/apiferry/benchmarks.html).
 
-A fast, lightweight, self-hosted API client for teams, written in Rust end to end.
-It works like the API clients developers already know (collections, folders, environments,
+**An open-source, self-hosted Postman alternative with a Postman-style interface**, written in Rust end to end.
+If you use Postman, you already know how to use it: it works like the API clients developers already know (collections, folders, environments,
 `{{variables}}`, request tabs, Params / Authorization / Headers / Body, a response viewer),
 and every save syncs to your whole team instantly.
 
