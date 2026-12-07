@@ -6,12 +6,16 @@ Numbers are NOT written here: pages read them from site/assets/data.js at load t
 import os
 
 REPO = "https://github.com/saikatnjm/apiferry"
+SITE_URL = "https://saikatnjm.github.io/apiferry/"
 SITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site")
 LOGO = '''<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg>'''
 ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"
 
 
 def page(file, title, desc, body, script=""):
+    # Google Search Console ownership check (main page only)
+    verify = '<meta name="google-site-verification" content="RF5trxrdZtkytEnmTEsT2Wl1QqtxB0JtmKpjnZm3wFc">\n' if file == "index.html" else ""
+    canonical = f'<link rel="canonical" href="{SITE_URL}{"" if file == "index.html" else file}">'
     html = f'''<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -19,6 +23,7 @@ def page(file, title, desc, body, script=""):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content="{desc}">
+{verify}{canonical}
 <link rel="icon" href="{ICON}">
 <link rel="stylesheet" href="assets/site.css">
 </head>
@@ -377,4 +382,10 @@ st.emit(<span class="ty">Event</span>::ItemUpserted { team_id, item: next.clone(
     <div class="card rv" id="breakdown"></div>
   </section>
 ''' + MORE + GET + "\n</main>", SETUP_TERM)
+PAGES = ["index.html", "benchmarks.html", "vs-postman.html", "vs-insomnia.html", "why-rust.html"]
+with open(os.path.join(SITE, "sitemap.xml"), "w") as f:
+    f.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n')
+    for p in PAGES:
+        f.write(f"  <url><loc>{SITE_URL}{'' if p == 'index.html' else p}</loc></url>\n")
+    f.write("</urlset>\n")
 print("site pages written")
