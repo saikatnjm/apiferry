@@ -1,0 +1,18 @@
+[package]
+name = "apiferry-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared data model, variable resolution and importers"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+
+# Native-only HTTP engine, shared by the server proxy and the desktop app.
+reqwest = { version = "0.12", optional = true, default-features = false, features = ["rustls-tls", "gzip", "brotli", "deflate", "multipart", "http2", "charset"] }
+tokio = { version = "1", optional = true, features = ["time"] }
+
+[features]
+engine = ["dep:reqwest", "dep:tokio"]

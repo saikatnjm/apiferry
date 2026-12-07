@@ -1,0 +1,355 @@
+//! Shared data model used by the server, the web UI and the desktop app.
+use serde::{Deserialize, Serialize};
+
+/// A key/value row (params, headers, form fields, variables).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct KV {
+    pub key: String,
+    pub value: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl KV {
+    pub fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
+        KV { key: key.into(), value: value.into(), enabled: true, description: String::new() }
+    }
+    pub fn is_blank(&self) -> bool {
+        self.key.is_empty() && self.value.is_empty() && self.description.is_empty()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ApiKeyIn {
+    #[default]
+    Header,
+    Query,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Auth {
+    /// Use the auth of the parent folder / collection.
+    #[default]
+    Inherit,
+    None,
+    Bearer { token: String },
+    Basic { username: String, password: String },
+    ApiKey { key: String, value: String, #[serde(rename = "in")] location: ApiKeyIn },
+    /// An auth type this version can't send yet (OAuth 2, digest, ...): kept so nothing is lost.
+    Other { kind: String, raw: serde_json::Value },
+}
+
+impl Auth {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Auth::Inherit => "Inherit auth from parent",
+            Auth::None => "No Auth",
+            Auth::Bearer { .. } => "Bearer Token",
+            Auth::Basic { .. } => "Basic Auth",
+            Auth::ApiKey { .. } => "API Key",
+            Auth::Other { .. } => "Unsupported",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FormField {
+    pub key: String,
+    pub value: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// "text" or "file". File fields are kept from imports; v1 sends only text fields.
+    #[serde(default = "text_kind")]
+    pub kind: String,
+}
+
+fn text_kind() -> String {
+    "text".into()
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "lowercase")]
+pub enum Body {
+    #[default]
+    None,
+    /// lang: json | text | xml | html | javascript
+    Raw { text: String, lang: String },
+    UrlEncoded { fields: Vec<KV> },
+    FormData { fields: Vec<FormField> },
+    GraphQl { query: String, variables: String },
+}
+
+impl Body {
+    pub fn mode(&self) -> &'static str {
+        match self {
+            Body::None => "none",
+            Body::Raw { .. } => "raw",
+            Body::UrlEncoded { .. } => "urlencoded",
+            Body::FormData { .. } => "formdata",
+            Body::GraphQl { .. } => "graphql",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RequestData {
+    pub method: String,
+    pub url: String,
+    #[serde(default)]
+    pub params: Vec<KV>,
+    #[serde(default)]
+    pub headers: Vec<KV>,
+    #[serde(default)]
+    pub auth: Auth,
+    #[serde(default)]
+    pub body: Body,
+    #[serde(default)]
+    pub description: String,
+    /// Scripts are kept from imports; v1 does not run them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pre_request_script: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub test_script: String,
+}
+
+impl Default for RequestData {
+    fn default() -> Self {
+        RequestData {
+            method: "GET".into(),
+            url: String::new(),
+            params: vec![],
+            headers: vec![],
+            auth: Auth::Inherit,
+            body: Body::None,
+            description: String::new(),
+            pre_request_script: String::new(),
+            test_script: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FolderData {
+    #[serde(default)]
+    pub auth: Auth,
+    #[serde(default)]
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ItemData {
+    Folder(FolderData),
+    Request(RequestData),
+}
+
+impl ItemData {
+    pub fn is_folder(&self) -> bool {
+        matches!(self, ItemData::Folder(_))
+    }
+}
+
+/// A folder or request inside a collection (stored flat, linked by parent_id).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    pub id: String,
+    pub collection_id: String,
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub sort: f64,
+    pub data: ItemData,
+    pub rev: i64,
+    #[serde(default)]
+    pub updated_by: String,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Collection {
+    pub id: String,
+    pub team_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "no_auth")]
+    pub auth: Auth,
+    #[serde(default)]
+    pub variables: Vec<KV>,
+    pub rev: i64,
+    #[serde(default)]
+    pub updated_by: String,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+pub fn no_auth() -> Auth {
+    Auth::None
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Environment {
+    pub id: String,
+    pub team_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub variables: Vec<KV>,
+    pub rev: i64,
+    #[serde(default)]
+    pub updated_by: String,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Viewer,
+    Editor,
+    Admin,
+    Owner,
+}
+
+impl Role {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Role::Viewer => "viewer",
+            Role::Editor => "editor",
+            Role::Admin => "admin",
+            Role::Owner => "owner",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Role> {
+        Some(match s {
+            "viewer" => Role::Viewer,
+            "editor" => Role::Editor,
+            "admin" => Role::Admin,
+            "owner" => Role::Owner,
+            _ => return None,
+        })
+    }
+    pub fn can_edit(&self) -> bool {
+        *self >= Role::Editor
+    }
+    pub fn can_manage(&self) -> bool {
+        *self >= Role::Admin
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct User {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub is_admin: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TeamInfo {
+    pub id: String,
+    pub name: String,
+    pub role: Role,
+    pub personal: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Member {
+    pub user_id: String,
+    pub name: String,
+    pub email: String,
+    pub role: Role,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Me {
+    pub user: User,
+    pub teams: Vec<TeamInfo>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub collections: Vec<Collection>,
+    pub items: Vec<Item>,
+    pub environments: Vec<Environment>,
+}
+
+/// Real-time change pushed to every connected member of a team.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    CollectionUpserted { team_id: String, collection: Collection },
+    CollectionDeleted { team_id: String, id: String },
+    ItemUpserted { team_id: String, item: Item },
+    ItemsDeleted { team_id: String, ids: Vec<String> },
+    /// Many items at once (duplicating a folder).
+    ItemsUpserted { team_id: String, items: Vec<Item> },
+    EnvironmentUpserted { team_id: String, environment: Environment },
+    EnvironmentDeleted { team_id: String, id: String },
+    /// A whole collection arrived at once (import, duplicate).
+    CollectionImported { team_id: String, collection: Collection, items: Vec<Item> },
+    /// Membership or team list changed: clients refetch /api/me.
+    TeamsChanged { user_ids: Vec<String> },
+}
+
+impl Event {
+    pub fn team_id(&self) -> Option<&str> {
+        match self {
+            Event::CollectionUpserted { team_id, .. }
+            | Event::CollectionDeleted { team_id, .. }
+            | Event::ItemUpserted { team_id, .. }
+            | Event::ItemsDeleted { team_id, .. }
+            | Event::ItemsUpserted { team_id, .. }
+            | Event::EnvironmentUpserted { team_id, .. }
+            | Event::EnvironmentDeleted { team_id, .. }
+            | Event::CollectionImported { team_id, .. } => Some(team_id),
+            Event::TeamsChanged { .. } => None,
+        }
+    }
+}
+
+/// A fully resolved request, ready to go on the wire.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SendRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: SendBody,
+    #[serde(default)]
+    pub insecure: bool,
+    #[serde(default = "default_timeout")]
+    pub timeout_ms: u64,
+}
+
+fn default_timeout() -> u64 {
+    60_000
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "data", rename_all = "lowercase")]
+pub enum SendBody {
+    #[default]
+    None,
+    Text(String),
+    Form(Vec<(String, String)>),
+    Multipart(Vec<(String, String)>),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SendResponse {
+    pub status: u16,
+    pub status_text: String,
+    pub headers: Vec<(String, String)>,
+    /// UTF-8 body, or base64 when `body_is_base64`.
+    pub body: String,
+    pub body_is_base64: bool,
+    pub size: u64,
+    pub time_ms: u64,
+}

@@ -1,0 +1,219 @@
+//! Apiferry server: one binary with the web app embedded.
+//!
+//!   apiferry-server                      # http://0.0.0.0:8080, data in ./apiferry-data
+//!   apiferry-server --port 9000 --data /var/lib/apiferry
+mod api;
+mod db;
+mod ws;
+
+use axum::http::{header, HeaderValue, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::Router;
+use apiferry_core::Event;
+use std::sync::Arc;
+use tokio::sync::broadcast;
+use tower_http::compression::CompressionLayer;
+use tower_http::cors::{Any, CorsLayer};
+
+/// An event plus its JSON, serialized once for every connected client.
+pub struct Broadcast {
+    pub event: Event,
+    pub json: String,
+}
+
+pub struct AppState {
+    pub db: db::Db,
+    pub events: broadcast::Sender<Arc<Broadcast>>,
+    pub allow_signup: bool,
+    pub users_create_teams: bool,
+}
+
+impl AppState {
+    pub fn emit(&self, event: Event) {
+        let json = serde_json::to_string(&event).unwrap_or_default();
+        let _ = self.events.send(Arc::new(Broadcast { event, json }));
+    }
+
+    /// The DB connection. A panic elsewhere must not brick the server, so a poisoned
+    /// lock is recovered (SQLite itself stays consistent: transactions roll back).
+    pub fn conn(&self) -> std::sync::MutexGuard<'_, rusqlite::Connection> {
+        self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[derive(rust_embed::Embed)]
+#[folder = "web-dist/"]
+struct Web;
+
+async fn static_file(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let (file, path) = match Web::get(path).filter(|_| !path.is_empty()) {
+        Some(f) => (f, path),
+        None => match Web::get("index.html") {
+            Some(f) => (f, "index.html"),
+            None => {
+                return (StatusCode::NOT_FOUND, "The web app is not built into this binary. Run scripts/build-web.sh, then rebuild the server.")
+                    .into_response()
+            }
+        },
+    };
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    // index.html must always be fresh; hashed assets can be cached forever
+    let cache = if path == "index.html" { "no-cache" } else { "public, max-age=31536000, immutable" };
+    let mut res = (StatusCode::OK, file.data.into_owned()).into_response();
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_str(mime.as_ref()).unwrap_or(HeaderValue::from_static("application/octet-stream")));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    res
+}
+
+struct Config {
+    port: u16,
+    host: String,
+    data: std::path::PathBuf,
+    allow_signup: bool,
+    users_create_teams: bool,
+}
+
+fn env_bool(name: &str, default: bool) -> bool {
+    std::env::var(name).map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on")).unwrap_or(default)
+}
+
+fn config() -> Config {
+    let mut c = Config {
+        port: std::env::var("APIFERRY_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080),
+        host: std::env::var("APIFERRY_HOST").unwrap_or_else(|_| "0.0.0.0".into()),
+        data: std::env::var("APIFERRY_DATA").unwrap_or_else(|_| "apiferry-data".into()).into(),
+        allow_signup: env_bool("APIFERRY_ALLOW_SIGNUP", false),
+        users_create_teams: env_bool("APIFERRY_USERS_CREATE_TEAMS", true),
+    };
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    while i < args.len() {
+        let next = args.get(i + 1).cloned().unwrap_or_default();
+        match args[i].as_str() {
+            "--port" | "-p" => {
+                c.port = next.parse().unwrap_or_else(|_| die("--port needs a number"));
+                i += 1;
+            }
+            "--host" => {
+                c.host = next;
+                i += 1;
+            }
+            "--data" | "-d" => {
+                c.data = next.into();
+                i += 1;
+            }
+            "--allow-signup" => c.allow_signup = true,
+            "--version" | "-V" => {
+                println!("apiferry-server {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
+            "--help" | "-h" => {
+                println!(
+                    "Apiferry server {}\n\nUSAGE: apiferry-server [--port 8080] [--host 0.0.0.0] [--data ./apiferry-data] [--allow-signup]\n\n\
+                     Env vars: APIFERRY_PORT, APIFERRY_HOST, APIFERRY_DATA, APIFERRY_ALLOW_SIGNUP (default false),\n\
+                     APIFERRY_USERS_CREATE_TEAMS (default true).\n\n\
+                     The first account created becomes the admin. After that, admins add people from\n\
+                     Settings → Users (unless --allow-signup is set).",
+                    env!("CARGO_PKG_VERSION")
+                );
+                std::process::exit(0);
+            }
+            other => die(&format!("Unknown option {other}. Try --help.")),
+        }
+        i += 1;
+    }
+    c
+}
+
+fn die(msg: &str) -> ! {
+    eprintln!("error: {msg}");
+    std::process::exit(2);
+}
+
+/// Best guess at this machine's LAN address (no packets are sent).
+fn lan_ip() -> Option<std::net::IpAddr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("10.255.255.255:1").ok()?;
+    s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+}
+
+#[tokio::main]
+async fn main() {
+    let cfg = config();
+    if let Err(e) = std::fs::create_dir_all(&cfg.data) {
+        die(&format!("can't create data folder {}: {e}", cfg.data.display()));
+    }
+    let db_path = cfg.data.join("apiferry.db");
+    let conn = db::open(&db_path.to_string_lossy()).unwrap_or_else(|e| die(&format!("can't open database {}: {e}", db_path.display())));
+    let first_run = db::user_count(&conn).unwrap_or(0) == 0;
+    let (events, _) = broadcast::channel(1024);
+    let state = Arc::new(AppState {
+        db: std::sync::Mutex::new(conn),
+        events,
+        allow_signup: cfg.allow_signup,
+        users_create_teams: cfg.users_create_teams,
+    });
+
+    let api = Router::new()
+        .route("/info", get(api::server_info))
+        .route("/auth/register", post(api::register))
+        .route("/auth/login", post(api::login))
+        .route("/auth/logout", post(api::logout))
+        .route("/auth/password", post(api::change_password))
+        .route("/me", get(api::me))
+        .route("/admin/users", get(api::admin_users).post(api::admin_create_user))
+        .route("/admin/users/{id}", put(api::admin_update_user).delete(api::admin_delete_user))
+        .route("/teams", post(api::create_team))
+        .route("/teams/{tid}", put(api::rename_team).delete(api::delete_team))
+        .route("/teams/{tid}/members", get(api::team_members).post(api::add_member))
+        .route("/teams/{tid}/members/{uid}", put(api::set_member_role).delete(api::remove_member))
+        .route("/teams/{tid}/snapshot", get(api::snapshot))
+        .route("/teams/{tid}/collections", post(api::create_collection))
+        .route("/teams/{tid}/environments", post(api::create_env))
+        .route("/teams/{tid}/import", post(api::import))
+        .route("/collections/{id}", put(api::update_collection).delete(api::delete_collection))
+        .route("/collections/{id}/duplicate", post(api::duplicate_collection))
+        .route("/collections/{id}/export", get(api::export_collection))
+        .route("/collections/{id}/items", post(api::create_item))
+        .route("/items/{id}", put(api::update_item).delete(api::delete_item))
+        .route("/items/{id}/duplicate", post(api::duplicate_item))
+        .route("/environments/{id}", put(api::update_env).delete(api::delete_env))
+        .route("/environments/{id}/export", get(api::export_env))
+        .route("/send", post(api::send))
+        .route("/ws", get(ws::handler))
+        .fallback(|| async { api::ApiError::new(StatusCode::NOT_FOUND, "No such API endpoint") });
+
+    let app = Router::new()
+        .nest("/api", api)
+        .fallback(static_file)
+        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024))
+        .layer(CompressionLayer::new())
+        // tokens, not cookies: any origin (e.g. the desktop app) may call the API
+        .layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any))
+        .with_state(state);
+
+    let addr = format!("{}:{}", cfg.host, cfg.port);
+    let listener = tokio::net::TcpListener::bind(&addr).await.unwrap_or_else(|e| die(&format!("can't listen on {addr}: {e}")));
+
+    println!("\n  Apiferry server {}", env!("CARGO_PKG_VERSION"));
+    println!("  data:   {}", std::fs::canonicalize(&cfg.data).unwrap_or(cfg.data.clone()).display());
+    println!("  local:  http://localhost:{}", cfg.port);
+    if let Some(ip) = lan_ip() {
+        println!("  team:   http://{ip}:{}   <- share this with your team", cfg.port);
+    }
+    if first_run {
+        println!("\n  First run: open the link above and create the admin account.");
+    }
+    println!();
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+            println!("Shutting down.");
+        })
+        .await
+        .unwrap_or_else(|e| die(&e.to_string()));
+}

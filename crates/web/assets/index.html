@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Apiferry</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%23f26b3a' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%23f26b3a'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%23f26b3a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <script>document.documentElement.dataset.theme = localStorage.getItem("af.theme") || "dark";</script>
+  <link rel="stylesheet" href="/__CSS__" />
+  <link rel="preload" href="/__WASM__" as="fetch" type="application/wasm" crossorigin />
+</head>
+<body>
+  <script type="module">
+    import init from "/__JS__";
+    init({ module_or_path: "/__WASM__" });
+  </script>
+</body>
+</html>

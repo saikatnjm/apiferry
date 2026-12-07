@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/server", "crates/web"]
+# The desktop app needs WebKitGTK dev packages on Linux; build it explicitly.
+default-members = ["crates/core", "crates/server"]
+exclude = ["crates/desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+base64 = "0.22"
+apiferry-core = { path = "crates/core" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[profile.wasm-release]
+inherits = "release"
+strip = true
+opt-level = "z"
+lto = true
+codegen-units = 1

@@ -1,0 +1,429 @@
+//! App shell: sign-in screen, header, tab bar, status bar, keyboard shortcuts.
+use crate::api;
+use crate::modals::Modals;
+use crate::request::TabBody;
+use crate::sidebar::{ContextMenu, Menu, Sidebar};
+use crate::store::*;
+use crate::util::*;
+use apiferry_core::*;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+
+#[component]
+pub fn App() -> impl IntoView {
+    let s = Store::new();
+    provide_context(s);
+    crate::store::set_global(s);
+    provide_context(RwSignal::new(None::<Menu>));
+    let theme = RwSignal::new(api::ls_get("af.theme").unwrap_or_else(|| "dark".into()));
+    provide_context(theme);
+    Effect::new(move |_| {
+        if let Some(el) = document().document_element() {
+            let _ = el.set_attribute("data-theme", &theme.get());
+        }
+    });
+    s.boot();
+    view! {
+        {move || if !s.booted.get() {
+            view! { <div class="boot">"Loading…"</div> }.into_any()
+        } else if s.me.with(|m| m.is_none()) {
+            view! { <AuthScreen /> }.into_any()
+        } else {
+            view! { <Workspace /> }.into_any()
+        }}
+        <Toasts />
+    }
+}
+
+#[component]
+fn Toasts() -> impl IntoView {
+    let s = store();
+    view! {
+        <div class="toasts">
+            <For each=move || s.toasts.get() key=|t| t.0 let:t>
+                <div class="toast" class:err=t.2>{t.1}</div>
+            </For>
+        </div>
+    }
+}
+
+// ---------------- sign in / first-run setup ----------------
+
+#[component]
+fn AuthScreen() -> impl IntoView {
+    let s = store();
+    let desktop = api::is_desktop();
+    let server = RwSignal::new(api::ls_get("af.server").unwrap_or_default());
+    let info = RwSignal::new(None::<serde_json::Value>);
+    let checking = RwSignal::new(false);
+    let mode = RwSignal::new("login");
+    let name = RwSignal::new(String::new());
+    let email = RwSignal::new(String::new());
+    let password = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let err = RwSignal::new(String::new());
+
+    let check = move || {
+        checking.set(true);
+        err.set(String::new());
+        spawn_local(async move {
+            match api::get::<serde_json::Value>("/info").await {
+                Ok(v) => {
+                    if v.get("needs_setup").and_then(|x| x.as_bool()).unwrap_or(false) {
+                        mode.set("setup");
+                    }
+                    info.set(Some(v));
+                }
+                Err(e) => {
+                    info.set(None);
+                    if !desktop || !server.get_untracked().is_empty() {
+                        err.set(format!("Can't reach the Apiferry server. {}", e.msg));
+                    }
+                }
+            }
+            checking.set(false);
+        });
+    };
+    if !desktop || !server.get_untracked().is_empty() {
+        check();
+    }
+
+    let submit = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        err.set(String::new());
+        let m = mode.get_untracked();
+        spawn_local(async move {
+            let res = if m == "login" {
+                api::post::<serde_json::Value>("/auth/login", &serde_json::json!({ "email": email.get_untracked(), "password": password.get_untracked() })).await
+            } else {
+                api::post::<serde_json::Value>(
+                    "/auth/register",
+                    &serde_json::json!({ "name": name.get_untracked(), "email": email.get_untracked(), "password": password.get_untracked() }),
+                )
+                .await
+            };
+            match res {
+                Ok(v) => {
+                    if let Some(t) = v.get("token").and_then(|t| t.as_str()) {
+                        api::ls_set("af.token", t);
+                        match api::get::<Me>("/me").await {
+                            Ok(me) => s.signed_in(me),
+                            Err(e) => err.set(e.msg),
+                        }
+                    }
+                }
+                Err(e) => err.set(e.msg),
+            }
+            busy.set(false);
+        });
+    };
+
+    let signup_open = move || info.with(|i| i.as_ref().and_then(|i| i.get("signup_open")).and_then(|x| x.as_bool()).unwrap_or(false));
+
+    view! {
+        <div class="auth-wrap">
+            <div class="auth-card">
+                <div class="brand big"><Logo /><span>"Apiferry"</span></div>
+                <p class="muted tagline">"Fast, self-hosted API client for your team"</p>
+                {desktop.then(|| view! {
+                    <form class="server-row" on:submit=move |ev| { ev.prevent_default(); api::ls_set("af.server", server.get_untracked().trim()); check() }>
+                        <label class="field">
+                            <span>"Server URL"</span>
+                            <div class="inline">
+                                <input placeholder="http://192.168.1.10:8080" prop:value=move || server.get() on:input=move |ev| server.set(event_target_value(&ev)) />
+                                <button class="btn" type="submit" disabled=move || checking.get()>{move || if checking.get() { "Checking…" } else { "Connect" }}</button>
+                            </div>
+                        </label>
+                    </form>
+                })}
+                <Show when=move || info.with(|i| i.is_some())>
+                    <form class="auth-form" on:submit=submit>
+                        <h2>{move || match mode.get() { "setup" => "Create the admin account", "register" => "Create your account", _ => "Sign in" }}</h2>
+                        <Show when=move || mode.get() == "setup">
+                            <p class="hint">"This is a new server. The first account becomes the administrator, who can add your teammates."</p>
+                        </Show>
+                        <Show when=move || mode.get() != "login">
+                            <label class="field"><span>"Name"</span>
+                                <input required prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) /></label>
+                        </Show>
+                        <label class="field"><span>"Email"</span>
+                            <input type="email" required autocomplete="username" prop:value=move || email.get() on:input=move |ev| email.set(event_target_value(&ev)) /></label>
+                        <label class="field"><span>"Password"</span>
+                            <input type="password" required minlength="8" autocomplete=move || if mode.get() == "login" { "current-password" } else { "new-password" }
+                                prop:value=move || password.get() on:input=move |ev| password.set(event_target_value(&ev)) /></label>
+                        <button class="btn primary wide" type="submit" disabled=move || busy.get()>
+                            {move || if busy.get() { "Please wait…" } else if mode.get() == "login" { "Sign in" } else { "Create account" }}
+                        </button>
+                        <Show when=move || mode.get() != "setup" && signup_open()>
+                            <button type="button" class="link" on:click=move |_| mode.set(if mode.get_untracked() == "login" { "register" } else { "login" })>
+                                {move || if mode.get() == "login" { "New here? Create an account" } else { "Have an account? Sign in" }}
+                            </button>
+                        </Show>
+                        <Show when=move || mode.get() == "login" && !signup_open()>
+                            <p class="muted small">"No account? Ask your Apiferry admin to add you."</p>
+                        </Show>
+                    </form>
+                </Show>
+                <Show when=move || !err.get().is_empty()><div class="form-error">{move || err.get()}</div></Show>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+pub fn Logo() -> impl IntoView {
+    view! {
+        <svg class="logo" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+            <rect x="12" y="7" width="9" height="6" rx="1.5" fill="var(--accent)" opacity=".75" />
+            <path d="M3 14 H29 L25.5 22 H6.5 Z" fill="var(--accent)" />
+            <circle cx="11" cy="17.5" r="1.3" fill="#fff" /><circle cx="16" cy="17.5" r="1.3" fill="#fff" /><circle cx="21" cy="17.5" r="1.3" fill="#fff" />
+            <path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" />
+        </svg>
+    }
+}
+
+// ---------------- workspace ----------------
+
+#[component]
+fn Workspace() -> impl IntoView {
+    let s = store();
+    // keyboard shortcuts (Ctrl on Windows/Linux, Cmd on macOS)
+    let _k = window_event_listener(leptos::ev::keydown, move |ev| {
+        let m = ev.ctrl_key() || ev.meta_key();
+        let key = ev.key().to_lowercase();
+        if key == "escape" {
+            s.modal.set(None);
+            expect_context::<RwSignal<Option<Menu>>>().set(None);
+            return;
+        }
+        if s.modal.get_untracked().is_some() {
+            return;
+        }
+        let tab = s.active_tab();
+        match (m, ev.alt_key(), key.as_str()) {
+            (true, _, "enter") => {
+                if let Some(t) = tab {
+                    ev.prevent_default();
+                    s.send(t);
+                }
+            }
+            (true, _, "s") => {
+                ev.prevent_default();
+                if let Some(t) = tab {
+                    s.save(t, false);
+                }
+            }
+            (true, false, "t") | (false, true, "t") => {
+                if api::is_desktop() || ev.alt_key() {
+                    ev.prevent_default();
+                    s.new_request_tab(RequestData::default(), "Untitled Request");
+                }
+            }
+            (true, false, "w") | (false, true, "w") => {
+                if api::is_desktop() || ev.alt_key() {
+                    ev.prevent_default();
+                    if let Some(t) = tab {
+                        s.close_tab(t.key);
+                    }
+                }
+            }
+            (true, _, "o") => {
+                ev.prevent_default();
+                s.modal.set(Some(Modal::Import));
+            }
+            (true, _, "/") => {
+                ev.prevent_default();
+                s.modal.set(Some(Modal::Shortcuts));
+            }
+            _ => {}
+        }
+    });
+    let _b = window_event_listener(leptos::ev::beforeunload, move |_| s.persist_tabs());
+
+    view! {
+        <div class="shell">
+            <Header />
+            <div class="main">
+                <Sidebar />
+                <section class="editor">
+                    <TabsBar />
+                    {move || match s.active_tab() {
+                        Some(t) => view! { <TabBody tab=t /> }.into_any(),
+                        None => view! { <Landing /> }.into_any(),
+                    }}
+                </section>
+            </div>
+            <StatusBar />
+            <Modals />
+            <ContextMenu />
+        </div>
+    }
+}
+
+#[component]
+fn Header() -> impl IntoView {
+    let s = store();
+    let ws_open = RwSignal::new(false);
+    let user_open = RwSignal::new(false);
+    let current = move || {
+        let tid = s.team_id.get();
+        s.me.with(|m| m.as_ref().and_then(|m| m.teams.iter().find(|t| Some(&t.id) == tid.as_ref()).cloned()))
+    };
+    let theme = expect_context::<RwSignal<String>>();
+    view! {
+        <header class="header">
+            <div class="brand"><Logo /><span>"Apiferry"</span></div>
+            <div class="dropdown">
+                <button class="btn ghost" on:click=move |_| ws_open.update(|o| *o = !*o)>
+                    "Workspaces: " <b>{move || current().map(|t| t.name).unwrap_or_default()}</b> " ▾"
+                </button>
+                <Show when=move || ws_open.get()>
+                    <div class="menu-backdrop" on:click=move |_| ws_open.set(false)></div>
+                    <div class="dropdown-menu">
+                        <div class="menu-title">"Your workspaces"</div>
+                        {move || s.me.with(|m| m.as_ref().map(|m| m.teams.clone()).unwrap_or_default()).into_iter().map(|t| {
+                            let id = t.id.clone();
+                            let active = Some(t.id.clone()) == s.team_id.get();
+                            view! {
+                                <button class="menu-item" class:active=active on:click=move |_| { ws_open.set(false); s.switch_team(id.clone()) }>
+                                    <span>{if t.personal { "👤 " } else { "👥 " }}{t.name.clone()}</span>
+                                    <span class="role">{t.role.as_str()}</span>
+                                </button>
+                            }
+                        }).collect_view()}
+                        <div class="menu-sep"></div>
+                        <button class="menu-item" on:click=move |_| { ws_open.set(false); s.modal.set(Some(Modal::NewTeam)) }>"+ Create team workspace"</button>
+                        <Show when=move || current().is_some_and(|t| !t.personal)>
+                            <button class="menu-item" on:click=move |_| { ws_open.set(false); s.modal.set(Some(Modal::Team)) }>"Manage members…"</button>
+                        </Show>
+                    </div>
+                </Show>
+            </div>
+            <span class="spacer"></span>
+            <Show when=move || current().is_some_and(|t| !t.personal)>
+                <button class="btn ghost" on:click=move |_| s.modal.set(Some(Modal::Team))>"👥 Invite"</button>
+            </Show>
+            <button class="icon-btn" title="Toggle theme" on:click=move |_| {
+                let next = if theme.get_untracked() == "dark" { "light" } else { "dark" };
+                api::ls_set("af.theme", next);
+                theme.set(next.into());
+            }>{move || if theme.get() == "dark" { "☀" } else { "☾" }}</button>
+            <button class="icon-btn" title="Settings" on:click=move |_| s.modal.set(Some(Modal::Settings))>"⚙"</button>
+            <div class="dropdown">
+                <button class="avatar" on:click=move |_| user_open.update(|o| *o = !*o) title=move || s.me.with(|m| m.as_ref().map(|m| m.user.email.clone()).unwrap_or_default())>
+                    {move || s.me.with(|m| m.as_ref().and_then(|m| m.user.name.chars().next()).unwrap_or('?').to_uppercase().to_string())}
+                </button>
+                <Show when=move || user_open.get()>
+                    <div class="menu-backdrop" on:click=move |_| user_open.set(false)></div>
+                    <div class="dropdown-menu right">
+                        <div class="menu-title">{move || s.me.with(|m| m.as_ref().map(|m| format!("{} · {}", m.user.name, m.user.email)).unwrap_or_default())}</div>
+                        <Show when=move || s.me.with(|m| m.as_ref().is_some_and(|m| m.user.is_admin))>
+                            <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Users)) }>"Users (admin)"</button>
+                        </Show>
+                        <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Settings)) }>"Settings"</button>
+                        <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Shortcuts)) }>"Keyboard shortcuts"</button>
+                        <div class="menu-sep"></div>
+                        <button class="menu-item danger" on:click=move |_| { user_open.set(false); s.sign_out() }>"Sign out"</button>
+                    </div>
+                </Show>
+            </div>
+        </header>
+    }
+}
+
+#[component]
+fn TabsBar() -> impl IntoView {
+    let s = store();
+    view! {
+        <div class="tabsbar">
+            <div class="tabs">
+                <For each=move || s.tabs.get() key=|t| t.key let:t>
+                    {
+                        let label = move || match t.kind.get_value() {
+                            TabKind::Request => {
+                                let m = t.draft.with(|d| d.method.clone());
+                                view! { <span class=format!("tmethod {}", method_class(&m))>{method_short(&m)}</span> }.into_any()
+                            }
+                            TabKind::Collection(_) => view! { <span class="tmethod">"📁"</span> }.into_any(),
+                            TabKind::Environment(_) => view! { <span class="tmethod">"🌐"</span> }.into_any(),
+                        };
+                        view! {
+                            <div class="tab" class:active=move || s.active.get() == Some(t.key) class:preview=move || t.preview.get()
+                                title=move || t.name.get()
+                                on:click=move |_| s.active.set(Some(t.key))
+                                on:dblclick=move |_| t.preview.set(false)
+                                on:auxclick=move |ev| if ev.button() == 1 { s.close_tab(t.key) }>
+                                {label}
+                                <span class="tname">{move || t.name.get()}</span>
+                                <span class="tclose" class:dirty=move || t.dirty()
+                                    on:click=move |ev| { ev.stop_propagation(); s.close_tab(t.key) }>
+                                    <span class="dot-dirty">"●"</span><span class="x">"×"</span>
+                                </span>
+                            </div>
+                        }
+                    }
+                </For>
+                <button class="icon-btn newtab" title="New tab" on:click=move |_| s.new_request_tab(RequestData::default(), "Untitled Request")>"+"</button>
+            </div>
+            <div class="env-select">
+                <select prop:value=move || s.active_env.get().unwrap_or_default()
+                    on:change=move |ev| { let v = event_target_value(&ev); s.set_env(if v.is_empty() { None } else { Some(v) }) }>
+                    <option value="">"No Environment"</option>
+                    {move || s.envs.get().into_iter().map(|e| view! { <option value=e.id.clone()>{e.name.clone()}</option> }).collect_view()}
+                </select>
+                <button class="icon-btn" title="Environment quick look" disabled=move || s.active_env.get().is_none()
+                    on:click=move |_| if let Some(id) = s.active_env.get_untracked() { s.open_env_tab(&id) }>"👁"</button>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn Landing() -> impl IntoView {
+    let s = store();
+    view! {
+        <div class="landing">
+            <h2>"Get started"</h2>
+            <div class="landing-grid">
+                <button class="tile" on:click=move |_| s.new_request_tab(RequestData::default(), "Untitled Request")>
+                    <span class="tile-ico m-get">"GET"</span><span>"New HTTP request"</span></button>
+                <button class="tile" disabled=move || !s.can_edit() on:click=move |_| s.create_collection("New Collection")>
+                    <span class="tile-ico">"📁"</span><span>"New collection"</span></button>
+                <button class="tile" disabled=move || !s.can_edit() on:click=move |_| s.modal.set(Some(Modal::Import))>
+                    <span class="tile-ico">"⇪"</span><span>"Import Postman, Insomnia, Hoppscotch, OpenAPI"</span></button>
+                <button class="tile" disabled=move || !s.can_edit() on:click=move |_| s.create_env()>
+                    <span class="tile-ico">"🌐"</span><span>"New environment"</span></button>
+            </div>
+            <p class="muted small">"Tip: Ctrl+Enter sends, Ctrl+S saves. Everything you save syncs to your team instantly."</p>
+        </div>
+    }
+}
+
+#[component]
+fn StatusBar() -> impl IntoView {
+    let s = store();
+    view! {
+        <footer class="statusbar">
+            <span class=move || if s.online.get() { "sync on" } else { "sync off" }>
+                {move || if s.online.get() { "● Synced" } else { "● Offline — reconnecting…" }}
+            </span>
+            <span class="muted">{move || {
+                let r = s.role();
+                if r.can_edit() { String::new() } else { "View only".to_string() }
+            }}</span>
+            <span class="spacer"></span>
+            <span class="muted">{move || if api::is_desktop() { "Requests sent from this PC" } else { "Requests sent via server" }}</span>
+            <button class="link small" on:click=move |_| s.modal.set(Some(Modal::Shortcuts))>"Shortcuts"</button>
+            <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a>
+        </footer>
+    }
+}
+
+#[allow(dead_code)]
+fn _unused(_: Collection) {
+    let _ = method_short("GET");
+}

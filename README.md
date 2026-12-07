@@ -1,0 +1,110 @@
+# Apiferry
+
+A fast, lightweight, self-hosted API client for teams, written in Rust end to end.
+It works like the API clients developers already know (collections, folders, environments,
+`{{variables}}`, request tabs, Params / Authorization / Headers / Body, a response viewer),
+and every save syncs to your whole team instantly.
+
+- **Server:** one binary with the web app built in. SQLite storage, no other services needed.
+- **Web app:** Rust compiled to WebAssembly (Leptos). Open the server's address in any browser.
+- **Desktop app:** the same UI in the system WebView (Tauri, no bundled Chromium), for Windows, Linux and macOS. Requests go straight from your PC, so `localhost` and office-LAN APIs work.
+- **Teams:** unlimited users and teams, with Owner / Admin / Editor / Viewer roles. Each person also has a private "My Workspace".
+- **Import:** Postman collections, environments and data dumps (v2.0 / v2.1), Insomnia v4 JSON, Hoppscotch, and OpenAPI 3 / Swagger 2 JSON. From Apidog, export as Postman or OpenAPI. **Export:** Postman v2.1.
+
+## Run the server (2 minutes)
+
+### Option A: single binary
+
+1. Download `apiferry-server` for your OS from Releases (or build it, see below).
+2. Run it:
+   ```bash
+   ./apiferry-server
+   ```
+   It prints something like:
+   ```
+     Apiferry server 0.1.0
+     data:   /opt/apiferry/apiferry-data
+     local:  http://localhost:8080
+     team:   http://192.168.1.10:8080   <- share this with your team
+   ```
+3. Open the link and **create the admin account**. The first account is the administrator.
+4. Add teammates from the user menu → **Users**, then create a team from **Workspaces → Create team workspace** and add them as members.
+
+Options: `--port 8080`, `--host 0.0.0.0`, `--data ./apiferry-data`, `--allow-signup`
+(or the env vars `APIFERRY_PORT`, `APIFERRY_HOST`, `APIFERRY_DATA`, `APIFERRY_ALLOW_SIGNUP`, `APIFERRY_USERS_CREATE_TEAMS`).
+
+### Option B: Docker
+
+```bash
+docker compose up -d
+```
+
+Data lives in the `apiferry-data` volume. Back it up by copying `apiferry.db` (SQLite).
+
+### Run as a service (Linux, systemd)
+
+```ini
+# /etc/systemd/system/apiferry.service
+[Unit]
+Description=Apiferry
+After=network.target
+
+[Service]
+ExecStart=/opt/apiferry/apiferry-server --data /var/lib/apiferry
+Restart=always
+User=apiferry
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl enable --now apiferry
+```
+
+On Windows Server, run `apiferry-server.exe` with Task Scheduler ("At startup"), or wrap it with NSSM as a service.
+
+## Desktop app
+
+Install the `.msi` / `.exe` (Windows), `.deb` / `.AppImage` (Ubuntu 22.04+, Mint) or `.dmg` (macOS).
+On first start, enter the server URL your admin shared (for example `http://192.168.1.10:8080`) and sign in.
+
+## Build from source
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+./scripts/build-web.sh                         # web UI → crates/server/web-dist
+cargo build --release -p apiferry-server       # → target/release/apiferry-server
+```
+
+Desktop app (Linux needs `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev`):
+
+```bash
+cd crates/desktop && npx @tauri-apps/cli@2 build
+```
+
+Tagging `v*` runs `.github/workflows/release.yml`, which builds the server for Linux, Windows and macOS (Intel + Apple Silicon) plus the desktop installers.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/core` | Data model, `{{variable}}` resolution, auth, importers/exporter, native HTTP engine |
+| `crates/server` | Axum server: auth, teams, REST API, WebSocket sync, request proxy, embedded web app |
+| `crates/web` | The UI (Leptos → WebAssembly), shared by web and desktop |
+| `crates/desktop` | Tauri shell for Windows / Linux / macOS |
+
+## How sync works
+
+Every collection, folder, request and environment has a revision number. Saving sends the
+revision you started from. The server stores the change, bumps the revision and pushes it over
+WebSocket to every member of that team. If someone saved first, you get a "Use theirs /
+Keep mine" choice instead of silently overwriting their work. After a reconnect, the app
+reloads the workspace so nothing is missed.
+
+See [ROADMAP.md](ROADMAP.md) for what's next.
+
+---
+
+Made by [Saikat](https://saikatroy.netlify.app/) · [☕ Buy me a coffee](https://buymeacoffee.com/njmsaikat)

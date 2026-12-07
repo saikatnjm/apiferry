@@ -1,0 +1,14 @@
+services:
+  apiferry:
+    build: .
+    image: apiferry
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - apiferry-data:/data
+    environment:
+      # APIFERRY_ALLOW_SIGNUP: "true"   # let people create their own accounts
+      APIFERRY_USERS_CREATE_TEAMS: "true"
+volumes:
+  apiferry-data:

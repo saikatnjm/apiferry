@@ -1,0 +1,9 @@
+//! Apiferry core: the data model, variable resolution and importers shared by
+//! the server, the web UI (compiled to WebAssembly) and the desktop app.
+pub mod import;
+pub mod model;
+pub mod resolve;
+
+pub use model::*;
+#[cfg(feature = "engine")]
+pub mod engine;

@@ -1,0 +1,480 @@
+//! The main editor area: request builder + response viewer, collection and environment tabs.
+use crate::editors::*;
+use crate::store::*;
+use crate::util::*;
+use apiferry_core::resolve::{params_from_url, url_with_params};
+use apiferry_core::*;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+
+#[component]
+pub fn TabBody(tab: Tab) -> impl IntoView {
+    match tab.kind.get_value() {
+        TabKind::Request => view! { <RequestView tab=tab /> }.into_any(),
+        TabKind::Collection(id) => view! { <CollectionView id=id /> }.into_any(),
+        TabKind::Environment(id) => view! { <EnvView id=id /> }.into_any(),
+    }
+}
+
+fn sub_tab(cur: RwSignal<&'static str>, id: &'static str, label: impl Fn() -> AnyView + Send + Sync + 'static) -> impl IntoView {
+    view! {
+        <button class="subtab" class:active=move || cur.get() == id on:click=move |_| cur.set(id)>{label}</button>
+    }
+}
+
+fn count_badge(n: usize) -> AnyView {
+    if n > 0 {
+        view! { <sup class="count">{n}</sup> }.into_any()
+    } else {
+        ().into_any()
+    }
+}
+
+#[component]
+fn RequestView(tab: Tab) -> impl IntoView {
+    let s = store();
+    let draft = tab.draft;
+    let readonly = move || !s.can_edit();
+
+    let set_url = move |url: String| {
+        draft.update(|d| {
+            d.params = params_from_url(&url, &d.params);
+            d.url = url;
+        });
+    };
+    let set_params = Callback::new(move |params: Vec<KV>| {
+        draft.update(|d| {
+            d.url = url_with_params(&d.url, &params);
+            d.params = params;
+        })
+    });
+
+    // breadcrumb: Collection / Folder / Request
+    let crumbs = move || match tab.item_id.get() {
+        Some(id) => {
+            let mut p = s.path_of(&id);
+            p.retain(|x| !x.is_empty());
+            p
+        }
+        None => vec![],
+    };
+
+    // inherited auth description
+    let inherited = Signal::derive(move || {
+        let Some(it) = tab.item_id.get().and_then(|id| s.item(&id)) else { return "No Auth (save the request in a collection to inherit)".to_string() };
+        let Some(col) = s.collection(&it.collection_id) else { return String::new() };
+        let items = s.items.get();
+        let chain = apiferry_core::resolve::auth_chain(&Auth::Inherit, it.parent_id.as_deref(), &items, &col);
+        let a = apiferry_core::resolve::effective_auth(chain);
+        format!("{} (from parent)", a.label())
+    });
+
+    // unresolved variables in the URL, shown under the bar like Postman's red highlight
+    let unresolved = move || {
+        let vars = s.vars_for(&tab);
+        draft.with(|d| {
+            let mut names: Vec<String> = apiferry_core::resolve::var_names(&d.url);
+            for h in d.headers.iter().filter(|h| h.enabled) {
+                names.extend(apiferry_core::resolve::var_names(&h.value));
+            }
+            names.sort();
+            names.dedup();
+            names.into_iter().filter(|n| !vars.has(n)).collect::<Vec<_>>()
+        })
+    };
+
+    let on_url_key = move |ev: leptos::ev::KeyboardEvent| {
+        if ev.key() == "Enter" && !ev.shift_key() {
+            ev.prevent_default();
+            s.send(tab);
+        }
+    };
+
+    let has_scripts = move || draft.with(|d| !d.pre_request_script.is_empty() || !d.test_script.is_empty());
+
+    view! {
+        <div class="request">
+            <div class="req-head">
+                <div class="crumbs">
+                    {move || {
+                        let c = crumbs();
+                        let n = c.len();
+                        c.into_iter().enumerate().map(|(i, x)| view! {
+                            <span class="crumb">{x}</span>
+                            {(i + 1 < n).then(|| view! { <span class="sep">"/"</span> })}
+                        }).collect_view()
+                    }}
+                    {move || (!crumbs().is_empty()).then(|| view! { <span class="sep">"/"</span> })}
+                    <span class="crumb current">{move || tab.name.get()}</span>
+                </div>
+                <div class="head-actions">
+                    <button class="btn save" disabled=readonly on:click=move |_| s.save(tab, false)>
+                        <span class="ico">"💾"</span>"Save"
+                    </button>
+                </div>
+            </div>
+
+            <Show when=move || tab.conflict.get().is_some()>
+                <div class="banner warn">
+                    <span>{move || format!("{} saved a newer version of this request while you were editing.", tab.conflict.get().unwrap_or_default())}</span>
+                    <button class="btn small" on:click=move |_| s.take_theirs(tab)>"Use theirs"</button>
+                    <button class="btn small primary" on:click=move |_| s.save(tab, true)>"Keep mine (overwrite)"</button>
+                </div>
+            </Show>
+            <Show when=move || tab.item_id.get().is_none() && tab.saved.with(|r| r.url.starts_with('\u{0}'))>
+                <div class="banner warn"><span>"This request was deleted by a teammate. Save it to keep your copy."</span></div>
+            </Show>
+
+            <div class="url-bar">
+                <select class=move || format!("method {}", method_class(&draft.with(|d| d.method.clone())))
+                    disabled=readonly
+                    prop:value=move || draft.with(|d| d.method.clone())
+                    on:change=move |ev| { let m = event_target_value(&ev); draft.update(|d| d.method = m) }>
+                    {METHODS.iter().map(|m| view! { <option value=*m class=method_class(m)>{*m}</option> }).collect_view()}
+                </select>
+                <input class="url" spellcheck="false" placeholder="Enter URL or paste text"
+                    prop:value=move || draft.with(|d| d.url.clone())
+                    on:input=move |ev| set_url(event_target_value(&ev))
+                    on:keydown=on_url_key />
+                <button class="btn send" disabled=move || tab.sending.get() on:click=move |_| s.send(tab)>
+                    {move || if tab.sending.get() { "Sending" } else { "Send" }}
+                </button>
+            </div>
+            <Show when=move || !unresolved().is_empty()>
+                <div class="unresolved">
+                    "Unresolved: "
+                    {move || unresolved().into_iter().map(|n| view! { <code class="var bad">{format!("{{{{{n}}}}}")}</code> }).collect_view()}
+                    <span class="muted">" — select an environment or add these to the collection's variables."</span>
+                </div>
+            </Show>
+
+            <div class="split" style:grid-template-rows=move || format!("{}fr 6px {}fr", s.split.get(), 1.0 - s.split.get())>
+                <div class="req-pane">
+                    <div class="subtabs">
+                        {sub_tab(tab.section, "params", move || view! { "Params" {count_badge(draft.with(|d| d.params.iter().filter(|p| p.enabled && !p.key.is_empty()).count()))} }.into_any())}
+                        {sub_tab(tab.section, "auth", move || view! { "Authorization" }.into_any())}
+                        {sub_tab(tab.section, "headers", move || view! { "Headers" {count_badge(draft.with(|d| d.headers.iter().filter(|p| p.enabled && !p.key.is_empty()).count()))} }.into_any())}
+                        {sub_tab(tab.section, "body", move || view! { "Body" {move || draft.with(|d| d.body != Body::None).then(|| view! { <span class="dot green"></span> })} }.into_any())}
+                        {sub_tab(tab.section, "scripts", move || view! { "Scripts" {move || has_scripts().then(|| view! { <span class="dot green"></span> })} }.into_any())}
+                        {sub_tab(tab.section, "docs", move || view! { "Docs" }.into_any())}
+                    </div>
+                    <div class="section">
+                        {move || match tab.section.get() {
+                            "params" => view! {
+                                <div class="sub-label">"Query Params"</div>
+                                <KvTable rows=Signal::derive(move || draft.with(|d| d.params.clone())) on_change=set_params readonly=readonly() />
+                            }.into_any(),
+                            "auth" => view! {
+                                <AuthEditor auth=Signal::derive(move || draft.with(|d| d.auth.clone()))
+                                    on_change=Callback::new(move |a| draft.update(|d| d.auth = a))
+                                    inherited=inherited />
+                            }.into_any(),
+                            "headers" => view! {
+                                <div class="sub-label">"Headers" <span class="muted">" — User-Agent, Accept, Content-Type and auth headers are added automatically unless you set them here."</span></div>
+                                <KvTable rows=Signal::derive(move || draft.with(|d| d.headers.clone()))
+                                    on_change=Callback::new(move |h| draft.update(|d| d.headers = h)) readonly=readonly() />
+                            }.into_any(),
+                            "body" => view! {
+                                <BodyEditor body=Signal::derive(move || draft.with(|d| d.body.clone()))
+                                    on_change=Callback::new(move |b| draft.update(|d| d.body = b)) readonly=readonly() />
+                            }.into_any(),
+                            "scripts" => view! {
+                                <p class="hint">"Scripts are kept from imported collections and synced with your team. Running them is coming in a later version."</p>
+                                <div class="graphql">
+                                    <div class="gq-col"><div class="sub-label">"PRE-REQUEST"</div>
+                                        <CodeArea value=Signal::derive(move || draft.with(|d| d.pre_request_script.clone()))
+                                            on_change=Callback::new(move |v| draft.update(|d| d.pre_request_script = v)) readonly=readonly() /></div>
+                                    <div class="gq-col"><div class="sub-label">"POST-RESPONSE (TESTS)"</div>
+                                        <CodeArea value=Signal::derive(move || draft.with(|d| d.test_script.clone()))
+                                            on_change=Callback::new(move |v| draft.update(|d| d.test_script = v)) readonly=readonly() /></div>
+                                </div>
+                            }.into_any(),
+                            _ => view! {
+                                <div class="sub-label">"Documentation"</div>
+                                <CodeArea value=Signal::derive(move || draft.with(|d| d.description.clone()))
+                                    on_change=Callback::new(move |v| draft.update(|d| d.description = v))
+                                    placeholder="Describe what this request does, its parameters and responses." readonly=readonly() />
+                            }.into_any(),
+                        }}
+                    </div>
+                </div>
+                <Splitter />
+                <ResponseView tab=tab />
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+/// Drag handle between request and response.
+#[component]
+fn Splitter() -> impl IntoView {
+    let s = store();
+    let dragging = RwSignal::new(false);
+    let start = move |ev: leptos::ev::MouseEvent| {
+        ev.prevent_default();
+        dragging.set(true);
+    };
+    let _m = window_event_listener(leptos::ev::mousemove, move |ev| {
+        if !dragging.get_untracked() {
+            return;
+        }
+        let doc = document();
+        if let Some(el) = doc.query_selector(".split").ok().flatten() {
+            let r = el.get_bounding_client_rect();
+            let f = ((ev.client_y() as f64 - r.top()) / r.height()).clamp(0.12, 0.88);
+            s.split.set(f);
+        }
+    });
+    let _u = window_event_listener(leptos::ev::mouseup, move |_| {
+        if dragging.get_untracked() {
+            dragging.set(false);
+            crate::api::ls_set("af.split", &s.split.get_untracked().to_string());
+        }
+    });
+    view! { <div class="hsplit" class:active=move || dragging.get() on:mousedown=start></div> }
+}
+
+#[component]
+fn ResponseView(tab: Tab) -> impl IntoView {
+    let resp = tab.response;
+    let view_mode = RwSignal::new("pretty");
+    let body_text = Memo::new(move |_| match resp.get() {
+        Some(RespState::Done(r)) => {
+            if r.body_is_base64 {
+                format!("[binary response, {}]", fmt_size(r.size))
+            } else {
+                r.body
+            }
+        }
+        _ => String::new(),
+    });
+    let is_html = Memo::new(move |_| match resp.get() {
+        Some(RespState::Done(r)) => r.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("content-type") && v.contains("html")),
+        _ => false,
+    });
+    let pretty = Memo::new(move |_| {
+        let t = body_text.get();
+        if t.len() > 3_000_000 {
+            return (crate::util::escape(&t), t);
+        }
+        match pretty_json(&t) {
+            Some(p) => (highlight_json(&p), p),
+            None => (crate::util::escape(&t), t),
+        }
+    });
+    let shown_text = move || if view_mode.get() == "raw" { body_text.get() } else { pretty.with(|p| p.1.clone()) };
+    let copy = move |_| {
+        if let Some(nav) = web_sys::window().map(|w| w.navigator()) {
+            let _ = nav.clipboard().write_text(&shown_text());
+            store().toast("Copied to clipboard");
+        }
+    };
+    view! {
+        <div class="resp-pane">
+            {move || match resp.get() {
+                None => view! {
+                    <div class="resp-empty">
+                        <div class="resp-title">"Response"</div>
+                        <div class="empty-art">"⇅"</div>
+                        <p>{move || if tab.sending.get() { "Sending request…" } else { "Enter the URL and click Send to get a response" }}</p>
+                    </div>
+                }.into_any(),
+                Some(RespState::Failed(e)) => view! {
+                    <div class="resp-empty error">
+                        <div class="resp-title">"Response"</div>
+                        <div class="empty-art">"⚠"</div>
+                        <p><b>"Could not send request"</b></p>
+                        <p class="err-msg">{e}</p>
+                        <p class="muted small">{if crate::api::is_desktop() { "Check the URL and that the server is reachable from this PC." } else { "Requests from the web app are sent by your Apiferry server. Check the URL is reachable from the server, or use the desktop app to send from your own PC." }}</p>
+                    </div>
+                }.into_any(),
+                Some(RespState::Done(r)) => {
+                    let header_count = r.headers.len();
+                    let headers = r.headers.clone();
+                    view! {
+                        <div class="resp-bar">
+                            <div class="subtabs">
+                                {sub_tab(tab.resp_section, "body", move || view! { "Body" }.into_any())}
+                                {sub_tab(tab.resp_section, "headers", move || view! { "Headers" {count_badge(header_count)} }.into_any())}
+                            </div>
+                            <div class="resp-meta">
+                                <span class=format!("status {}", status_class(r.status))>{format!("{} {}", r.status, r.status_text)}</span>
+                                <span class="meta">{fmt_ms(r.time_ms)}</span>
+                                <span class="meta">{fmt_size(r.size)}</span>
+                            </div>
+                        </div>
+                        {move || if tab.resp_section.get() == "headers" {
+                            let headers = headers.clone();
+                            view! {
+                                <table class="kv readonly">
+                                    <thead><tr><th>"Key"</th><th>"Value"</th></tr></thead>
+                                    <tbody>{headers.into_iter().map(|(k, v)| view! { <tr><td>{k}</td><td>{v}</td></tr> }).collect_view()}</tbody>
+                                </table>
+                            }.into_any()
+                        } else {
+                            view! {
+                                <div class="body-tools">
+                                    <div class="seg">
+                                        <button class:active=move || view_mode.get() == "pretty" on:click=move |_| view_mode.set("pretty")>"Pretty"</button>
+                                        <button class:active=move || view_mode.get() == "raw" on:click=move |_| view_mode.set("raw")>"Raw"</button>
+                                        <Show when=move || is_html.get()>
+                                            <button class:active=move || view_mode.get() == "preview" on:click=move |_| view_mode.set("preview")>"Preview"</button>
+                                        </Show>
+                                    </div>
+                                    <span class="spacer"></span>
+                                    <button class="icon-btn" title="Copy" on:click=copy>"⧉"</button>
+                                    <button class="icon-btn" title="Save response to file" on:click=move |_| crate::api::download("response.txt", &shown_text())>"⤓"</button>
+                                </div>
+                                {move || match view_mode.get() {
+                                    "preview" => view! { <iframe class="preview" sandbox="" srcdoc=move || body_text.get()></iframe> }.into_any(),
+                                    "raw" => view! { <pre class="resp-body raw">{move || body_text.get()}</pre> }.into_any(),
+                                    _ => view! {
+                                        <div class="code-view">
+                                            <pre class="gutter">{move || line_numbers(&pretty.with(|p| p.1.clone()))}</pre>
+                                            <pre class="resp-body" inner_html=move || pretty.with(|p| p.0.clone())></pre>
+                                        </div>
+                                    }.into_any(),
+                                }}
+                            }.into_any()
+                        }}
+                    }.into_any()
+                }
+            }}
+            <Show when=move || tab.sending.get() && resp.with(|r| r.is_some())>
+                <div class="sending-overlay">"Sending request…"</div>
+            </Show>
+        </div>
+    }
+    .into_any()
+}
+
+// ---------------- collection settings tab ----------------
+
+#[component]
+fn CollectionView(id: String) -> impl IntoView {
+    let s = store();
+    let id2 = id.clone();
+    let col = Memo::new(move |_| s.collection(&id2));
+    let section = RwSignal::new("overview");
+    let desc = RwSignal::new(String::new());
+    let auth = RwSignal::new(Auth::None);
+    let vars = RwSignal::new(Vec::<KV>::new());
+    let base = RwSignal::new(0i64);
+    // load (and reload when someone else saves, if we have no local edits)
+    let dirty = move || col.with(|c| c.as_ref().is_some_and(|c| c.description != desc.get() || c.auth != auth.get() || c.variables != vars.get()));
+    Effect::new(move |_| {
+        if let Some(c) = col.get() {
+            if base.get_untracked() == 0 || !untrack(dirty) {
+                desc.set(c.description.clone());
+                auth.set(c.auth.clone());
+                vars.set(c.variables.clone());
+                base.set(c.rev);
+            }
+        }
+    });
+    let save = move |_| {
+        let Some(c) = col.get_untracked() else { return };
+        let body = serde_json::json!({ "name": c.name, "description": desc.get_untracked(), "auth": auth.get_untracked(), "variables": vars.get_untracked(), "base_rev": c.rev });
+        spawn_local(async move {
+            match crate::api::put::<Collection>(&format!("/collections/{}", c.id), &body).await {
+                Ok(c) => {
+                    base.set(c.rev);
+                    s.apply(Event::CollectionUpserted { team_id: String::new(), collection: c });
+                    s.toast("Collection saved");
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
+    };
+    let readonly = move || !s.can_edit();
+    view! {
+        <div class="request settings-view">
+            <div class="req-head">
+                <div class="crumbs"><span class="crumb current">"📁 " {move || col.with(|c| c.as_ref().map(|c| c.name.clone()).unwrap_or_default())}</span></div>
+                <div class="head-actions">
+                    <Show when=dirty><span class="muted small">"Unsaved changes"</span></Show>
+                    <button class="btn save" disabled=readonly on:click=save>"💾 Save"</button>
+                </div>
+            </div>
+            <div class="subtabs">
+                {sub_tab(section, "overview", || view! { "Overview" }.into_any())}
+                {sub_tab(section, "auth", || view! { "Authorization" }.into_any())}
+                {sub_tab(section, "vars", move || view! { "Variables" {count_badge(vars.with(|v| v.len()))} }.into_any())}
+            </div>
+            <div class="section">
+                {move || match section.get() {
+                    "auth" => view! {
+                        <p class="hint">"Requests and folders set to \"Inherit auth from parent\" use this."</p>
+                        <AuthEditor allow_inherit=false auth=Signal::derive(move || auth.get()) on_change=Callback::new(move |a| auth.set(a)) />
+                    }.into_any(),
+                    "vars" => view! {
+                        <p class="hint">"Collection variables are shared with everyone in this workspace. Environment variables with the same name take priority."</p>
+                        <KvTable rows=Signal::derive(move || vars.get()) on_change=Callback::new(move |v| vars.set(v)) key_label="Variable" readonly=readonly() />
+                    }.into_any(),
+                    _ => view! {
+                        <div class="sub-label">"Description"</div>
+                        <CodeArea value=Signal::derive(move || desc.get()) on_change=Callback::new(move |v| desc.set(v)) placeholder="Describe this collection" readonly=readonly() />
+                        <p class="muted small">{move || col.with(|c| c.as_ref().map(|c| format!("Last saved by {} · revision {}", if c.updated_by.is_empty() { "—" } else { &c.updated_by }, c.rev)).unwrap_or_default())}</p>
+                    }.into_any(),
+                }}
+            </div>
+        </div>
+    }
+}
+
+// ---------------- environment tab ----------------
+
+#[component]
+fn EnvView(id: String) -> impl IntoView {
+    let s = store();
+    let id2 = id.clone();
+    let env = Memo::new(move |_| s.envs.with(|es| es.iter().find(|e| e.id == id2).cloned()));
+    let vars = RwSignal::new(Vec::<KV>::new());
+    let loaded = RwSignal::new(false);
+    let dirty = move || env.with(|e| e.as_ref().is_some_and(|e| e.variables != vars.get()));
+    Effect::new(move |_| {
+        if let Some(e) = env.get() {
+            if !loaded.get_untracked() || !untrack(dirty) {
+                vars.set(e.variables.clone());
+                loaded.set(true);
+            }
+        }
+    });
+    let id3 = id.clone();
+    let save = move |_| {
+        let Some(e) = env.get_untracked() else { return };
+        let body = serde_json::json!({ "name": e.name, "variables": vars.get_untracked(), "base_rev": e.rev });
+        spawn_local(async move {
+            match crate::api::put::<Environment>(&format!("/environments/{}", e.id), &body).await {
+                Ok(e) => {
+                    s.apply(Event::EnvironmentUpserted { team_id: String::new(), environment: e });
+                    s.toast("Environment saved");
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
+    };
+    let id3 = StoredValue::new(id3);
+    let is_active = move || s.active_env.get() == Some(id3.get_value());
+    let id4 = StoredValue::new(id.clone());
+    let readonly = move || !s.can_edit();
+    view! {
+        <div class="request settings-view">
+            <div class="req-head">
+                <div class="crumbs"><span class="crumb current">"🌐 " {move || env.with(|e| e.as_ref().map(|e| e.name.clone()).unwrap_or_default())}</span></div>
+                <div class="head-actions">
+                    <Show when=dirty><span class="muted small">"Unsaved changes"</span></Show>
+                    <button class="btn" on:click=move |_| s.set_env(if is_active() { None } else { Some(id4.get_value()) })>
+                        {move || if is_active() { "✓ Active" } else { "Set active" }}
+                    </button>
+                    <button class="btn save" disabled=readonly on:click=save>"💾 Save"</button>
+                </div>
+            </div>
+            <div class="section">
+                <KvTable rows=Signal::derive(move || vars.get()) on_change=Callback::new(move |v| vars.set(v)) key_label="Variable" readonly=readonly() />
+                <p class="hint">"Use variables as {{name}} in URLs, headers, bodies and auth. Values are shared with everyone in this workspace."</p>
+            </div>
+        </div>
+    }
+}

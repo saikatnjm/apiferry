@@ -1,0 +1,7 @@
+target/
+crates/server/web-dist/*
+!crates/server/web-dist/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+apiferry-data/

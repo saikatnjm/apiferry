@@ -1,0 +1,3 @@
+[build]
+# Keep builds gentle on the machine: at most 1 compiler processes at a time.
+jobs = 1

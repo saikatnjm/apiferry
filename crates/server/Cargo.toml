@@ -1,0 +1,25 @@
+[package]
+name = "apiferry-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Self-hosted team server: users, teams, collections, real-time sync, request proxy"
+
+[[bin]]
+name = "apiferry-server"
+path = "src/main.rs"
+
+[dependencies]
+apiferry-core = { workspace = true, features = ["engine"] }
+serde.workspace = true
+serde_json.workspace = true
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "signal", "net"] }
+tower-http = { version = "0.6", features = ["fs", "cors", "compression-gzip", "compression-br"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+argon2 = "0.5"
+getrandom = "0.2"
+sha2 = "0.10"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+rust-embed = "8"
+mime_guess = "2"
