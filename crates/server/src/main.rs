@@ -174,6 +174,7 @@ async fn main() {
         .route("/teams/{tid}/collections", post(api::create_collection))
         .route("/teams/{tid}/environments", post(api::create_env))
         .route("/teams/{tid}/import", post(api::import))
+        .route("/teams/{tid}/import-url", post(api::import_url))
         .route("/collections/{id}", put(api::update_collection).delete(api::delete_collection))
         .route("/collections/{id}/duplicate", post(api::duplicate_collection))
         .route("/collections/{id}/export", get(api::export_collection))

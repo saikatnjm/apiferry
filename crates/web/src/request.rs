@@ -84,9 +84,12 @@ fn RequestView(tab: Tab) -> impl IntoView {
     };
 
     let on_url_key = move |ev: leptos::ev::KeyboardEvent| {
-        if ev.key() == "Enter" && !ev.shift_key() {
+        // Ctrl/Cmd+Enter is handled by the global shortcut; skip IME composition.
+        if ev.key() == "Enter" && !ev.shift_key() && !ev.ctrl_key() && !ev.meta_key() && !ev.is_composing() {
             ev.prevent_default();
-            s.send(tab);
+            if !tab.sending.get_untracked() {
+                s.send(tab);
+            }
         }
     };
 
@@ -206,73 +209,102 @@ fn RequestView(tab: Tab) -> impl IntoView {
     .into_any()
 }
 
-/// Drag handle between request and response.
+/// Drag handle between request and response. Pointer capture keeps the drag alive over
+/// the HTML preview iframe and needs no window listeners.
 #[component]
 fn Splitter() -> impl IntoView {
     let s = store();
     let dragging = RwSignal::new(false);
-    let start = move |ev: leptos::ev::MouseEvent| {
+    let start = move |ev: leptos::ev::PointerEvent| {
         ev.prevent_default();
+        capture(&ev);
         dragging.set(true);
     };
-    let _m = window_event_listener(leptos::ev::mousemove, move |ev| {
+    let moved = move |ev: leptos::ev::PointerEvent| {
         if !dragging.get_untracked() {
             return;
         }
-        let doc = document();
-        if let Some(el) = doc.query_selector(".split").ok().flatten() {
+        if let Some(el) = document().query_selector(".split").ok().flatten() {
             let r = el.get_bounding_client_rect();
             let f = ((ev.client_y() as f64 - r.top()) / r.height()).clamp(0.12, 0.88);
             s.split.set(f);
         }
-    });
-    let _u = window_event_listener(leptos::ev::mouseup, move |_| {
+    };
+    let end = move |_| {
         if dragging.get_untracked() {
             dragging.set(false);
             crate::api::ls_set("af.split", &s.split.get_untracked().to_string());
         }
-    });
-    view! { <div class="hsplit" class:active=move || dragging.get() on:mousedown=start></div> }
+    };
+    view! { <div class="hsplit" class:active=move || dragging.get() on:pointerdown=start on:pointermove=moved on:pointerup=end on:pointercancel=end></div> }
+}
+
+/// Route all pointer events to the element under the pointer at pointerdown.
+pub fn capture(ev: &leptos::ev::PointerEvent) {
+    use wasm_bindgen::JsCast;
+    if let Some(el) = ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+        let _ = el.set_pointer_capture(ev.pointer_id());
+    }
 }
 
 #[component]
 fn ResponseView(tab: Tab) -> impl IntoView {
     let resp = tab.response;
     let view_mode = RwSignal::new("pretty");
-    let body_text = Memo::new(move |_| match resp.get() {
-        Some(RespState::Done(r)) => {
-            if r.body_is_base64 {
-                format!("[binary response, {}]", fmt_size(r.size))
-            } else {
-                r.body
-            }
-        }
-        _ => String::new(),
+    let body_text = Memo::new(move |_| {
+        resp.with(|r| match r {
+            Some(RespState::Done(r)) if r.body_is_base64 => format!("[binary response, {}]", fmt_size(r.size)),
+            Some(RespState::Done(r)) => r.body.clone(),
+            _ => String::new(),
+        })
     });
-    let is_html = Memo::new(move |_| match resp.get() {
-        Some(RespState::Done(r)) => r.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("content-type") && v.contains("html")),
-        _ => false,
+    let content_type = Memo::new(move |_| {
+        resp.with(|r| match r {
+            Some(RespState::Done(r)) => r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map(|(_, v)| v.to_ascii_lowercase()).unwrap_or_default(),
+            _ => String::new(),
+        })
     });
+    let is_html = Memo::new(move |_| content_type.with(|c| c.contains("html")));
+    // Syntax highlighting makes a <span> per token: past ~512 KB it costs more than it helps.
+    const HIGHLIGHT_MAX: usize = 512 * 1024;
     let pretty = Memo::new(move |_| {
-        let t = body_text.get();
-        if t.len() > 3_000_000 {
-            return (crate::util::escape(&t), t);
-        }
-        match pretty_json(&t) {
-            Some(p) => (highlight_json(&p), p),
-            None => (crate::util::escape(&t), t),
-        }
+        body_text.with(|t| {
+            if t.len() > 8 * 1024 * 1024 {
+                return (crate::util::escape(t), None);
+            }
+            match pretty_json(t) {
+                Some(p) if p.len() <= HIGHLIGHT_MAX => (highlight_json(&p), Some(p)),
+                Some(p) => (crate::util::escape(&p), Some(p)),
+                None => (crate::util::escape(t), None),
+            }
+        })
     });
-    let shown_text = move || if view_mode.get() == "raw" { body_text.get() } else { pretty.with(|p| p.1.clone()) };
+    let lines = Memo::new(move |_| pretty.with(|p| match &p.1 { Some(t) => line_numbers(t), None => body_text.with(|t| line_numbers(t)) }));
+    // "Preview" only applies to HTML; another response in the same tab falls back to Pretty.
+    let mode = move || {
+        let m = view_mode.get();
+        if m == "preview" && !is_html.get() { "pretty" } else { m }
+    };
+    let shown_text = move || if mode() == "raw" { body_text.get() } else { pretty.with(|p| p.1.clone()).unwrap_or_else(|| body_text.get()) };
     let copy = move |_| {
-        if let Some(nav) = web_sys::window().map(|w| w.navigator()) {
-            let _ = nav.clipboard().write_text(&shown_text());
-            store().toast("Copied to clipboard");
-        }
+        let text = shown_text();
+        spawn_local(async move {
+            if crate::api::copy_text(text).await {
+                store().toast("Copied to clipboard");
+            } else {
+                store().error("Could not copy: the browser blocked clipboard access.");
+            }
+        });
+    };
+    let save_file = move |_| {
+        let ct = content_type.get_untracked();
+        let ext = if ct.contains("json") { "json" } else if ct.contains("html") { "html" } else if ct.contains("xml") { "xml" } else { "txt" };
+        let mime = if ct.is_empty() { "text/plain".to_string() } else { ct };
+        crate::api::download_typed(&format!("response.{ext}"), &shown_text(), &mime);
     };
     view! {
         <div class="resp-pane">
-            {move || match resp.get() {
+            {move || resp.with(|r| match r {
                 None => view! {
                     <div class="resp-empty">
                         <div class="resp-title">"Response"</div>
@@ -285,7 +317,7 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                         <div class="resp-title">"Response"</div>
                         <div class="empty-art">"⚠"</div>
                         <p><b>"Could not send request"</b></p>
-                        <p class="err-msg">{e}</p>
+                        <p class="err-msg">{e.clone()}</p>
                         <p class="muted small">{if crate::api::is_desktop() { "Check the URL and that the server is reachable from this PC." } else { "Requests from the web app are sent by your Apiferry server. Check the URL is reachable from the server, or use the desktop app to send from your own PC." }}</p>
                     </div>
                 }.into_any(),
@@ -307,31 +339,33 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                         {move || if tab.resp_section.get() == "headers" {
                             let headers = headers.clone();
                             view! {
-                                <table class="kv readonly">
-                                    <thead><tr><th>"Key"</th><th>"Value"</th></tr></thead>
-                                    <tbody>{headers.into_iter().map(|(k, v)| view! { <tr><td>{k}</td><td>{v}</td></tr> }).collect_view()}</tbody>
-                                </table>
+                                <div class="section">
+                                    <table class="kv readonly">
+                                        <thead><tr><th>"Key"</th><th>"Value"</th></tr></thead>
+                                        <tbody>{headers.into_iter().map(|(k, v)| view! { <tr><td>{k}</td><td>{v}</td></tr> }).collect_view()}</tbody>
+                                    </table>
+                                </div>
                             }.into_any()
                         } else {
                             view! {
                                 <div class="body-tools">
                                     <div class="seg">
-                                        <button class:active=move || view_mode.get() == "pretty" on:click=move |_| view_mode.set("pretty")>"Pretty"</button>
-                                        <button class:active=move || view_mode.get() == "raw" on:click=move |_| view_mode.set("raw")>"Raw"</button>
+                                        <button class:active=move || mode() == "pretty" on:click=move |_| view_mode.set("pretty")>"Pretty"</button>
+                                        <button class:active=move || mode() == "raw" on:click=move |_| view_mode.set("raw")>"Raw"</button>
                                         <Show when=move || is_html.get()>
-                                            <button class:active=move || view_mode.get() == "preview" on:click=move |_| view_mode.set("preview")>"Preview"</button>
+                                            <button class:active=move || mode() == "preview" on:click=move |_| view_mode.set("preview")>"Preview"</button>
                                         </Show>
                                     </div>
                                     <span class="spacer"></span>
                                     <button class="icon-btn" title="Copy" on:click=copy>"⧉"</button>
-                                    <button class="icon-btn" title="Save response to file" on:click=move |_| crate::api::download("response.txt", &shown_text())>"⤓"</button>
+                                    <button class="icon-btn" title="Save response to file" on:click=save_file>"⤓"</button>
                                 </div>
-                                {move || match view_mode.get() {
+                                {move || match mode() {
                                     "preview" => view! { <iframe class="preview" sandbox="" srcdoc=move || body_text.get()></iframe> }.into_any(),
                                     "raw" => view! { <pre class="resp-body raw">{move || body_text.get()}</pre> }.into_any(),
                                     _ => view! {
                                         <div class="code-view">
-                                            <pre class="gutter">{move || line_numbers(&pretty.with(|p| p.1.clone()))}</pre>
+                                            <pre class="gutter">{move || lines.get()}</pre>
                                             <pre class="resp-body" inner_html=move || pretty.with(|p| p.0.clone())></pre>
                                         </div>
                                     }.into_any(),
@@ -340,7 +374,7 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                         }}
                     }.into_any()
                 }
-            }}
+            })}
             <Show when=move || tab.sending.get() && resp.with(|r| r.is_some())>
                 <div class="sending-overlay">"Sending request…"</div>
             </Show>
@@ -350,6 +384,16 @@ fn ResponseView(tab: Tab) -> impl IntoView {
 }
 
 // ---------------- collection settings tab ----------------
+
+/// Unsaved collection / environment edits of tabs that are not on screen.
+enum Draft {
+    Collection { desc: String, auth: Auth, vars: Vec<KV>, base: i64 },
+    Env { vars: Vec<KV>, base: i64 },
+}
+
+thread_local! {
+    static DRAFTS: std::cell::RefCell<std::collections::HashMap<String, Draft>> = Default::default();
+}
 
 #[component]
 fn CollectionView(id: String) -> impl IntoView {
@@ -361,8 +405,24 @@ fn CollectionView(id: String) -> impl IntoView {
     let auth = RwSignal::new(Auth::None);
     let vars = RwSignal::new(Vec::<KV>::new());
     let base = RwSignal::new(0i64);
+    // Unsaved edits survive switching tabs (the view is rebuilt per active tab).
+    if let Some(d) = DRAFTS.with(|m| m.borrow_mut().remove(&format!("c:{id}"))) {
+        if let Draft::Collection { desc: d0, auth: a0, vars: v0, base: b0 } = d {
+            desc.set(d0);
+            auth.set(a0);
+            vars.set(v0);
+            base.set(b0);
+        }
+    }
     // load (and reload when someone else saves, if we have no local edits)
     let dirty = move || col.with(|c| c.as_ref().is_some_and(|c| c.description != desc.get() || c.auth != auth.get() || c.variables != vars.get()));
+    let key = format!("c:{id}");
+    on_cleanup(move || {
+        if untrack(dirty) {
+            let d = Draft::Collection { desc: desc.get_untracked(), auth: auth.get_untracked(), vars: vars.get_untracked(), base: base.get_untracked() };
+            DRAFTS.with(|m| m.borrow_mut().insert(key, d));
+        }
+    });
     Effect::new(move |_| {
         if let Some(c) = col.get() {
             if base.get_untracked() == 0 || !untrack(dirty) {
@@ -375,7 +435,10 @@ fn CollectionView(id: String) -> impl IntoView {
     });
     let save = move |_| {
         let Some(c) = col.get_untracked() else { return };
-        let body = serde_json::json!({ "name": c.name, "description": desc.get_untracked(), "auth": auth.get_untracked(), "variables": vars.get_untracked(), "base_rev": c.rev });
+        if !s.can_edit() {
+            return;
+        }
+        let body = serde_json::json!({ "description": desc.get_untracked(), "auth": auth.get_untracked(), "variables": vars.get_untracked(), "base_rev": base.get_untracked() });
         spawn_local(async move {
             match crate::api::put::<Collection>(&format!("/collections/{}", c.id), &body).await {
                 Ok(c) => {
@@ -383,10 +446,23 @@ fn CollectionView(id: String) -> impl IntoView {
                     s.apply(Event::CollectionUpserted { team_id: String::new(), collection: c });
                     s.toast("Collection saved");
                 }
+                Err(e) if e.status == 409 => {
+                    if let Some(cur) = e.body.get("current").and_then(|c| serde_json::from_value::<Collection>(c.clone()).ok()) {
+                        base.set(cur.rev);
+                        s.apply(Event::CollectionUpserted { team_id: String::new(), collection: cur });
+                    }
+                    s.error(format!("{} changed this collection while you were editing. Your edits are kept: review them and save again to overwrite.", e.body.get("current").and_then(|c| c.get("updated_by")).and_then(|u| u.as_str()).unwrap_or("Someone")));
+                }
                 Err(e) => s.error(e.msg),
             }
         });
     };
+    let first = s.save_signal.get_untracked();
+    Effect::new(move |_| {
+        if s.save_signal.get() != first {
+            save(());
+        }
+    });
     let readonly = move || !s.can_edit();
     view! {
         <div class="request settings-view">
@@ -394,7 +470,7 @@ fn CollectionView(id: String) -> impl IntoView {
                 <div class="crumbs"><span class="crumb current">"📁 " {move || col.with(|c| c.as_ref().map(|c| c.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
                     <Show when=dirty><span class="muted small">"Unsaved changes"</span></Show>
-                    <button class="btn save" disabled=readonly on:click=save>"💾 Save"</button>
+                    <button class="btn save" disabled=readonly on:click=move |_| save(())>"💾 Save"</button>
                 </div>
             </div>
             <div class="subtabs">
@@ -432,11 +508,24 @@ fn EnvView(id: String) -> impl IntoView {
     let env = Memo::new(move |_| s.envs.with(|es| es.iter().find(|e| e.id == id2).cloned()));
     let vars = RwSignal::new(Vec::<KV>::new());
     let loaded = RwSignal::new(false);
+    let base = RwSignal::new(0i64);
+    if let Some(Draft::Env { vars: v0, base: b0 }) = DRAFTS.with(|m| m.borrow_mut().remove(&format!("e:{id}"))) {
+        vars.set(v0);
+        base.set(b0);
+        loaded.set(true);
+    }
     let dirty = move || env.with(|e| e.as_ref().is_some_and(|e| e.variables != vars.get()));
+    let key = format!("e:{id}");
+    on_cleanup(move || {
+        if untrack(dirty) {
+            DRAFTS.with(|m| m.borrow_mut().insert(key, Draft::Env { vars: vars.get_untracked(), base: base.get_untracked() }));
+        }
+    });
     Effect::new(move |_| {
         if let Some(e) = env.get() {
             if !loaded.get_untracked() || !untrack(dirty) {
                 vars.set(e.variables.clone());
+                base.set(e.rev);
                 loaded.set(true);
             }
         }
@@ -444,17 +533,34 @@ fn EnvView(id: String) -> impl IntoView {
     let id3 = id.clone();
     let save = move |_| {
         let Some(e) = env.get_untracked() else { return };
-        let body = serde_json::json!({ "name": e.name, "variables": vars.get_untracked(), "base_rev": e.rev });
+        if !s.can_edit() {
+            return;
+        }
+        let body = serde_json::json!({ "variables": vars.get_untracked(), "base_rev": base.get_untracked() });
         spawn_local(async move {
             match crate::api::put::<Environment>(&format!("/environments/{}", e.id), &body).await {
                 Ok(e) => {
+                    base.set(e.rev);
                     s.apply(Event::EnvironmentUpserted { team_id: String::new(), environment: e });
                     s.toast("Environment saved");
+                }
+                Err(e) if e.status == 409 => {
+                    if let Some(cur) = e.body.get("current").and_then(|c| serde_json::from_value::<Environment>(c.clone()).ok()) {
+                        base.set(cur.rev);
+                        s.apply(Event::EnvironmentUpserted { team_id: String::new(), environment: cur });
+                    }
+                    s.error("Someone else changed this environment while you were editing. Your edits are kept: review them and save again to overwrite.".to_string());
                 }
                 Err(e) => s.error(e.msg),
             }
         });
     };
+    let first = s.save_signal.get_untracked();
+    Effect::new(move |_| {
+        if s.save_signal.get() != first {
+            save(());
+        }
+    });
     let id3 = StoredValue::new(id3);
     let is_active = move || s.active_env.get() == Some(id3.get_value());
     let id4 = StoredValue::new(id.clone());
@@ -468,7 +574,7 @@ fn EnvView(id: String) -> impl IntoView {
                     <button class="btn" on:click=move |_| s.set_env(if is_active() { None } else { Some(id4.get_value()) })>
                         {move || if is_active() { "✓ Active" } else { "Set active" }}
                     </button>
-                    <button class="btn save" disabled=readonly on:click=save>"💾 Save"</button>
+                    <button class="btn save" disabled=readonly on:click=move |_| save(())>"💾 Save"</button>
                 </div>
             </div>
             <div class="section">

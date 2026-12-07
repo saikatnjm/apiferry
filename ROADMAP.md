@@ -1,20 +1,71 @@
-# Roadmap
+# Apiferry roadmap
 
-## v0.1 — core (in progress)
-- Postman-style UI: sidebar (Collections / Environments / History), request tabs, method + URL + Send/Save, Params / Authorization / Headers / Body, response viewer (Pretty / Raw / Headers, status, time, size)
+Principles: **robust first, then fast and light.** Every feature ships with tests, a Fable review,
+and a benchmark check (startup, RAM, sync latency, bundle size) so we never get slower.
+
+## v0.1 — core (done)
+- Postman-style UI: sidebar (Collections / Environments / History), request tabs with preview tabs,
+  method + URL + Send/Save, Params / Authorization / Headers / Body / Scripts / Docs, response viewer
+  (Pretty / Raw / Preview / Headers, status, time, size), dark + light themes
 - Collections with nested folders, environments, `{{variables}}`, auth inheritance
-- Import: Postman v2.0/v2.1 collections, environments and data dumps; Insomnia v4 JSON; Hoppscotch; OpenAPI 3 / Swagger 2 JSON files. Export: Postman v2.1
-- Self-hosted server: users, teams with roles (owner / admin / editor / viewer), unlimited members
-- Real-time sync: every save goes to all team members at once over WebSocket; conflict detection by revision
+- Import: Postman v2.0/v2.1 collections, environments and data dumps; Insomnia v4 JSON; Hoppscotch;
+  OpenAPI 3 / Swagger 2 JSON files. Export: Postman v2.1
+- Self-hosted server: single binary, first-run admin setup, users, teams with roles
+  (owner / admin / editor / viewer), unlimited members
+- Real-time sync: every save reaches the team over WebSocket in ~2 ms; revision-based conflict
+  detection ("Use theirs / Keep mine"); heartbeat + automatic resync after reconnect
 - Web app + desktop app (Windows, Linux, macOS) from one Rust codebase
 
-## Queued (requested, after core)
-- Import an OpenAPI / Swagger spec **from a link** (spec URL or a Swagger UI page: auto-discover `/v3/api-docs`, `/swagger/v1/swagger.json`, `/openapi.json`, ...); re-sync a collection from its spec link
-- OpenAPI YAML files; Insomnia v5 YAML
-- Apidog direct import (today: export from Apidog as Postman v2.1 or OpenAPI)
+## v0.2 — import everything (in progress)
+- [x] **Import from a link**: OpenAPI / Swagger spec URL, or a Swagger UI / ReDoc page link with
+      auto-discovery (`/v3/api-docs`, `/swagger/v1/swagger.json`, `/openapi.json`, `/api-json`,
+      `swagger-config`, `swagger-initializer.js`, ...)
+- [x] OpenAPI / Swagger **YAML**
+- [ ] Insomnia v5 YAML
+- [ ] **Re-sync a collection from its spec link** (keeps your saved examples, adds new endpoints)
+- [ ] Apidog: import its Postman / OpenAPI export (documented how-to)
+- [ ] cURL import (paste a `curl` command into the URL bar, like Postman)
 
-## Later
-- Pre-request and test scripts (imported scripts are kept, not run yet)
-- Cookies manager, file upload fields, binary bodies
-- Collection runner, code snippets (curl, fetch, ...)
-- WebSocket / GraphQL schema / gRPC requests
+## v0.3 — daily-driver parity with Postman
+- [ ] Variable highlighting in the URL bar (green = resolved, red = missing) with hover values
+- [ ] `{{` autocomplete for variables
+- [ ] Code snippets: cURL, fetch, axios, Python requests, Go, Rust reqwest
+- [ ] Cookies manager (per-domain jar), "Send and download"
+- [ ] File fields in form-data and binary bodies (desktop sends from disk)
+- [ ] Saved response examples per request
+- [ ] Globals scope; initial vs current (local, not synced) values for secrets
+- [ ] Collection runner (run a folder, see pass / fail table)
+- [ ] Find in response body, response time breakdown (DNS / connect / TLS / TTFB)
+- [ ] Keyboard-first command palette (Ctrl+K)
+
+## v0.4 — scripts and tests
+- [ ] Pre-request and test scripts with a `pm.*`-compatible API (sandboxed JS engine:
+      QuickJS / Boa in Rust), so imported Postman tests run unchanged
+- [ ] Test results tab, chained requests (`pm.environment.set` from a response)
+
+## v0.5 — team features
+- [ ] Activity feed (who changed what), version history per request with restore
+- [ ] Comments on requests
+- [ ] Fork / merge a collection, share a read-only link
+- [ ] Workspace-level roles per collection
+- [ ] Audit log for admins
+
+## Authentication plan
+1. **Email + password (now).** Works on an office LAN with no internet, no third party.
+   Argon2 hashing, 30-day idle session expiry, admin-created accounts.
+2. **Invite links (v0.2).** Admin sends a one-time link; the person sets their own password.
+3. **Single sign-on via OpenID Connect (v0.3).** One generic OIDC integration covers Google
+   Workspace, Microsoft Entra ID / Office 365, Keycloak, Authentik, Okta. Restrict to your
+   company domain (e.g. only `@company.com`). Note: Google and Microsoft require the server to be
+   reachable at an HTTPS domain for the login redirect, so SSO is for servers with a domain;
+   plain-LAN servers keep using email + password.
+4. **Later:** API tokens for CI, optional TOTP 2FA, LDAP for older Active Directory setups.
+
+## Performance budget (measured with `scripts/bench.py`)
+| Metric | Budget | v0.1 |
+|---|---|---|
+| Server startup | < 50 ms | 12 ms |
+| Server RAM idle | < 20 MB | 9 MB |
+| Save → teammate sees it (p95) | < 10 ms | 3.3 ms |
+| Open 5,000-request workspace | < 150 ms | 64 ms |
+| Web UI download (gzip) | < 600 KB | 460 KB |

@@ -82,14 +82,15 @@ pub fn AuthEditor(
     #[prop(default = true)] allow_inherit: bool,
     #[prop(into, optional)] inherited: Signal<String>,
 ) -> impl IntoView {
-    let kind = move || match auth.get() {
+    let kind_m = Memo::new(move |_| auth.with(|a| match a {
         Auth::Inherit => "inherit",
         Auth::None => "none",
         Auth::Bearer { .. } => "bearer",
         Auth::Basic { .. } => "basic",
         Auth::ApiKey { .. } => "apikey",
         Auth::Other { .. } => "other",
-    };
+    }));
+    let kind = move || kind_m.get();
     let set_kind = move |k: String| {
         let cur = auth.get_untracked();
         let next = match k.as_str() {
@@ -209,7 +210,9 @@ pub fn CodeArea(
 
 #[component]
 pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #[prop(optional)] readonly: bool) -> impl IntoView {
-    let mode = move || body.with(|b| b.mode());
+    // A memo, so typing inside a field does not rebuild (and unfocus) the mode's editor.
+    let mode_m = Memo::new(move |_| body.with(|b| b.mode()));
+    let mode = move || mode_m.get();
     let set_mode = move |m: &str| {
         let cur = body.get_untracked();
         if cur.mode() == m {
@@ -232,7 +235,7 @@ pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #
     let radio = move |m: &'static str, label: &'static str| {
         view! {
             <label class="radio">
-                <input type="radio" name="bodymode" disabled=readonly prop:checked=move || mode() == m on:change=move |_| set_mode(m) />
+                <input type="radio" name="bodymode" disabled=readonly prop:checked=move || mode_m.get() == m on:change=move |_| set_mode(m) />
                 {label}
             </label>
         }
@@ -252,7 +255,7 @@ pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #
                 {radio("urlencoded", "x-www-form-urlencoded")}
                 {radio("raw", "raw")}
                 {radio("graphql", "GraphQL")}
-                <Show when=move || mode() == "raw">
+                <Show when=move || mode_m.get() == "raw">
                     <select class="lang" disabled=readonly
                         prop:value=move || if let Body::Raw { lang, .. } = body.get() { lang } else { String::new() }
                         on:change=move |ev| if let Body::Raw { text, .. } = body.get_untracked() { on_change.run(Body::Raw { text, lang: event_target_value(&ev) }) }>
@@ -287,7 +290,8 @@ pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #
                         on_change=Callback::new(move |rows: Vec<KV>| {
                             let old = if let Body::FormData { fields } = body.get_untracked() { fields } else { vec![] };
                             let fields = rows.into_iter().enumerate().map(|(i, r)| {
-                                let was_file = old.get(i).is_some_and(|o| o.kind == "file") && r.value.starts_with("[file] ");
+                                let _ = i;
+                                let was_file = r.value.starts_with("[file] ") && old.iter().any(|o| o.kind == "file" && o.key == r.key);
                                 FormField {
                                     key: r.key,
                                     value: if was_file { r.value.trim_start_matches("[file] ").to_string() } else { r.value },

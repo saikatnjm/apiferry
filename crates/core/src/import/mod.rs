@@ -8,6 +8,8 @@ mod hoppscotch;
 mod insomnia;
 pub mod openapi;
 pub mod postman;
+#[cfg(feature = "engine")]
+pub mod remote;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ImportedItem {
@@ -53,20 +55,49 @@ impl ImportedCollection {
     }
 }
 
-/// Detect the format and import. Accepts a single export file's text.
+/// Detect the format and import. Accepts a single export file's text (JSON, or YAML when
+/// the `yaml` feature is on).
 pub fn import_any(text: &str) -> Result<ImportResult, String> {
+    import_text(text, None)
+}
+
+/// Parse export text into a JSON value: JSON first, then YAML (OpenAPI specs are often YAML).
+pub fn parse_text(text: &str) -> Result<Value, String> {
     let text = text.trim_start_matches('\u{feff}').trim();
     if text.is_empty() {
         return Err("The file is empty.".into());
     }
-    let v: Value = serde_json::from_str(text).map_err(|e| {
-        if text.starts_with("type:") || text.contains("collection.insomnia.rest/5") {
-            "This looks like an Insomnia v5 YAML export. In Insomnia choose Export → \"Insomnia v4 (JSON)\" or \"HAR\", then import that.".to_string()
-        } else {
-            format!("Not valid JSON: {e}")
+    match serde_json::from_str::<Value>(text) {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            if text.starts_with('{') || text.starts_with('[') {
+                return Err(format!("Not valid JSON: {e}"));
+            }
+            #[cfg(feature = "yaml")]
+            {
+                if let Ok(v) = serde_norway::from_str::<Value>(text) {
+                    if v.is_object() {
+                        return Ok(v);
+                    }
+                }
+            }
+            if text.starts_with("type:") || text.contains("collection.insomnia.rest/5") {
+                Err("This looks like an Insomnia v5 YAML export. In Insomnia choose Export → \"Insomnia v4 (JSON)\", then import that.".to_string())
+            } else if cfg!(feature = "yaml") {
+                Err("Not valid JSON or YAML.".into())
+            } else {
+                Err(format!("Not valid JSON: {e}"))
+            }
         }
-    })?;
+    }
+}
 
+/// Like [`import_any`], with the URL the text came from (resolves relative OpenAPI servers).
+pub fn import_text(text: &str, source_url: Option<&str>) -> Result<ImportResult, String> {
+    import_value(parse_text(text)?, source_url)
+}
+
+pub fn import_value(v: Value, source_url: Option<&str>) -> Result<ImportResult, String> {
     // Postman API responses wrap the object: {"collection": {...}} / {"environment": {...}}
     let v = match (v.get("collection"), v.get("environment")) {
         (Some(c), _) if postman::is_collection(c) => c.clone(),
@@ -86,7 +117,7 @@ pub fn import_any(text: &str) -> Result<ImportResult, String> {
         return postman::import_dump(&v);
     }
     if openapi::is_spec(&v) {
-        return openapi::import(&v, None);
+        return openapi::import(&v, source_url);
     }
     if insomnia::is_export(&v) {
         return insomnia::import(&v);
@@ -97,7 +128,7 @@ pub fn import_any(text: &str) -> Result<ImportResult, String> {
     if hoppscotch::is_environments(&v) {
         return hoppscotch::import_envs(&v);
     }
-    Err("Unknown format. Supported: Postman collection / environment (v2.0, v2.1), Postman data dump, Insomnia v4 JSON, Hoppscotch collections / environments, OpenAPI 3 / Swagger 2 (JSON).".into())
+    Err("Unknown format. Supported: Postman collection / environment (v2.0, v2.1), Postman data dump, Insomnia v4 JSON, Hoppscotch collections / environments, OpenAPI 3 / Swagger 2 (JSON or YAML).".into())
 }
 
 // ---- helpers shared by importers ----

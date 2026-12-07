@@ -81,15 +81,24 @@ fn ImportDialog() -> impl IntoView {
     let results = RwSignal::new(Vec::<(String, bool)>::new());
     let over = RwSignal::new(false);
 
-    let run = move |texts: Vec<(String, String)>| {
+    // (label, text, is_link): a link is fetched by the server (spec URL or Swagger UI page).
+    let run = move |texts: Vec<(String, String, bool)>| {
         let Some(tid) = s.team_id.get_untracked() else { return };
         busy.set(true);
         spawn_local(async move {
             let mut out = vec![];
-            for (name, t) in texts {
-                match api::post::<serde_json::Value>(&format!("/teams/{tid}/import"), &serde_json::json!({ "text": t })).await {
+            for (name, t, link) in texts {
+                let res = if link {
+                    api::post::<serde_json::Value>(&format!("/teams/{tid}/import-url"), &serde_json::json!({ "url": t.trim() })).await
+                } else {
+                    api::post::<serde_json::Value>(&format!("/teams/{tid}/import"), &serde_json::json!({ "text": t })).await
+                };
+                match res {
                     Ok(v) => {
                         let fmt = v.get("format").and_then(|f| f.as_str()).unwrap_or("").to_string();
+                        for src in v.get("sources").and_then(|i| i.as_array()).cloned().unwrap_or_default() {
+                            out.push((format!("↳ from {}", src.as_str().unwrap_or("")), true));
+                        }
                         for i in v.get("imported").and_then(|i| i.as_array()).cloned().unwrap_or_default() {
                             let kind = i.get("kind").and_then(|k| k.as_str()).unwrap_or("");
                             let n = i.get("name").and_then(|k| k.as_str()).unwrap_or("");
@@ -120,7 +129,7 @@ fn ImportDialog() -> impl IntoView {
             let mut texts = vec![];
             for f in list {
                 if let Ok(v) = wasm_bindgen_futures::JsFuture::from(f.text()).await {
-                    texts.push((f.name(), v.as_string().unwrap_or_default()));
+                    texts.push((f.name(), v.as_string().unwrap_or_default(), false));
                 }
             }
             run(texts);
@@ -129,28 +138,27 @@ fn ImportDialog() -> impl IntoView {
 
     view! {
         <ModalHead title="Import".into() />
-        <div class="modal-body">
-            <div class="dropzone" class:over=move || over.get()
-                on:dragover=move |ev| { ev.prevent_default(); over.set(true) }
-                on:dragleave=move |_| over.set(false)
-                on:drop=move |ev: leptos::ev::DragEvent| {
-                    ev.prevent_default();
-                    over.set(false);
-                    if let Some(files) = ev.data_transfer().and_then(|d| d.files()) { read_files(files) }
-                }>
+        <div class="modal-body"
+            on:dragover=move |ev| { ev.prevent_default(); over.set(true) }
+            on:drop=move |ev: leptos::ev::DragEvent| {
+                ev.prevent_default();
+                over.set(false);
+                if let Some(files) = ev.data_transfer().and_then(|d| d.files()) { if files.length() > 0 { read_files(files) } }
+            }>
+            <div class="dropzone" class:over=move || over.get() on:dragleave=move |_| over.set(false)>
                 <p><b>"Drop anywhere to import"</b></p>
-                <p class="muted small">"Postman collections & environments (v2.0 / v2.1, data dumps), Insomnia v4 JSON, Hoppscotch, OpenAPI 3 / Swagger 2 JSON. From Apidog, export as Postman or OpenAPI."</p>
+                <p class="muted small">"Postman collections & environments (v2.0 / v2.1, data dumps), Insomnia v4 JSON, Hoppscotch, OpenAPI 3 / Swagger 2 (JSON or YAML). From Apidog, export as Postman or OpenAPI."</p>
                 <label class="btn">
                     "Choose files"
-                    <input type="file" multiple accept=".json,application/json" style="display:none"
+                    <input type="file" multiple accept=".json,.yaml,.yml,application/json,application/yaml" style="display:none"
                         on:change=move |ev| {
                             let input: web_sys::HtmlInputElement = event_target(&ev);
                             if let Some(files) = input.files() { read_files(files) }
                         } />
                 </label>
             </div>
-            <div class="sub-label">"…or paste raw text"</div>
-            <textarea class="code short" placeholder="Paste a Postman / Insomnia / Hoppscotch / OpenAPI JSON export"
+            <div class="sub-label">"…or paste raw text or a link"</div>
+            <textarea class="code short" placeholder="Paste raw text, or a link: an OpenAPI / Swagger spec URL, a Swagger UI or ReDoc docs page, a Postman collection link"
                 prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))></textarea>
             <div class="results">
                 {move || results.get().into_iter().map(|(r, ok)| view! { <div class:ok=ok class:bad=!ok>{r}</div> }).collect_view()}
@@ -161,8 +169,21 @@ fn ImportDialog() -> impl IntoView {
             <span class="spacer"></span>
             <button class="btn" on:click=move |_| close()>"Close"</button>
             <button class="btn primary" disabled=move || busy.get() || text.with(|t| t.trim().is_empty())
-                on:click=move |_| run(vec![("Pasted text".into(), text.get_untracked())])>"Import"</button>
+                on:click=move |_| {
+                    let t = text.get_untracked();
+                    let link = is_link(&t);
+                    run(vec![(if link { t.trim().to_string() } else { "Pasted text".into() }, t, link)])
+                }>"Import"</button>
         </div>
+    }
+}
+
+/// A single line that looks like a web address (Postman's import box takes links too).
+fn is_link(t: &str) -> bool {
+    let t = t.trim();
+    !t.is_empty() && !t.contains(char::is_whitespace) && {
+        let l = t.to_ascii_lowercase();
+        l.starts_with("http://") || l.starts_with("https://") || l.starts_with("www.")
     }
 }
 
@@ -252,7 +273,8 @@ fn SaveAsDialog(tab: u64) -> impl IntoView {
         <ModalHead title="Save Request".into() />
         <div class="modal-body">
             <label class="field"><span>"Request name"</span>
-                <input class="wide" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) /></label>
+                <input class="wide" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))
+                    on:keydown=move |ev| if ev.key() == "Enter" && !ev.is_composing() { save() } /></label>
             <div class="sub-label">"Save to"</div>
             <div class="picker">
                 {move || rows().into_iter().map(|(cid, fid, label, depth)| {
@@ -286,7 +308,7 @@ fn SaveAsDialog(tab: u64) -> impl IntoView {
         <div class="modal-foot">
             <span class="spacer"></span>
             <button class="btn" on:click=move |_| close()>"Cancel"</button>
-            <button class="btn primary" disabled=move || target.get().is_none() on:click=move |_| save()>"Save"</button>
+            <button class="btn primary" disabled=move || target.get().is_none() || t.saving.get() on:click=move |_| save()>"Save"</button>
         </div>
     }
     .into_any()

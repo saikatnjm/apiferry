@@ -118,6 +118,8 @@ pub struct Store {
     pub sidebar_w: RwSignal<f64>,
     pub split: RwSignal<f64>,
     pub selected: RwSignal<Option<String>>,
+    /// Bumped by Ctrl+S on a collection / environment tab; that view saves.
+    pub save_signal: RwSignal<u32>,
     /// parent key ("c:<collection>" or item id) -> ordered child item ids
     pub children: Memo<HashMap<String, Vec<String>>>,
 }
@@ -128,6 +130,32 @@ thread_local! {
 
 pub fn set_global(s: Store) {
     GLOBAL.with(|g| *g.borrow_mut() = Some(s));
+    ROOT.with(|r| *r.borrow_mut() = Owner::current());
+}
+
+thread_local! {
+    /// The app's root reactive owner. Tab signals live under a child of it, never under
+    /// whichever component handled the click, so they survive that component being rebuilt.
+    static ROOT: RefCell<Option<Owner>> = const { RefCell::new(None) };
+    static TAB_OWNERS: RefCell<HashMap<u64, Owner>> = RefCell::new(HashMap::new());
+}
+
+/// Free a closed tab's signals (and its response body). Deferred one tick so views that
+/// still reference the tab unmount first.
+fn dispose_tabs(keys: Vec<u64>) {
+    if keys.is_empty() {
+        return;
+    }
+    set_timeout(
+        move || {
+            for k in keys {
+                if let Some(o) = TAB_OWNERS.with(|m| m.borrow_mut().remove(&k)) {
+                    o.cleanup();
+                }
+            }
+        },
+        std::time::Duration::from_millis(50),
+    );
 }
 
 /// The app store; works inside async tasks too (no reactive owner needed).
@@ -221,6 +249,7 @@ impl Store {
             sidebar_w: RwSignal::new(ls_get("af.sidebar").and_then(|s| s.parse().ok()).unwrap_or(300.0)),
             split: RwSignal::new(ls_get("af.split").and_then(|s| s.parse().ok()).unwrap_or(0.5)),
             selected: RwSignal::new(None),
+            save_signal: RwSignal::new(0),
             children,
         }
     }
@@ -263,6 +292,14 @@ impl Store {
 
     pub fn tab(&self, key: u64) -> Option<Tab> {
         self.tabs.with(|t| t.iter().find(|t| t.key == key).copied())
+    }
+
+    pub fn tab_untracked(&self, key: u64) -> Option<Tab> {
+        self.tabs.with_untracked(|t| t.iter().find(|t| t.key == key).copied())
+    }
+
+    pub fn active_tab_untracked(&self) -> Option<Tab> {
+        self.active.get_untracked().and_then(|k| self.tab_untracked(k))
     }
 
     pub fn active_tab(&self) -> Option<Tab> {
@@ -347,7 +384,7 @@ impl Store {
         self.online.set(false);
         self.team_id.set(None);
         self.active.set(None);
-        self.tabs.set(vec![]);
+        self.clear_tabs();
         self.collections.set(vec![]);
         self.items.set(vec![]);
         self.envs.set(vec![]);
@@ -378,7 +415,7 @@ impl Store {
         self.persist_tabs();
         ls_set("af.team", &id);
         self.team_id.set(Some(id.clone()));
-        self.tabs.set(vec![]);
+        self.clear_tabs();
         self.active.set(None);
         self.collections.set(vec![]);
         self.items.set(vec![]);
@@ -706,8 +743,10 @@ impl Store {
     // ---------- tabs ----------
 
     fn new_tab(&self, kind: TabKind, item_id: Option<String>, name: String, req: RequestData, rev: i64) -> Tab {
-        let t = Tab {
-            key: next_id(),
+        let owner = ROOT.with(|r| r.borrow().clone()).map(|o| o.child()).unwrap_or_default();
+        let key = next_id();
+        let t = owner.with(|| Tab {
+            key,
             kind: StoredValue::new(kind),
             item_id: RwSignal::new(item_id),
             name: RwSignal::new(name),
@@ -721,7 +760,8 @@ impl Store {
             section: RwSignal::new("params"),
             resp_section: RwSignal::new("body"),
             preview: RwSignal::new(false),
-        };
+        });
+        TAB_OWNERS.with(|m| m.borrow_mut().insert(key, owner));
         // Postman-like: open on Body when the request has one
         if t.draft.with_untracked(|d| d.body != Body::None && d.params.is_empty()) {
             t.section.set("body");
@@ -811,6 +851,7 @@ impl Store {
         self.tabs.update(|ts| {
             if let Some(p) = ts.iter().position(|t| t.key == key) {
                 ts.remove(p);
+                dispose_tabs(vec![key]);
                 next = ts.get(p).or_else(|| ts.last()).map(|t| t.key);
             }
         });
@@ -818,6 +859,12 @@ impl Store {
             self.active.set(next);
         }
         self.persist_tabs();
+    }
+
+    fn clear_tabs(&self) {
+        let old: Vec<u64> = self.tabs.with_untracked(|ts| ts.iter().map(|t| t.key).collect());
+        self.tabs.set(vec![]);
+        dispose_tabs(old);
     }
 
     pub fn persist_tabs(&self) {
@@ -910,7 +957,9 @@ impl Store {
             tabs.push(tab);
         }
         let first = tabs.first().map(|t| t.key);
+        let old: Vec<u64> = self.tabs.with_untracked(|ts| ts.iter().map(|t| t.key).collect());
         self.tabs.set(tabs);
+        dispose_tabs(old);
         self.active.set(active.or(first));
     }
 
@@ -1061,10 +1110,17 @@ impl Store {
 
     pub fn save_as(&self, tab: Tab, collection_id: String, parent: Option<String>, name: String) {
         let s = *self;
+        // One save at a time: a double click must not create two copies.
+        if tab.saving.get_untracked() {
+            return;
+        }
+        tab.saving.set(true);
         let draft = tab.draft.get_untracked();
         spawn_local(async move {
             let body = serde_json::json!({ "parent_id": parent, "name": name, "data": ItemData::Request(draft.clone()) });
-            match api::post::<Item>(&format!("/collections/{collection_id}/items"), &body).await {
+            let res = api::post::<Item>(&format!("/collections/{collection_id}/items"), &body).await;
+            tab.saving.set(false);
+            match res {
                 Ok(item) => {
                     tab.item_id.set(Some(item.id.clone()));
                     tab.name.set(item.name.clone());

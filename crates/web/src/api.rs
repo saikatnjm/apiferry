@@ -51,7 +51,9 @@ pub fn is_desktop() -> bool {
 /// Server base URL: empty (same origin) on the web, the configured URL in the desktop app.
 pub fn base() -> String {
     if is_desktop() {
-        ls_get("af.server").unwrap_or_default().trim_end_matches('/').to_string()
+        let b = ls_get("af.server").unwrap_or_default().trim().trim_end_matches('/').to_string();
+        // "192.168.1.10:8080" → "http://192.168.1.10:8080"
+        if !b.is_empty() && !b.contains("://") { format!("http://{b}") } else { b }
     } else {
         String::new()
     }
@@ -77,7 +79,7 @@ async fn finish<T: DeserializeOwned>(r: Result<gloo_net::http::Response, gloo_ne
     let status = r.status();
     let text = r.text().await.unwrap_or_default();
     if (200..300).contains(&status) {
-        serde_json::from_str(&text).map_err(|e| ApiErr { status, msg: format!("Unexpected response: {e}"), body: Value::Null })
+        serde_json::from_str(if text.trim().is_empty() { "null" } else { &text }).map_err(|e| ApiErr { status, msg: format!("Unexpected response: {e}"), body: Value::Null })
     } else {
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let msg = body.get("error").and_then(|e| e.as_str()).map(|s| s.to_string()).unwrap_or_else(|| format!("Server error {status}"));
@@ -131,11 +133,18 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
         let s = js_sys::JSON::stringify(&out).map(String::from).unwrap_or_default();
         return serde_json::from_str(&s).map_err(|e| e.to_string());
     }
-    let v: Value = post("/send", &req).await.map_err(|e| e.msg)?;
-    if let Some(err) = v.get("error").and_then(|e| e.as_str()) {
-        return Err(err.to_string());
+    // Deserialize straight into the response: no intermediate Value copy of a large body.
+    #[derive(serde::Deserialize)]
+    struct Out {
+        ok: Option<SendResponse>,
+        error: Option<String>,
     }
-    serde_json::from_value(v.get("ok").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string())
+    let v: Out = post("/send", &req).await.map_err(|e| e.msg)?;
+    match (v.ok, v.error) {
+        (_, Some(e)) => Err(e),
+        (Some(r), None) => Ok(r),
+        _ => Err("Empty response from the server".into()),
+    }
 }
 
 // ---------- WebSocket ----------
@@ -161,8 +170,8 @@ pub fn ws_url() -> String {
 }
 
 pub fn connect(on_msg: impl Fn(String) + 'static, on_close: impl Fn() + 'static) -> Option<Socket> {
-    let ws = web_sys::WebSocket::new(&ws_url()).ok()?;
     let t = token()?;
+    let ws = web_sys::WebSocket::new(&ws_url()).ok()?;
     let ws2 = ws.clone();
     let on_open = Closure::<dyn FnMut()>::new(move || {
         let _ = ws2.send_with_str(&t);
@@ -182,10 +191,14 @@ pub fn connect(on_msg: impl Fn(String) + 'static, on_close: impl Fn() + 'static)
 // ---------- files ----------
 
 pub fn download(name: &str, text: &str) {
+    download_typed(name, text, "application/json");
+}
+
+pub fn download_typed(name: &str, text: &str, mime: &str) {
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
     let parts = js_sys::Array::of1(&JsValue::from_str(text));
     let opts = web_sys::BlobPropertyBag::new();
-    opts.set_type("application/json");
+    opts.set_type(mime);
     let Ok(blob) = web_sys::Blob::new_with_str_sequence_and_options(&parts, &opts) else { return };
     let Ok(href) = web_sys::Url::create_object_url_with_blob(&blob) else { return };
     if let Ok(a) = doc.create_element("a") {
@@ -194,7 +207,34 @@ pub fn download(name: &str, text: &str) {
         a.set_download(name);
         a.click();
     }
-    let _ = web_sys::Url::revoke_object_url(&href);
+    // Revoking right away can cancel the download in some browsers.
+    leptos::prelude::set_timeout(move || { let _ = web_sys::Url::revoke_object_url(&href); }, std::time::Duration::from_secs(30));
+}
+
+/// Copy text; falls back to execCommand where the async Clipboard API is missing
+/// (plain-HTTP LAN installs are not a secure context). Returns whether it worked.
+pub async fn copy_text(text: String) -> bool {
+    let Some(w) = web_sys::window() else { return false };
+    let nav = w.navigator();
+    let has_api = js_sys::Reflect::get(&nav, &JsValue::from_str("clipboard")).is_ok_and(|c| !c.is_undefined() && !c.is_null());
+    if has_api && wasm_bindgen_futures::JsFuture::from(nav.clipboard().write_text(&text)).await.is_ok() {
+        return true;
+    }
+    let Some(doc) = w.document() else { return false };
+    let Ok(el) = doc.create_element("textarea") else { return false };
+    let ta: web_sys::HtmlTextAreaElement = el.unchecked_into();
+    ta.set_value(&text);
+    let _ = ta.set_attribute("style", "position:fixed;left:-9999px;top:0;opacity:0");
+    let Some(body) = doc.body() else { return false };
+    let _ = body.append_child(&ta);
+    ta.select();
+    let ok = js_sys::Reflect::get(&doc, &JsValue::from_str("execCommand"))
+        .ok()
+        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+        .and_then(|f| f.call1(&doc, &JsValue::from_str("copy")).ok())
+        .is_some_and(|r| r.as_bool() == Some(true));
+    ta.remove();
+    ok
 }
 
 pub fn now_ms() -> f64 {

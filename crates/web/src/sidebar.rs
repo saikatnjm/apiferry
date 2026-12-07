@@ -20,7 +20,29 @@ pub fn menu_signal() -> RwSignal<Option<Menu>> {
 fn open_menu(ev: &leptos::ev::MouseEvent, entries: Vec<(&'static str, Callback<()>, bool)>) {
     ev.prevent_default();
     ev.stop_propagation();
-    menu_signal().set(Some(Menu { x: ev.client_x() as f64, y: ev.client_y() as f64, entries }));
+    // Keep the whole menu on screen (rows near the bottom / right edge).
+    let (w, h) = web_sys::window()
+        .map(|w| (w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1e4), w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(1e4)))
+        .unwrap_or((1e4, 1e4));
+    let menu_h = entries.iter().map(|e| if e.0 == "-" { 9.0 } else { 30.0 }).sum::<f64>() + 12.0;
+    let x = (ev.client_x() as f64).min(w - 210.0).max(4.0);
+    let y = (ev.client_y() as f64).min(h - menu_h - 4.0).max(4.0);
+    menu_signal().set(Some(Menu { x, y, entries }));
+}
+
+/// Is `id` (an item) somewhere below `ancestor`?
+fn is_inside(id: &str, ancestor: &str) -> bool {
+    let s = store();
+    let mut cur = s.items.with_untracked(|v| v.iter().find(|i| i.id == id).and_then(|i| i.parent_id.clone()));
+    let mut guard = 0;
+    while let Some(p) = cur {
+        if p == ancestor || guard > 256 {
+            return true;
+        }
+        guard += 1;
+        cur = s.items.with_untracked(|v| v.iter().find(|i| i.id == p).and_then(|i| i.parent_id.clone()));
+    }
+    false
 }
 
 fn cb(f: impl Fn() + Send + Sync + 'static) -> Callback<()> {
@@ -59,17 +81,17 @@ pub fn Sidebar() -> impl IntoView {
         }
     };
     let dragging = RwSignal::new(false);
-    let _m = window_event_listener(leptos::ev::mousemove, move |ev| {
+    let moved = move |ev: leptos::ev::PointerEvent| {
         if dragging.get_untracked() {
             s.sidebar_w.set((ev.client_x() as f64 - 72.0).clamp(200.0, 600.0));
         }
-    });
-    let _u = window_event_listener(leptos::ev::mouseup, move |_| {
+    };
+    let end = move |_| {
         if dragging.get_untracked() {
             dragging.set(false);
             crate::api::ls_set("af.sidebar", &s.sidebar_w.get_untracked().to_string());
         }
-    });
+    };
     view! {
         <aside class="sidebar">
             <nav class="rail">
@@ -93,7 +115,8 @@ pub fn Sidebar() -> impl IntoView {
                     Panel::History => view! { <HistoryPanel /> }.into_any(),
                 }}
             </div>
-            <div class="vsplit" class:active=move || dragging.get() on:mousedown=move |ev| { ev.prevent_default(); dragging.set(true) }></div>
+            <div class="vsplit" class:active=move || dragging.get() on:pointerdown=move |ev| { ev.prevent_default(); crate::request::capture(&ev); dragging.set(true) }
+                on:pointermove=moved on:pointerup=end on:pointercancel=end></div>
         </aside>
     }
 }
@@ -329,8 +352,8 @@ fn ItemNode(id: String, depth: usize, collection: String) -> AnyView {
         let Some(d) = ctx.drag.get_untracked() else { return };
         ctx.drag.set(None);
         let me = id_s.get_value();
-        if d == me {
-            return;
+        if d == me || is_inside(&me, &d) {
+            return; // a folder cannot go inside itself
         }
         if is_folder() {
             s.move_item(d, col.get_value(), Some(me), None);
@@ -344,7 +367,15 @@ fn ItemNode(id: String, depth: usize, collection: String) -> AnyView {
         <div class="node">
             <div class="row" style=pad class:selected=open_tab
                 draggable=move || if s.can_edit() { "true" } else { "false" }
-                on:dragstart=move |_| ctx.drag.set(Some(id_s.get_value()))
+                on:dragstart=move |ev: leptos::ev::DragEvent| {
+                    // Firefox only starts a drag that carries data.
+                    if let Some(dt) = ev.data_transfer() {
+                        let _ = dt.set_data("text/plain", &id_s.get_value());
+                        dt.set_effect_allowed("move");
+                    }
+                    ctx.drag.set(Some(id_s.get_value()))
+                }
+                on:dragend=move |_| ctx.drag.set(None)
                 on:dragover=move |ev| ev.prevent_default()
                 on:drop=on_drop
                 on:click=click on:dblclick=dbl on:contextmenu=menu>

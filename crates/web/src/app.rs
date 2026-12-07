@@ -23,10 +23,12 @@ pub fn App() -> impl IntoView {
         }
     });
     s.boot();
+    // Only the signed-in / signed-out transition rebuilds the shell, not every /me refresh.
+    let authed = Memo::new(move |_| s.me.with(|m| m.is_some()));
     view! {
         {move || if !s.booted.get() {
             view! { <div class="boot">"Loading…"</div> }.into_any()
-        } else if s.me.with(|m| m.is_none()) {
+        } else if !authed.get() {
             view! { <AuthScreen /> }.into_any()
         } else {
             view! { <Workspace /> }.into_any()
@@ -191,30 +193,45 @@ pub fn Logo() -> impl IntoView {
 #[component]
 fn Workspace() -> impl IntoView {
     let s = store();
+    let menu = expect_context::<RwSignal<Option<Menu>>>();
     // keyboard shortcuts (Ctrl on Windows/Linux, Cmd on macOS)
-    let _k = window_event_listener(leptos::ev::keydown, move |ev| {
+    let k = window_event_listener(leptos::ev::keydown, move |ev| {
         let m = ev.ctrl_key() || ev.meta_key();
-        let key = ev.key().to_lowercase();
+        let mut key = ev.key().to_lowercase();
+        // Alt+T on macOS types "†": match the physical key instead.
+        if ev.alt_key() {
+            if let Some(c) = ev.code().strip_prefix("Key") {
+                key = c.to_lowercase();
+            }
+        }
         if key == "escape" {
             s.modal.set(None);
-            expect_context::<RwSignal<Option<Menu>>>().set(None);
+            menu.set(None);
             return;
         }
         if s.modal.get_untracked().is_some() {
+            if m && key == "s" {
+                ev.prevent_default(); // not the browser's "Save page"
+            }
             return;
         }
-        let tab = s.active_tab();
+        let tab = s.active_tab_untracked();
+        let req_tab = tab.filter(|t| t.kind.with_value(|k| *k == TabKind::Request));
         match (m, ev.alt_key(), key.as_str()) {
             (true, _, "enter") => {
-                if let Some(t) = tab {
+                if let Some(t) = req_tab {
                     ev.prevent_default();
-                    s.send(t);
+                    if !t.sending.get_untracked() {
+                        s.send(t);
+                    }
                 }
             }
             (true, _, "s") => {
                 ev.prevent_default();
-                if let Some(t) = tab {
+                if let Some(t) = req_tab {
                     s.save(t, false);
+                } else if tab.is_some() {
+                    s.save_signal.update(|n| *n += 1);
                 }
             }
             (true, false, "t") | (false, true, "t") => {
@@ -242,7 +259,31 @@ fn Workspace() -> impl IntoView {
             _ => {}
         }
     });
-    let _b = window_event_listener(leptos::ev::beforeunload, move |_| s.persist_tabs());
+    let b = window_event_listener(leptos::ev::beforeunload, move |_| s.persist_tabs());
+    // A file dropped outside a drop zone would make the browser open it and unload the app;
+    // dropping files anywhere opens Import instead.
+    let has_files = |ev: &leptos::ev::DragEvent| ev.data_transfer().is_some_and(|d| d.types().includes(&wasm_bindgen::JsValue::from_str("Files"), 0));
+    let dov = window_event_listener(leptos::ev::dragover, move |ev| {
+        if has_files(&ev) {
+            ev.prevent_default();
+        }
+    });
+    let dr = window_event_listener(leptos::ev::drop, move |ev| {
+        if has_files(&ev) {
+            ev.prevent_default();
+            if s.modal.get_untracked().is_none() && s.can_edit() {
+                s.modal.set(Some(Modal::Import));
+            }
+        }
+    });
+    on_cleanup(move || {
+        k.remove();
+        b.remove();
+        dov.remove();
+        dr.remove();
+    });
+    // Rebuild the editor only when the active tab changes, not on every tab-list change.
+    let active = Memo::new(move |_| s.active.get());
 
     view! {
         <div class="shell">
@@ -251,7 +292,7 @@ fn Workspace() -> impl IntoView {
                 <Sidebar />
                 <section class="editor">
                     <TabsBar />
-                    {move || match s.active_tab() {
+                    {move || match active.get().and_then(|k| s.tab_untracked(k)) {
                         Some(t) => view! { <TabBody tab=t /> }.into_any(),
                         None => view! { <Landing /> }.into_any(),
                     }}
@@ -370,7 +411,7 @@ fn TabsBar() -> impl IntoView {
                 <button class="icon-btn newtab" title="New tab" on:click=move |_| s.new_request_tab(RequestData::default(), "Untitled Request")>"+"</button>
             </div>
             <div class="env-select">
-                <select prop:value=move || s.active_env.get().unwrap_or_default()
+                <select prop:value=move || { s.envs.track(); s.active_env.get().unwrap_or_default() }
                     on:change=move |ev| { let v = event_target_value(&ev); s.set_env(if v.is_empty() { None } else { Some(v) }) }>
                     <option value="">"No Environment"</option>
                     {move || s.envs.get().into_iter().map(|e| view! { <option value=e.id.clone()>{e.name.clone()}</option> }).collect_view()}

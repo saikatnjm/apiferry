@@ -10,7 +10,7 @@ name = "apiferry-server"
 path = "src/main.rs"
 
 [dependencies]
-apiferry-core = { workspace = true, features = ["engine"] }
+apiferry-core = { workspace = true, features = ["engine", "yaml"] }
 serde.workspace = true
 serde_json.workspace = true
 axum = { version = "0.8", features = ["ws"] }

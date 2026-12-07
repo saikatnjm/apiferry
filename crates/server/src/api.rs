@@ -853,16 +853,36 @@ pub struct ImportBody {
 pub async fn import(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>, Json(b): Json<ImportBody>) -> ApiResult<Value> {
     need_edit(&st, &tid, &u)?;
     let result = apiferry_core::import::import_any(&b.text).map_err(ApiError::bad)?;
+    let summary = store_import(&st, &tid, &u, &result)?;
+    Ok(Json(json!({ "format": result.format, "imported": summary })))
+}
+
+#[derive(Deserialize)]
+pub struct ImportUrlBody {
+    url: String,
+    #[serde(default)]
+    insecure: bool,
+}
+
+/// Import from a link: a spec / export URL or a Swagger UI / ReDoc docs page.
+pub async fn import_url(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>, Json(b): Json<ImportUrlBody>) -> ApiResult<Value> {
+    need_edit(&st, &tid, &u)?;
+    let r = apiferry_core::import::remote::import_url(&b.url, b.insecure).await.map_err(ApiError::bad)?;
+    let summary = store_import(&st, &tid, &u, &r.result)?;
+    Ok(Json(json!({ "format": r.result.format, "imported": summary, "sources": r.sources })))
+}
+
+fn store_import(st: &AppState, tid: &str, u: &User, result: &apiferry_core::import::ImportResult) -> Result<Vec<Value>, ApiError> {
     let mut summary = vec![];
     for imp in &result.collections {
-        let (col, items) = db::insert_imported(&st.conn(), &tid, imp, &u.name)?;
+        let (col, items) = db::insert_imported(&st.conn(), tid, imp, &u.name)?;
         summary.push(json!({ "kind": "collection", "name": col.name, "requests": imp.request_count() }));
-        st.emit(Event::CollectionImported { team_id: tid.clone(), collection: col, items });
+        st.emit(Event::CollectionImported { team_id: tid.to_string(), collection: col, items });
     }
     for e in &result.environments {
         let env = Environment {
             id: new_id(),
-            team_id: tid.clone(),
+            team_id: tid.to_string(),
             name: if e.name.trim().is_empty() { "Imported environment".into() } else { e.name.clone() },
             variables: e.variables.clone(),
             rev: 1,
@@ -871,9 +891,9 @@ pub async fn import(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>
         };
         db::save_env(&st.conn(), &env)?;
         summary.push(json!({ "kind": "environment", "name": env.name }));
-        st.emit(Event::EnvironmentUpserted { team_id: tid.clone(), environment: env });
+        st.emit(Event::EnvironmentUpserted { team_id: tid.to_string(), environment: env });
     }
-    Ok(Json(json!({ "format": result.format, "imported": summary })))
+    Ok(summary)
 }
 
 pub async fn export_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
