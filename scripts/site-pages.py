@@ -414,9 +414,9 @@ page("install.html", "Install Apiferry — desktop app, browser and server",
       <div class="ostabs" data-ostabs="srv"><button data-os="linux">🐧 Linux</button><button data-os="mac"> macOS</button><button data-os="windows">🪟 Windows</button><button data-os="docker">🐳 Docker</button></div>
 
       <div class="ospanel" data-group="srv" data-os="linux"><ol class="steps">
-        <li><h3>Install</h3><p>Downloads the right build for your CPU (Intel/AMD or ARM, Raspberry Pi included) and checks its SHA-256.</p>
+        <li><h3>Install</h3><p>Downloads the right build for your CPU (Intel/AMD or ARM, including a Raspberry Pi with a 64-bit OS), checks its SHA-256, and puts it in <code>~/.local/bin</code>. Works on any distro, old or new.</p>
           <pre class="cmd">curl -fsSL {SITE_URL}install.sh | sh</pre>
-          <p>Want it to start by itself after a reboot? Add <code>--service</code>:</p>
+          <p>Want it running in the background and starting by itself after a reboot? Add <code>--service</code> (needs systemd, which Ubuntu, Mint, Debian and Fedora have):</p>
           <pre class="cmd">curl -fsSL {SITE_URL}install.sh | sh -s -- --service</pre></li>
         <li><h3>Start it</h3><pre class="cmd">apiferry-server</pre><p>It prints a local address, a <b>team address</b> to share, and a one-time <b>setup code</b>.</p></li>
         <li><h3>Create the admin account</h3><p>Open the address, then create the first account using the setup code. That account is the admin.</p></li>
@@ -441,10 +441,10 @@ page("install.html", "Install Apiferry — desktop app, browser and server",
         <li><h3>Build and run</h3><p>From a clone of the repository:</p>
           <pre class="cmd">git clone {REPO}.git && cd apiferry && docker compose up -d</pre></li>
         <li><h3>Get the setup code</h3><pre class="cmd">docker compose logs | grep "Setup code"</pre></li>
-        <li><h3>Create the admin account</h3><p>Open <code>http://&lt;server&gt;:8080</code>. Data lives in the <code>apiferry-data</code> volume.</p></li>
+        <li><h3>Create the admin account</h3><p>Open <code>http://&lt;server&gt;:8080</code>. Data lives in the Docker volume <code>apiferry_apiferry-data</code>.</p></li>
       </ol></div>
     </div>
-    <p class="small rv">Options: <code>--port 8080</code>, <code>--host 127.0.0.1</code> (only this PC), <code>--data ./apiferry-data</code>, <code>--allow-signup</code>. Running it as a system service, backups and HTTPS: <a href="{REPO}/blob/main/docs/self-hosting.md">self-hosting guide</a>.</p>
+    <p class="small rv">Options: <code>--port 8080</code>, <code>--host 127.0.0.1</code> (only this PC), <code>--data &lt;folder&gt;</code>, <code>--allow-signup</code>. Running it as a system service, backups and HTTPS: <a href="{REPO}/blob/main/docs/self-hosting.md">self-hosting guide</a>.</p>
   </section>
 
   <section id="client">
@@ -474,7 +474,7 @@ page("install.html", "Install Apiferry — desktop app, browser and server",
       </ol></div>
       <div class="ospanel" data-group="app" data-os="linux"><ol class="steps">
         <li><h3>Download</h3><p>From <a href="{REL}">the latest release</a>: <code>.deb</code> for Ubuntu, Mint and Debian, or the <code>.AppImage</code> for any distro.</p></li>
-        <li><h3>Install</h3><pre class="cmd">sudo apt install ./apiferry_*_amd64.deb</pre><p>Or for the AppImage: <code>chmod +x Apiferry*.AppImage</code> and run it.</p></li>
+        <li><h3>Install</h3><pre class="cmd">sudo apt install ./Apiferry_*_amd64.deb</pre><p>Or for the AppImage: <code>chmod +x Apiferry*.AppImage</code> and run it.</p></li>
         <li><h3>Connect</h3><p>Enter your <b>server URL</b>, click <b>Connect</b>, sign in. <a href="connect.html">Details →</a></p></li>
       </ol></div>
     </div>
@@ -483,9 +483,9 @@ page("install.html", "Install Apiferry — desktop app, browser and server",
   <section id="update">
     <h2 class="rv">Update &amp; uninstall</h2>
     <div class="guide-grid">
-      <div class="card rv"><h3>Update the server</h3><p class="small">Run the install command again, then restart the server. Your data stays where it is, and the database upgrades itself.</p></div>
-      <div class="card rv"><h3>Back up</h3><p class="small">Everything is one file: <code>apiferry-data/apiferry.db</code>. Copy it while the server is stopped.</p></div>
-      <div class="card rv"><h3>Uninstall</h3><p class="small">Delete <code>apiferry-server</code> (Linux/macOS: <code>~/.local/bin</code>, Windows: <code>%LOCALAPPDATA%\\Programs\\Apiferry</code>) and the data folder. With <code>--service</code>: <code>systemctl --user disable --now apiferry</code> first.</p></div>
+      <div class="card rv"><h3>Update the server</h3><p class="small">Run the install command again, then restart the server (with <code>--service</code> it restarts by itself). Your data stays where it is. Docker: <code>git pull &amp;&amp; docker compose up -d --build</code>.</p></div>
+      <div class="card rv"><h3>Back up</h3><p class="small">Everything is one file, <code>apiferry.db</code>, in the data folder (the server prints it as <code>data:</code>): Linux <code>~/.local/share/apiferry</code>, macOS <code>~/Library/Application Support/Apiferry</code>, Windows <code>%LOCALAPPDATA%\\Apiferry</code>. Copy it while the server is stopped.</p></div>
+      <div class="card rv"><h3>Uninstall</h3><p class="small">With <code>--service</code>, first: <code>systemctl --user disable --now apiferry &amp;&amp; rm ~/.config/systemd/user/apiferry.service</code>. Then delete <code>apiferry-server</code> (Linux/macOS: <code>~/.local/bin</code>, Windows: <code>%LOCALAPPDATA%\\Programs\\Apiferry</code>) and the data folder.</p></div>
     </div>
   </section>
 """ + GET.replace('id="get"', 'id="get-more"') + "\n</main>", SETUP_TERM)
@@ -506,7 +506,7 @@ page("connect.html", "Connect to an Apiferry server — office network, internet
     <h2 class="rv">1 · Find the server address</h2>
     <p class="sub rv">When the server starts, it prints two addresses:</p>
     <div class="term rv"><div class="bar3"><i></i><i></i><i></i><span>server console</span></div><pre>  Apiferry server 0.1.0
-  data:   /home/you/apiferry-data
+  data:   /home/you/.local/share/apiferry
   local:  <span class="t-us">http://localhost:8080</span>
   team:   <span class="ok">http://192.168.1.20:8080</span>   <span class="dim">&lt;- share this with your team</span>
 
@@ -584,6 +584,7 @@ page("connect.html", "Connect to an Apiferry server — office network, internet
     <details class="rv"><summary>The team address changed after a reboot</summary><p>Reserve a fixed IP for the server PC in your router, or use Tailscale or Cloudflare Tunnel, which give a name that never changes.</p></details>
     <details class="rv"><summary>My request to <code>localhost</code> fails in the browser</summary><p>In the browser, requests are sent by the server, so <code>localhost</code> is the server PC. Use the desktop app, or your PC's IP address.</p></details>
     <details class="rv"><summary>I lost the setup code</summary><p>It's printed every time the server starts until the first account exists. Restart the server and look at its output (<code>journalctl --user -u apiferry</code> if you used <code>--service</code>, <code>docker compose logs</code> for Docker).</p></details>
+    <details class="rv"><summary>An empty server after starting it from another folder</summary><p>Older versions kept data in <code>apiferry-data</code> inside whichever folder you started from. Now there's one fixed folder per user (see the <code>data:</code> line). If <code>./apiferry-data</code> exists where you start it, that's still used. Or pass <code>--data</code> with the folder you want.</details>
     <details class="rv"><summary>I forgot my password</summary><p>An admin can reset it from <b>Users (admin)</b>. Signed in already? <b>⚙ Settings → Account → Change password</b>; that also signs out your other devices.</p></details>
     <details class="rv"><summary>"Too many attempts"</summary><p>After 10 failed sign-ins in 15 minutes, that email is paused for a while, to stop password guessing. Wait 15 minutes.</p></details>
   </section>

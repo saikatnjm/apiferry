@@ -12,12 +12,25 @@ pub fn Modals() -> impl IntoView {
     view! {
         {move || s.modal.get().map(|m| {
             let wide = matches!(m, Modal::Team | Modal::Users | Modal::Import | Modal::SaveAs { .. });
+            // dialogs that are about typing a name: cursor in the field, text selected (like Postman)
+            let focus_first = matches!(m, Modal::NewTeam | Modal::Rename { .. } | Modal::SaveAs { .. });
+            let el = NodeRef::<leptos::html::Div>::new();
+            Effect::new(move |_| {
+                if let (true, Some(d)) = (focus_first, el.get()) {
+                    if let Ok(Some(i)) = d.query_selector("input:not([type]), input[type=text]") {
+                        if let Ok(i) = i.dyn_into::<web_sys::HtmlInputElement>() {
+                            let _ = i.focus();
+                            i.select();
+                        }
+                    }
+                }
+            });
             view! {
                 <div class="modal-backdrop" on:mousedown=move |ev| {
                     // close when clicking the backdrop itself
                     if ev.target() == ev.current_target() { s.modal.set(None) }
                 }>
-                    <div class="modal" class:wide=wide>
+                    <div class="modal" class:wide=wide node_ref=el>
                         {match m {
                             Modal::NewMenu => view! { <NewMenu /> }.into_any(),
                             Modal::Import => view! { <ImportDialog /> }.into_any(),
@@ -463,10 +476,8 @@ fn InviteLinks() -> impl IntoView {
         });
     };
     load();
-    let origin = move || {
-        let b = api::base();
-        if b.is_empty() { window().location().origin().unwrap_or_default() } else { b }
-    };
+    let share = api::share_origin();
+    let origin = move || share.get_untracked();
     let create = move |_| {
         let tid = tid();
         let body = serde_json::json!({ "role": role.get_untracked(), "days": 7 });
@@ -537,6 +548,14 @@ fn NewTeamDialog() -> impl IntoView {
         spawn_local(async move {
             match api::post::<TeamInfo>("/teams", &serde_json::json!({ "name": n })).await {
                 Ok(t) => {
+                    // add it right away, so the team dialog opening next already knows it
+                    s.me.update(|m| {
+                        if let Some(m) = m {
+                            if !m.teams.iter().any(|x| x.id == t.id) {
+                                m.teams.push(t.clone());
+                            }
+                        }
+                    });
                     s.refresh_me();
                     s.switch_team(t.id);
                     s.modal.set(Some(Modal::Team));
@@ -757,11 +776,8 @@ fn ApiTokens() -> impl IntoView {
         });
     };
     load();
-    let origin = move || {
-        let b = api::base();
-        if b.is_empty() { window().location().origin().unwrap_or_default() } else { b }
-    };
-    let cmd = move |t: &str| format!("claude mcp add --transport http apiferry {}/mcp --header \"Authorization: Bearer {t}\"", origin());
+    let share = api::share_origin();
+    let cmd = move |t: &str| format!("claude mcp add --transport http apiferry {}/mcp --header \"Authorization: Bearer {t}\"", share.get());
     view! {
         <div class="sub-label">"AI / MCP · API TOKENS"</div>
         <p class="muted small">"Connect Claude or another MCP client: it can read and build your collections, import API docs and send requests, with your permissions. Changes sync to your team live."</p>
@@ -787,7 +803,7 @@ fn ApiTokens() -> impl IntoView {
                     <input readonly class="wide code-font" prop:value=c.clone() on:focus=move |ev| { let i: web_sys::HtmlInputElement = event_target(&ev); i.select() } />
                     <button class="btn" on:click=move |_| { let l = c2.clone(); spawn_local(async move { if api::copy_text(l).await { store().toast("Copied") } }) }>"Copy"</button>
                 </div>
-                <p class="muted small">"Other MCP clients: URL " <code>{format!("{}/mcp", origin())}</code> ", header " <code>"Authorization: Bearer <token>"</code></p>
+                <p class="muted small">"Other MCP clients: URL " <code>{move || format!("{}/mcp", share.get())}</code> ", header " <code>"Authorization: Bearer <token>"</code></p>
             }
         })}
         <Show when=move || tokens.with(|t| !t.is_empty())>

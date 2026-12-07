@@ -49,6 +49,27 @@ pub fn is_desktop() -> bool {
 }
 
 /// Server base URL: empty (same origin) on the web, the configured URL in the desktop app.
+/// The server address to put in links for other people (invites, MCP commands). On the
+/// server PC itself the page is usually opened as localhost, which is useless to anyone
+/// else, so the server's team address is used instead.
+pub fn share_origin() -> leptos::prelude::RwSignal<String> {
+    use leptos::prelude::*;
+    let b = base();
+    let o = if b.is_empty() { web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default() } else { b };
+    let sig = RwSignal::new(o.clone());
+    let host = o.split("://").nth(1).unwrap_or("").split([':', '/']).next().unwrap_or("").to_string();
+    if host == "localhost" || host.starts_with("127.") || host == "[" {
+        leptos::task::spawn_local(async move {
+            if let Ok(v) = get::<serde_json::Value>("/info").await {
+                if let Some(t) = v.get("team_url").and_then(|t| t.as_str()) {
+                    sig.set(t.to_string());
+                }
+            }
+        });
+    }
+    sig
+}
+
 pub fn base() -> String {
     if is_desktop() {
         let b = ls_get("af.server").unwrap_or_default().trim().trim_end_matches('/').to_string();

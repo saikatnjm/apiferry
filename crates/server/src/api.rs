@@ -231,6 +231,7 @@ pub async fn server_info(State(st): S) -> ApiResult<Value> {
         "version": env!("CARGO_PKG_VERSION"),
         "needs_setup": users == 0,
         "signup_open": users == 0 || st.allow_signup,
+        "team_url": st.team_url,
     })))
 }
 

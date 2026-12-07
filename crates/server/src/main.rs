@@ -33,6 +33,9 @@ pub struct AppState {
     /// Printed on first run; creating the first (admin) account needs it, so whoever
     /// reaches a fresh server first can't take it over.
     pub setup_code: std::sync::Mutex<Option<String>>,
+    /// The address teammates use (`team:` line), so links made on the server PC
+    /// itself (opened as localhost) still work for everyone else.
+    pub team_url: Option<String>,
 }
 
 impl AppState {
@@ -90,7 +93,7 @@ fn config() -> Config {
     let mut c = Config {
         port: std::env::var("APIFERRY_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080),
         host: std::env::var("APIFERRY_HOST").unwrap_or_else(|_| "0.0.0.0".into()),
-        data: std::env::var("APIFERRY_DATA").unwrap_or_else(|_| "apiferry-data".into()).into(),
+        data: std::env::var("APIFERRY_DATA").map(Into::into).unwrap_or_else(|_| default_data()),
         allow_signup: env_bool("APIFERRY_ALLOW_SIGNUP", false),
         users_create_teams: env_bool("APIFERRY_USERS_CREATE_TEAMS", true),
     };
@@ -139,11 +142,46 @@ fn die(msg: &str) -> ! {
     std::process::exit(2);
 }
 
+/// `./apiferry-data` if it already exists here (older installs, portable use), otherwise
+/// one fixed per-user folder, so it doesn't matter which folder the server is started from:
+/// Linux `~/.local/share/apiferry`, macOS `~/Library/Application Support/Apiferry`,
+/// Windows `%LOCALAPPDATA%\Apiferry`.
+fn default_data() -> std::path::PathBuf {
+    let here = std::path::PathBuf::from("apiferry-data");
+    if here.is_dir() {
+        return here;
+    }
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    let dir = if cfg!(windows) {
+        env("LOCALAPPDATA").map(|d| d.join("Apiferry"))
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Application Support/Apiferry"))
+    } else {
+        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join("apiferry"))
+    };
+    dir.unwrap_or(here)
+}
+
 /// Best guess at this machine's LAN address (no packets are sent).
 fn lan_ip() -> Option<std::net::IpAddr> {
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("10.255.255.255:1").ok()?;
     s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+}
+
+fn is_loopback_host(h: &str) -> bool {
+    matches!(h, "localhost" | "::1") || h.starts_with("127.")
+}
+
+/// Ctrl-C, or SIGTERM (systemd stop, `docker stop`), so data is flushed and exits are quick.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal handler");
+        tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 #[tokio::main]
@@ -163,8 +201,10 @@ async fn main() {
         users_create_teams: cfg.users_create_teams,
         failed_logins: Default::default(),
         setup_code: std::sync::Mutex::new(first_run.then(api::setup_code)),
+        team_url: if is_loopback_host(&cfg.host) { None } else { lan_ip().map(|ip| format!("http://{ip}:{}", cfg.port)) },
     });
     let setup_code = state.setup_code.lock().ok().and_then(|c| c.clone());
+    let team_url = state.team_url.clone();
 
     // Unauthenticated routes get a small body limit.
     let auth = Router::new()
@@ -223,8 +263,8 @@ async fn main() {
     println!("\n  Apiferry server {}", env!("CARGO_PKG_VERSION"));
     println!("  data:   {}", std::fs::canonicalize(&cfg.data).unwrap_or(cfg.data.clone()).display());
     println!("  local:  http://localhost:{}", cfg.port);
-    if let Some(ip) = lan_ip() {
-        println!("  team:   http://{ip}:{}   <- share this with your team", cfg.port);
+    if let Some(u) = &team_url {
+        println!("  team:   {u}   <- share this with your team");
     }
     if let Some(code) = &setup_code {
         println!("\n  First run: open the link above and create the admin account.");
@@ -234,7 +274,7 @@ async fn main() {
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+            shutdown_signal().await;
             println!("Shutting down.");
         })
         .await

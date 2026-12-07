@@ -46,14 +46,14 @@ Or download `apiferry-server` for your OS from [Releases](https://github.com/sai
    It prints something like:
    ```
      Apiferry server 0.1.0
-     data:   /opt/apiferry/apiferry-data
+     data:   /home/you/.local/share/apiferry
      local:  http://localhost:8080
      team:   http://192.168.1.10:8080   <- share this with your team
    ```
 2. Open the link and **create the admin account**. The first account is the administrator.
 3. Add teammates from the user menu → **Users**, then create a team from **Workspaces → Create team workspace** and add them as members.
 
-Options: `--port 8080`, `--host 0.0.0.0`, `--data ./apiferry-data`, `--allow-signup`
+Options: `--port 8080`, `--host 0.0.0.0`, `--data <folder>` (default: `~/.local/share/apiferry`, macOS `~/Library/Application Support/Apiferry`, Windows `%LOCALAPPDATA%\Apiferry`), `--allow-signup`
 (or the env vars `APIFERRY_PORT`, `APIFERRY_HOST`, `APIFERRY_DATA`, `APIFERRY_ALLOW_SIGNUP`, `APIFERRY_USERS_CREATE_TEAMS`).
 
 ### Option B: Docker

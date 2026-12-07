@@ -15,7 +15,7 @@ You need the server **only for team sync**. Working alone? See [Using it alone](
 
 ```
   Apiferry server 0.1.0
-  data:   /home/you/apiferry-data
+  data:   /home/you/.local/share/apiferry
   local:  http://localhost:8080
   team:   http://192.168.1.10:8080   <- share this with your team
   Setup code: K7MPQ2XR   (asked for once, so nobody else can claim this server)
@@ -38,9 +38,11 @@ docker logs apiferry | grep "Setup code"
 |---|---|---|---|
 | `--port` | `APIFERRY_PORT` | `8080` | Port to listen on |
 | `--host` | `APIFERRY_HOST` | `0.0.0.0` | Address to listen on. Use `127.0.0.1` behind a reverse proxy or tunnel |
-| `--data` | `APIFERRY_DATA` | `./apiferry-data` | Folder for `apiferry.db` |
+| `--data` | `APIFERRY_DATA` | per-user folder¹ | Folder for `apiferry.db` |
 | `--allow-signup` | `APIFERRY_ALLOW_SIGNUP` | off | Let anyone create an account (invite links work without it) |
 | | `APIFERRY_USERS_CREATE_TEAMS` | on | Let non-admins create teams |
+
+¹ `./apiferry-data` if that folder exists where you start the server; otherwise Linux `~/.local/share/apiferry`, macOS `~/Library/Application Support/Apiferry`, Windows `%LOCALAPPDATA%\Apiferry`.
 
 ### Run it as a service (Linux, systemd)
 
@@ -68,7 +70,7 @@ Windows: run `apiferry-server.exe` from Task Scheduler ("At startup"), or as a s
 
 ### Backups
 
-Copy `apiferry-data/apiferry.db` (with the server stopped, or use `sqlite3 apiferry.db ".backup b.db"` while it runs).
+Copy `apiferry.db` from the data folder (the `data:` line) (with the server stopped, or use `sqlite3 apiferry.db ".backup b.db"` while it runs).
 
 ## 2. Bring your team in
 

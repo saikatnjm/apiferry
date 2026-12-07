@@ -30,7 +30,7 @@
     <h2 class="rv">1 · Find the server address</h2>
     <p class="sub rv">When the server starts, it prints two addresses:</p>
     <div class="term rv"><div class="bar3"><i></i><i></i><i></i><span>server console</span></div><pre>  Apiferry server 0.1.0
-  data:   /home/you/apiferry-data
+  data:   /home/you/.local/share/apiferry
   local:  <span class="t-us">http://localhost:8080</span>
   team:   <span class="ok">http://192.168.1.20:8080</span>   <span class="dim">&lt;- share this with your team</span>
 
@@ -108,6 +108,7 @@
     <details class="rv"><summary>The team address changed after a reboot</summary><p>Reserve a fixed IP for the server PC in your router, or use Tailscale or Cloudflare Tunnel, which give a name that never changes.</p></details>
     <details class="rv"><summary>My request to <code>localhost</code> fails in the browser</summary><p>In the browser, requests are sent by the server, so <code>localhost</code> is the server PC. Use the desktop app, or your PC's IP address.</p></details>
     <details class="rv"><summary>I lost the setup code</summary><p>It's printed every time the server starts until the first account exists. Restart the server and look at its output (<code>journalctl --user -u apiferry</code> if you used <code>--service</code>, <code>docker compose logs</code> for Docker).</p></details>
+    <details class="rv"><summary>An empty server after starting it from another folder</summary><p>Older versions kept data in <code>apiferry-data</code> inside whichever folder you started from. Now there's one fixed folder per user (see the <code>data:</code> line). If <code>./apiferry-data</code> exists where you start it, that's still used. Or pass <code>--data</code> with the folder you want.</details>
     <details class="rv"><summary>I forgot my password</summary><p>An admin can reset it from <b>Users (admin)</b>. Signed in already? <b>⚙ Settings → Account → Change password</b>; that also signs out your other devices.</p></details>
     <details class="rv"><summary>"Too many attempts"</summary><p>After 10 failed sign-ins in 15 minutes, that email is paused for a while, to stop password guessing. Wait 15 minutes.</p></details>
   </section>

@@ -12,6 +12,7 @@ permissions:
 
 env:
   WASM_BINDGEN: "0.2.130"
+  CARGO_BUILD_JOBS: "8"   # .cargo/config.toml keeps local builds to 1 job; CI runners can take more
 
 jobs:
   web:
@@ -28,14 +29,34 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: web-dist, path: crates/server/web-dist }
 
+  # One draft release up front; every job uploads into it (parallel jobs would
+  # otherwise each create their own draft). You publish it on GitHub when happy.
+  create-release:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.rel.outputs.result }}
+    steps:
+      - id: rel
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = context.ref.replace("refs/tags/", "");
+            const { data } = await github.rest.repos.createRelease({
+              ...context.repo, tag_name: tag, name: `Apiferry ${tag}`, draft: true,
+              body: "Install guide: https://saikatnjm.github.io/apiferry/install.html",
+            });
+            return data.id;
+
   server:
     needs: web
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, ext: "" }
-          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, ext: "" }   # Raspberry Pi 4/5, ARM servers
+          # Linux: static musl builds run on any distro (old glibc, Alpine, Raspberry Pi OS)
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-musl, ext: "" }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-musl, ext: "" }   # Raspberry Pi 4/5, ARM servers
           - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe" }
           - { os: macos-latest, target: aarch64-apple-darwin, ext: "" }
           - { os: macos-latest, target: x86_64-apple-darwin, ext: "" }            # Intel Macs, cross-built on Apple Silicon
@@ -48,6 +69,8 @@ jobs:
         with: { targets: "${{ matrix.target }}" }
       - uses: Swatinem/rust-cache@v2
         with: { key: "${{ matrix.target }}" }
+      - if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: cargo build --release -p apiferry-server --target ${{ matrix.target }}
       - shell: bash
         run: |
@@ -57,7 +80,8 @@ jobs:
         with: { name: "server-${{ matrix.target }}", path: dist/* }
 
   desktop:
-    needs: web
+    needs: [web, create-release]
+    if: ${{ !cancelled() && needs.web.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -88,19 +112,23 @@ jobs:
           projectPath: crates/desktop
           tauriScript: npx --yes @tauri-apps/cli@2
           args: ${{ matrix.args }}
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: "Apiferry ${{ github.ref_name }}"
-          releaseDraft: true
+          releaseId: ${{ needs.create-release.outputs.id }}
 
   publish-server:
     if: github.ref_type == 'tag'
-    needs: [server, desktop]
+    needs: [create-release, server]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with: { pattern: "server-*", path: dist, merge-multiple: true }
       - run: cd dist && sha256sum apiferry-server-* > SHA256SUMS   # checked by install.sh / install.ps1
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/github-script@v7
         with:
-          draft: true
-          files: dist/*
+          script: |
+            const fs = require("fs");
+            for (const name of fs.readdirSync("dist")) {
+              await github.rest.repos.uploadReleaseAsset({
+                ...context.repo, release_id: ${{ needs.create-release.outputs.id }},
+                name, data: fs.readFileSync(`dist/${name}`),
+              });
+            }

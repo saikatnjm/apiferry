@@ -349,7 +349,7 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
 .url-bar .send { flex: none; }
 .req-pane, .split, .subtabs > * { min-width: 0; }
 .subtabs > * { flex: none; }
-.header { min-width: 0; overflow: hidden; }
+.header { min-width: 0; }   /* no overflow:hidden here: it clips the Workspaces and user menus */
 .tabsbar { min-width: 0; }
 
 /* ---- optional glow (Settings → Appearance). Static shadows only: no looping animation, so it costs nothing at idle. ---- */
