@@ -3,6 +3,14 @@
 Principles: **robust first, then fast and light.** Every feature ships with tests, a Fable review,
 and a benchmark check (startup, RAM, sync latency, bundle size) so we never get slower.
 
+## Next (asked 2026-12-08, for the Fable session)
+- [ ] **Standalone desktop app:** works with no server. It runs the server's code inside the app on
+      127.0.0.1 with a local SQLite database in the app's data folder and signs in by itself
+      ("Use on this computer" on the first screen). Connecting to a team server stays an option.
+- [ ] **One-click downloads:** modern Windows / macOS / Linux buttons on the site that download the
+      right installer straight from the latest published release (stable asset names).
+- [ ] Re-tag v0.1.0 to the latest code and publish the release (the old draft is from 0f445c4).
+
 ## v0.1 — core (done)
 - Postman-style UI: sidebar (Collections / Environments / History), request tabs with preview tabs,
   method + URL + Send/Save, Params / Authorization / Headers / Body / Scripts / Docs, response viewer

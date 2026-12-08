@@ -54,7 +54,9 @@
           <p>Want it running in the background and starting by itself after a reboot? Add <code>--service</code> (needs systemd, which Ubuntu, Mint, Debian and Fedora have):</p>
           <div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh -s -- --service</pre></div></li>
         <li><h3>Start it</h3><div class="cmdw"><pre class="cmd">apiferry-server</pre></div><p>It prints a local address, a <b>team address</b> to share, and a one-time <b>setup code</b>.</p></li>
-        <li><h3>Create the admin account</h3><p>Open the address, then create the first account using the setup code. That account is the admin.</p></li>
+        <li><h3>Create the admin account</h3><p>Open the address (<code>http://localhost:8080</code> on the server PC). A new server shows <b>Create the admin account</b>: enter your name, email, a password and the <b>setup code</b>. That account is the admin. With <code>--service</code> the code is in the log, not on screen:</p>
+          <div class="cmdw"><pre class="cmd">journalctl --user -u apiferry | grep "Setup code"</pre></div>
+          <p class="small">It asks you to <b>sign in</b> instead? Then this server already has accounts, for example from an earlier install, whose data is kept on update. Sign in with that admin account, or see <a href="#first-signin">First sign-in</a>.</p></li>
       </ol></div>
       <div class="ospanel" data-os="mac"><ol class="steps">
         <li><h3>Install</h3><p>Works on Apple Silicon and Intel Macs.</p><div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh</pre></div></li>
@@ -113,6 +115,7 @@
   <section id="update">
     <div class="sh rv"><p class="eyebrow">later</p><h2>Update &amp; uninstall</h2></div>
     <div class="guide-grid">
+      <div class="card rv" id="first-signin"><h3>First sign-in</h3><p class="small"><b>Create the admin account</b> appears only while the server has no accounts; it needs the setup code the server prints at start (<code>journalctl --user -u apiferry | grep "Setup code"</code> with <code>--service</code>). Then everyone else gets in through you: <b>Workspaces → + Create team</b>, then add them by email in <b>Members &amp; invites</b> (you are shown a temporary password once to pass on), or send an invite link. Already accounts there that you can't sign in to, from testing? Stop the server, move <code>apiferry.db*</code> out of the data folder, start it again, and you're back at <b>Create the admin account</b>.</p></div>
       <div class="card rv"><h3>Update the server</h3><p class="small">Run the install command again, then restart the server (with <code>--service</code> it restarts by itself). Your data stays where it is. Docker: <code>git pull &amp;&amp; docker compose up -d --build</code>.</p></div>
       <div class="card rv"><h3>Back up</h3><p class="small">Everything is one file, <code>apiferry.db</code>, in the data folder (the server prints it as <code>data:</code>): Linux <code>~/.local/share/apiferry</code>, macOS <code>~/Library/Application Support/Apiferry</code>, Windows <code>%LOCALAPPDATA%\Apiferry</code>. Copy it while the server is stopped.</p></div>
       <div class="card rv"><h3>Uninstall</h3><p class="small">With <code>--service</code>, first: <code>systemctl --user disable --now apiferry &amp;&amp; rm ~/.config/systemd/user/apiferry.service</code>. Then delete <code>apiferry-server</code> (Linux/macOS: <code>~/.local/bin</code>, Windows: <code>%LOCALAPPDATA%\Programs\Apiferry</code>) and the data folder.</p></div>
