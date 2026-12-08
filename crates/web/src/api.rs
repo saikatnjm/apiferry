@@ -21,6 +21,10 @@ impl std::fmt::Display for ApiErr {
 
 pub type Res<T> = Result<T, ApiErr>;
 
+/// The server API this app speaks (`api` in /api/info). A server from another release
+/// answers with a different number, and the sign-in screen says so.
+pub const API_LEVEL: u64 = 2;
+
 pub fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok().flatten()
 }
@@ -207,6 +211,22 @@ pub fn connect(on_msg: impl Fn(String) + 'static, on_close: impl Fn() + 'static)
     ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     ws.set_onclose(Some(on_close_cb.as_ref().unchecked_ref()));
     Some(Socket { ws, _on_open: on_open, _on_msg: on_message, _on_close: on_close_cb })
+}
+
+// ---------- small helpers that live in index.html ----------
+
+/// Call `window.<name>(...args)` if index.html defines it (notifications, the alert sound).
+/// Plain JS there keeps those browser APIs out of the WebAssembly bundle.
+pub fn js_call(name: &str, args: &[&str]) -> JsValue {
+    let Some(w) = web_sys::window() else { return JsValue::UNDEFINED };
+    let Some(f) = js_sys::Reflect::get(&w, &JsValue::from_str(name)).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok()) else {
+        return JsValue::UNDEFINED;
+    };
+    let list = js_sys::Array::new();
+    for a in args {
+        list.push(&JsValue::from_str(a));
+    }
+    f.apply(&w, &list).unwrap_or(JsValue::UNDEFINED)
 }
 
 // ---------- files ----------

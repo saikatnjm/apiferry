@@ -1,5 +1,5 @@
 //! Real-time sync. The client opens /api/ws and sends its token as the first message;
-//! after that it receives every change made in any team it belongs to, as JSON events.
+//! after that it receives every change made in any workspace it can open, as JSON events.
 //!
 //! Every 25 s the server re-checks the session (so logout / password reset / user removal
 //! cut the stream) and sends a `{"type":"ping"}` text frame, which the browser can see:
@@ -22,9 +22,10 @@ pub async fn handler(ws: WebSocketUpgrade, State(st): State<Arc<AppState>>) -> R
     ws.max_message_size(16 * 1024).on_upgrade(move |socket| run(socket, st))
 }
 
-fn teams(st: &AppState, user_id: &str) -> HashSet<String> {
+/// The workspaces the user can open: their own, and those their teams give them.
+fn workspaces(st: &AppState, user_id: &str) -> HashSet<String> {
     let c = st.conn();
-    db::teams_of(&c, user_id).map(|t| t.into_iter().map(|t| t.id).collect()).unwrap_or_default()
+    db::workspaces_of(&c, user_id).map(|w| w.into_iter().map(|w| w.id).collect()).unwrap_or_default()
 }
 
 async fn run(socket: WebSocket, st: Arc<AppState>) {
@@ -41,7 +42,7 @@ async fn run(socket: WebSocket, st: Arc<AppState>) {
     };
     // subscribe first, then read memberships, so no change slips between the two
     let mut events = st.events.subscribe();
-    let mut my_teams = teams(&st, &user.id);
+    let mut mine = workspaces(&st, &user.id);
     if tx.send(Message::Text(r#"{"type":"ready"}"#.into())).await.is_err() {
         return;
     }
@@ -55,22 +56,27 @@ async fn run(socket: WebSocket, st: Arc<AppState>) {
                     Ok(m) => m,
                     // fell behind: memberships may have changed too; client refetches everything
                     Err(RecvError::Lagged(_)) => {
-                        my_teams = teams(&st, &user.id);
+                        mine = workspaces(&st, &user.id);
                         if send(&mut tx, r#"{"type":"resync"}"#.into()).await.is_err() { break; }
                         continue;
                     }
                     Err(RecvError::Closed) => break,
                 };
-                let relevant = match &msg.event {
+                let frame = match &msg.event {
                     Event::TeamsChanged { user_ids } => {
                         if user_ids.contains(&user.id) {
-                            my_teams = teams(&st, &user.id);
-                            true
-                        } else { false }
+                            mine = workspaces(&st, &user.id);
+                            // each person hears only about themself: who else was touched
+                            // (a whole team's member ids) is not theirs to know
+                            serde_json::to_string(&Event::TeamsChanged { user_ids: vec![user.id.clone()] }).ok()
+                        } else { None }
                     }
-                    other => other.team_id().is_some_and(|t| my_teams.contains(t)),
+                    Event::ServerSettings { .. } => Some(msg.json.clone()),
+                    other => other.workspace_id().is_some_and(|w| mine.contains(w)).then(|| msg.json.clone()),
                 };
-                if relevant && send(&mut tx, msg.json.clone()).await.is_err() { break; }
+                if let Some(frame) = frame {
+                    if send(&mut tx, frame).await.is_err() { break; }
+                }
             }
             msg = rx.next() => match msg {
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,

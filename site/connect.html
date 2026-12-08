@@ -6,41 +6,48 @@
 <title>Connect to an Apiferry server — office network, internet, invites</title>
 <meta name="description" content="How to connect the Apiferry desktop app or a browser to your team's server: finding the address, invite links, firewalls, HTTPS over the internet, and fixing common problems.">
 <link rel="canonical" href="https://saikatnjm.github.io/apiferry/connect.html">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/site.css">
+<script src="assets/data.js" defer blocking="render"></script>
+<script src="assets/site.js" defer blocking="render"></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="sky" aria-hidden="true"></div>
-<nav class="top">
+<nav class="top" aria-label="Main">
   <div class="wrap">
-    <a href="index.html" style="display:flex;gap:10px;align-items:center;color:var(--text)"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
-    <div class="links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
+    <a class="brand" href="index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="connect.html" aria-current="page">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
   </div>
 </nav>
+<main class="wrap" id="main">
 
-<main class="wrap">
   <header class="page-hero">
-    <div class="eyebrow rv">Connect</div>
-    <h1 class="rv">Connect to <span class="grad">your team's server.</span></h1>
-    <p class="lead rv">Everything you need to get from "the server is running" to "the whole team is in": the address, invites, firewalls, the internet, and what to do when it doesn't connect.</p>
-    <div class="toc rv"><a href="#address">The address</a><a href="#app">Desktop app</a><a href="#browser">Browser</a><a href="#invite">Invite your team</a><a href="#lan">Office network</a><a href="#internet">Over the internet</a><a href="#ai">Claude / AI</a><a href="#trouble">Troubleshooting</a></div>
+    <p class="eyebrow">connect</p>
+    <h1>Connect to <span class="grad">your team's server.</span></h1>
+    <p class="lead">Everything you need to get from "the server is running" to "the whole team is in": the address, invites, firewalls, the internet, and what to do when it doesn't connect.</p>
+    <div class="toc"><a href="#address">The address</a><a href="#app">Desktop app</a><a href="#browser">Browser</a><a href="#invite">Invite your team</a><a href="#lan">Office network</a><a href="#internet">Over the internet</a><a href="#ai">Claude / AI</a><a href="#trouble">Troubleshooting</a></div>
   </header>
 
-  <section id="address" style="padding-top:50px">
-    <h2 class="rv">1 · Find the server address</h2>
-    <p class="sub rv">When the server starts, it prints two addresses:</p>
-    <div class="term rv"><div class="bar3"><i></i><i></i><i></i><span>server console</span></div><pre>  Apiferry server 0.1.0
+  <section id="address" class="first">
+    <div class="sh rv"><p class="eyebrow">the address</p><h2>1 · Find the server address</h2><p class="sub">When the server starts, it prints two addresses:</p></div>
+    <div class="term hud rv"><div class="tbar"><i class="led"></i><b>server console</b></div><pre class="tty">  Apiferry server 0.1.0
   data:   /home/you/.local/share/apiferry
   local:  <span class="t-us">http://localhost:8080</span>
   team:   <span class="ok">http://192.168.1.20:8080</span>   <span class="dim">&lt;- share this with your team</span>
 
   First run: open the link above and create the admin account.
   Setup code: K7MPQ2XR   <span class="dim">(asked for once, so nobody else can claim this server)</span></pre></div>
-    <p class="rv">The <b>team</b> address is the server PC's address on your network. If it changes after a reboot, ask your network admin to give that PC a fixed (reserved) address, or use one of the <a href="#internet">internet options</a>, which give you a name that never changes.</p>
+    <p class="rv after">The <b>team</b> address is the server PC's address on your network. If it changes after a reboot, ask your network admin to give that PC a fixed (reserved) address, or use one of the <a href="#internet">internet options</a>, which give you a name that never changes.</p>
   </section>
 
   <section id="app">
-    <h2 class="rv">2 · Connect the desktop app</h2>
+    <div class="sh rv"><p class="eyebrow">desktop app</p><h2>2 · Connect the desktop app</h2></div>
     <div class="card rv"><ol class="steps">
       <li><h3>Enter the server URL</h3><p>On first start, the app asks for the <b>Server URL</b>. Paste the team address, e.g. <code>http://192.168.1.20:8080</code> or <code>https://api.yourcompany.com</code>, and click <b>Connect</b>.</p></li>
       <li><h3>Sign in, or create the first account</h3><p>On a brand-new server you'll see <b>Create the admin account</b>. Enter the <b>setup code</b> from the server console. Otherwise, sign in with the account your admin created or the one you made from an invite link.</p></li>
@@ -50,55 +57,54 @@
   </section>
 
   <section id="browser">
-    <h2 class="rv">3 · Or use a browser</h2>
+    <div class="sh rv"><p class="eyebrow">browser</p><h2>3 · Or use a browser</h2></div>
     <div class="card rv"><p>Open the team address in any browser and sign in. Nothing to install.</p>
     <p class="note"><b>Good to know:</b> from the browser, requests are sent <b>by the server</b> ("Requests sent via server" in the status bar). So <code>http://localhost:3000</code> means port 3000 <b>on the server machine</b>. To test an API running on your own PC, use the desktop app, or your PC's network address instead of <code>localhost</code>.</p></div>
   </section>
 
   <section id="invite">
-    <h2 class="rv">4 · Invite your team</h2>
+    <div class="sh rv"><p class="eyebrow">invite your team</p><h2>4 · Invite your team</h2></div>
     <div class="card rv"><ol class="steps">
-      <li><h3>Create a team</h3><p><b>Workspaces → Create team workspace</b>. Your personal "My Workspace" stays private.</p></li>
-      <li><h3>Make an invite link</h3><p>In the team, click <b>👥 Invite</b>. Under <b>Invite link</b>, pick the role (Viewer, Editor or Admin) and click <b>Create invite link</b>. It's copied for you. A link works for 7 days and up to 25 people.</p></li>
-      <li><h3>Send it</h3><p>Teammates open the link in a browser, then sign in or create their account right there, and they're in. Desktop users then sign in from the app with that account.</p></li>
-      <li><h3>Manage</h3><p>Revoke a link any time. Change roles from the team dialog. Admins can also add accounts directly: user menu → <b>Users (admin)</b>.</p></li>
+      <li><h3>Create a team</h3><p><b>Workspaces → + Create team</b>. The team gets its first workspace, and you can add more, open to the whole team or private to chosen people. Your personal "My Workspace" stays yours alone.</p></li>
+      <li><h3>Add people by email</h3><p>In the team, click <b>👥 Invite</b>. Type a teammate's email and pick a role (Viewer, Editor or Admin). No account yet? As the server's admin you get one made, and you are shown a <b>temporary password once</b> to pass on. They choose their own at first sign-in.</p></li>
+      <li><h3>Or send an invite link</h3><p>In the same dialog, pick a role and click <b>Create invite link</b>. It's copied for you, and works for 7 days and up to 25 people. Teammates open it in a browser, sign in or create their account right there with their own password, and they're in. Desktop users then sign in from the app with that account. Team owners who are not the server's admin invite this way.</p></li>
+      <li><h3>Manage</h3><p>Revoke a link any time. Change roles from the team dialog. The server's admin can also add accounts directly: user menu → <b>Users (admin)</b>. Everyone changes their own name and password under <b>Account</b>.</p></li>
     </ol>
-    <p class="small">Roles: <b>Viewer</b> can read and send, <b>Editor</b> can change requests, <b>Admin</b> manages members, <b>Owner</b> owns the team.</p></div>
+    <p class="small">Roles: <b>Viewer</b> can read and send, <b>Editor</b> can change requests, <b>Admin</b> manages members and opens every workspace of the team, <b>Owner</b> owns the team.</p>
+    <p class="small"><b>Team updates:</b> a "what I changed" feed with notifications, per workspace. It is off until the server's admin switches it on in ⚙ Settings.</p></div>
   </section>
 
   <section id="lan">
-    <h2 class="rv">5 · Same office network</h2>
-    <p class="sub rv">Teammates on the same Wi-Fi or LAN connect straight to the team address. If they can't, the server PC's firewall is usually blocking port 8080. Allow it once:</p>
+    <div class="sh rv"><p class="eyebrow">office network</p><h2>5 · Same office network</h2><p class="sub">Teammates on the same Wi-Fi or LAN connect straight to the team address. If they can't, the server PC's firewall is usually blocking port 8080. Allow it once:</p></div>
     <div class="card rv">
-      <div class="ostabs" data-ostabs="fw"><button data-os="windows">🪟 Windows</button><button data-os="linux">🐧 Ubuntu / Mint</button><button data-os="mac"> macOS</button></div>
-      <div class="ospanel" data-group="fw" data-os="windows"><p>In an <b>admin</b> PowerShell on the server PC:</p><pre class="cmd">New-NetFirewallRule -DisplayName Apiferry -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow</pre><p class="small">Also make sure the network is set to <b>Private</b>, not Public, in Windows settings.</p></div>
-      <div class="ospanel" data-group="fw" data-os="linux"><p>Only needed if the firewall (ufw) is on:</p><pre class="cmd">sudo ufw allow 8080/tcp</pre></div>
-      <div class="ospanel" data-group="fw" data-os="mac"><p>Click <b>Allow</b> when macOS asks about incoming connections. If you missed it: System Settings → Network → Firewall → Options, and allow <code>apiferry-server</code>.</p></div>
+      <input class="os" type="radio" name="fw" id="fw-windows" data-os="windows" checked><input class="os" type="radio" name="fw" id="fw-linux" data-os="linux"><input class="os" type="radio" name="fw" id="fw-mac" data-os="mac"><div class="ostabs"><label for="fw-windows" data-os="windows">Windows</label><label for="fw-linux" data-os="linux">Ubuntu / Mint</label><label for="fw-mac" data-os="mac">macOS</label></div>
+      <div class="ospanel" data-os="windows"><p>In an <b>admin</b> PowerShell on the server PC:</p><div class="cmdw"><pre class="cmd ps">New-NetFirewallRule -DisplayName Apiferry -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow</pre></div><p class="small">Also make sure the network is set to <b>Private</b>, not Public, in Windows settings.</p></div>
+      <div class="ospanel" data-os="linux"><p>Only needed if the firewall (ufw) is on:</p><div class="cmdw"><pre class="cmd">sudo ufw allow 8080/tcp</pre></div></div>
+      <div class="ospanel" data-os="mac"><p>Click <b>Allow</b> when macOS asks about incoming connections. If you missed it: System Settings → Network → Firewall → Options, and allow <code>apiferry-server</code>.</p></div>
     </div>
   </section>
 
   <section id="internet">
-    <h2 class="rv">6 · Over the internet, with HTTPS (free)</h2>
-    <p class="sub rv">For teammates outside the office. Pick one. All three are free and give you HTTPS. Once you have one, start the server with <code>--host 127.0.0.1</code> so it's only reachable through it.</p>
+    <div class="sh rv"><p class="eyebrow">over the internet</p><h2>6 · Over the internet, with HTTPS (free)</h2><p class="sub">For teammates outside the office. Pick one. All three are free and give you HTTPS. Once you have one, start the server with <code>--host 127.0.0.1</code> so it's only reachable through it.</p></div>
     <div class="guide-grid">
-      <div class="card rv"><h3>☁️ Cloudflare Tunnel</h3><p class="small">No open ports and no public IP needed. Works from an office PC behind a router.</p><pre class="cmd">cloudflared tunnel --url http://localhost:8080</pre><p class="small">That gives a quick test address. For a permanent one on your own domain, see the <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md#a-cloudflare-tunnel-no-open-ports-no-public-ip-needed">guide</a>.</p></div>
-      <div class="card rv"><h3>🔒 Tailscale (private)</h3><p class="small">Team-only, nothing exposed to the public internet. Install Tailscale on the server and on each teammate's PC (free for small teams), then connect to <code>http://&lt;server-name&gt;:8080</code>.</p><pre class="cmd">tailscale serve --bg 8080</pre><p class="small">That adds HTTPS inside your tailnet.</p></div>
-      <div class="card rv"><h3>🌐 Caddy (own server)</h3><p class="small">On a VPS with a domain pointing at it, Caddy gets and renews the certificate by itself. Two lines in the Caddyfile:</p><pre class="cmd">api.example.com {
+      <div class="card rv"><h3>Cloudflare Tunnel</h3><p class="small">No open ports and no public IP needed. Works from an office PC behind a router.</p><div class="cmdw"><pre class="cmd">cloudflared tunnel --url http://localhost:8080</pre></div><p class="small">That gives a quick test address. For a permanent one on your own domain, see the <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md#a-cloudflare-tunnel-no-open-ports-no-public-ip-needed">guide</a>.</p></div>
+      <div class="card rv"><h3>Tailscale (private)</h3><p class="small">Team-only, nothing exposed to the public internet. Install Tailscale on the server and on each teammate's PC (free for small teams), then connect to <code>http://&lt;server-name&gt;:8080</code>.</p><div class="cmdw"><pre class="cmd">tailscale serve --bg 8080</pre></div><p class="small">That adds HTTPS inside your tailnet.</p></div>
+      <div class="card rv"><h3>Caddy (own server)</h3><p class="small">On a VPS with a domain pointing at it, Caddy gets and renews the certificate by itself. Two lines in the Caddyfile:</p><div class="cmdw"><pre class="cmd file">api.example.com {
     reverse_proxy 127.0.0.1:8080
-}</pre></div>
+}</pre></div></div>
     </div>
     <p class="note rv"><b>Public server checklist:</b> keep <code>--allow-signup</code> off and use invite links; always use HTTPS; listen on <code>127.0.0.1</code> behind the tunnel or proxy. Login throttling and hashed passwords and tokens are built in.</p>
   </section>
 
   <section id="ai">
-    <h2 class="rv">7 · Connect Claude and other AI tools</h2>
+    <div class="sh rv"><p class="eyebrow">Claude / AI</p><h2>7 · Connect Claude and other AI tools</h2></div>
     <div class="card rv"><p>Create a token in <b>⚙ Settings → AI / MCP · API tokens</b>. Apiferry shows the exact command, for example:</p>
-      <pre class="cmd">claude mcp add --transport http apiferry https://your-server/mcp --header "Authorization: Bearer af_…"</pre>
+      <div class="cmdw"><pre class="cmd">claude mcp add --transport http apiferry https://your-server/mcp --header "Authorization: Bearer af_…"</pre></div>
       <p class="small">More: <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">MCP guide</a>.</p></div>
   </section>
 
   <section id="trouble" class="faq">
-    <h2 class="rv">Troubleshooting</h2>
+    <div class="sh rv"><p class="eyebrow">when it doesn't connect</p><h2>Troubleshooting</h2></div>
     <details class="rv"><summary>"Can't reach the server" in the app</summary><ul>
       <li>Check the URL starts with <code>http://</code> or <code>https://</code> and includes the port (<code>:8080</code>).</li>
       <li>Open the same URL in a browser on that PC. If that fails too, it's the network, not the app.</li>
@@ -108,31 +114,24 @@
     <details class="rv"><summary>The team address changed after a reboot</summary><p>Reserve a fixed IP for the server PC in your router, or use Tailscale or Cloudflare Tunnel, which give a name that never changes.</p></details>
     <details class="rv"><summary>My request to <code>localhost</code> fails in the browser</summary><p>In the browser, requests are sent by the server, so <code>localhost</code> is the server PC. Use the desktop app, or your PC's IP address.</p></details>
     <details class="rv"><summary>I lost the setup code</summary><p>It's printed every time the server starts until the first account exists. Restart the server and look at its output (<code>journalctl --user -u apiferry</code> if you used <code>--service</code>, <code>docker compose logs</code> for Docker).</p></details>
-    <details class="rv"><summary>An empty server after starting it from another folder</summary><p>Older versions kept data in <code>apiferry-data</code> inside whichever folder you started from. Now there's one fixed folder per user (see the <code>data:</code> line). If <code>./apiferry-data</code> exists where you start it, that's still used. Or pass <code>--data</code> with the folder you want.</details>
+    <details class="rv"><summary>An empty server after starting it from another folder</summary><p>Older versions kept data in <code>apiferry-data</code> inside whichever folder you started from. Now there's one fixed folder per user (see the <code>data:</code> line). If <code>./apiferry-data</code> exists where you start it, that's still used. Or pass <code>--data</code> with the folder you want.</p></details>
     <details class="rv"><summary>I forgot my password</summary><p>An admin can reset it from <b>Users (admin)</b>. Signed in already? <b>⚙ Settings → Account → Change password</b>; that also signs out your other devices.</p></details>
     <details class="rv"><summary>"Too many attempts"</summary><p>After 10 failed sign-ins in 15 minutes, that email is paused for a while, to stop password guessing. Wait 15 minutes.</p></details>
   </section>
 
   <section>
-    <div class="eyebrow rv">Go deeper</div>
-    <h2 class="rv">Compare it <span class="grad">yourself.</span></h2>
+    <div class="sh rv"><p class="eyebrow">go deeper</p><h2>Compare it <span class="grad">yourself.</span></h2></div>
     <div class="morelinks">
-      <a class="rv" href="benchmarks.html"><b>📊 Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
-      <a class="rv" href="vs-postman.html"><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
-      <a class="rv" href="vs-insomnia.html"><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
-      <a class="rv" href="why-rust.html"><b>🦀 Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
+      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
+      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
+      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
     </div>
   </section>
 </main>
-<div class="wrap">
-  <footer>
-    <span><a href="https://github.com/saikatnjm/apiferry">GitHub</a> · <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a> · <a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a></span>
-    <span>🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</span>
-    <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a>
-  </footer>
-</div>
-<script src="assets/data.js"></script>
-<script src="assets/site.js"></script>
-
+<footer class="wrap">
+  <p class="sbar"><b>NORMAL</b><span>connect.html</span><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a></p>
+  <p class="legal">🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+</footer>
 </body>
 </html>

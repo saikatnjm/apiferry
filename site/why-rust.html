@@ -6,116 +6,104 @@
 <title>Why Rust — how Apiferry stays this light</title>
 <meta name="description" content="No bundled browser, no garbage collector, one 13 MB binary. How Rust makes Apiferry fast and light.">
 <link rel="canonical" href="https://saikatnjm.github.io/apiferry/why-rust.html">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/site.css">
+<script src="assets/data.js" defer blocking="render"></script>
+<script src="assets/site.js" defer blocking="render"></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="sky" aria-hidden="true"></div>
-<nav class="top">
+<nav class="top" aria-label="Main">
   <div class="wrap">
-    <a href="index.html" style="display:flex;gap:10px;align-items:center;color:var(--text)"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
-    <div class="links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
+    <a class="brand" href="index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html" aria-current="page">Why Rust</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
   </div>
 </nav>
+<main class="wrap num" id="main">
 
-<main class="wrap">
   <header class="page-hero">
-    <span class="crab rv">🦀 Rust, end to end</span>
-    <h1 class="rv">Fast isn't a feature we added. <span class="grad">It's what it's made of.</span></h1>
-    <p class="lead rv">The server, the sync engine, the importers and the user interface are all written in Rust. Here's what that buys you.</p>
+    <p class="eyebrow">Rust, end to end</p>
+    <h1>Fast isn't a feature we added. <span class="grad">It's what it's made of.</span></h1>
+    <p class="lead">The server, the sync engine, the importers and the user interface are all written in Rust. Here's what that buys you.</p>
   </header>
-  <section style="padding-top:50px">
+  <section class="first">
+    <div class="sh rv"><p class="eyebrow">what Rust buys you</p></div>
     <div class="features">
-      <div class="feature rv"><div class="ic">🧹</div><h3>No garbage collector</h3><p>Rust frees memory the moment it's no longer used. No GC heaps growing in the background, no pauses while you type.</p></div>
-      <div class="feature rv"><div class="ic">🖥️</div><h3>No bundled browser</h3><p>The desktop app uses the web engine already on your OS (Tauri). Electron apps ship their own Chromium in every install.</p></div>
-      <div class="feature rv"><div class="ic">🧩</div><h3>UI in WebAssembly</h3><p>The interface is Rust compiled to WebAssembly (Leptos): about 0.5 MB gzipped, with fine-grained updates instead of re-rendering whole screens.</p></div>
-      <div class="feature rv"><div class="ic">📦</div><h3>One 13 MB file</h3><p>The server, the web app and the database engine (SQLite) are one binary. No Node, no PostgreSQL, no Docker required.</p></div>
-      <div class="feature rv"><div class="ic">⚙️</div><h3>Async all the way</h3><p>Tokio and Axum handle thousands of connections on a couple of threads. Saves reach teammates in about 2 ms.</p></div>
-      <div class="feature rv"><div class="ic">🛡️</div><h3>Memory safe</h3><p>Whole classes of crashes and security bugs (use-after-free, data races) are ruled out by the compiler before the app ever runs.</p></div>
+      <div class="feature rv"><h3>No garbage collector</h3><p>Rust frees memory the moment it's no longer used. No GC heaps growing in the background, no pauses while you type.</p></div>
+      <div class="feature rv"><h3>No bundled browser</h3><p>The desktop app uses the web engine already on your OS (Tauri). Electron apps ship their own Chromium in every install.</p></div>
+      <div class="feature rv"><h3>UI in WebAssembly</h3><p>The interface is Rust compiled to WebAssembly (Leptos): about 0.5 MB gzipped, with fine-grained updates instead of re-rendering whole screens.</p></div>
+      <div class="feature rv"><h3>One 13 MB file</h3><p>The server, the web app and the database engine (SQLite) are one binary. No Node, no PostgreSQL, no Docker required.</p></div>
+      <div class="feature rv"><h3>Async all the way</h3><p>Tokio and Axum handle thousands of connections on a couple of threads. Saves reach teammates in about 2 ms.</p></div>
+      <div class="feature rv"><h3>Memory safe</h3><p>Whole classes of crashes and security bugs (use-after-free, data races) are ruled out by the compiler before the app ever runs.</p></div>
     </div>
   </section>
   <section>
-    <h2 class="rv">What you're running</h2>
+    <div class="sh rv"><p class="eyebrow">the stack</p><h2>What you're running</h2></div>
     <div class="stacks">
-      <div class="card stack rv"><h3>Electron client</h3>
-        <div class="layer">Bundled Chromium <span>per app</span></div>
-        <div class="layer">Node.js main process <span>GC</span></div>
-        <div class="layer">Renderer + GPU + utility processes <span>GC each</span></div>
-        <div class="layer">Large JS bundle <span>parsed at start</span></div>
-        <div class="total">Postman: <span data-v="disk:Postman:0"></span> MB · Insomnia: <span data-v="disk:Insomnia:0"></span> MB on disk</div>
-      </div>
-      <div class="card stack us rv"><h3 class="grad">Apiferry</h3>
-        <div class="layer">OS web engine <span>shared, already installed</span></div>
-        <div class="layer">Rust core <span>no GC</span></div>
-        <div class="layer">WebAssembly UI <span>0.5 MB gz</span></div>
-        <div class="layer">Embedded SQLite <span>no DB server</span></div>
-        <div class="total grad">Apiferry: <span data-v="disk::0"></span> MB on disk</div>
-      </div>
+      <div class="term stack hud rv"><div class="tbar"><i class="led"></i><h3>Electron client</h3></div><ul class="tree"><li><span>Bundled Chromium</span><i></i><span>per app</span></li><li><span>Node.js main process</span><i></i><span>GC</span></li><li><span>Renderer + GPU + utility processes</span><i></i><span>GC each</span></li><li><span>Large JS bundle</span><i></i><span>parsed at start</span></li></ul><p class="sbar"><b>ELECTRON</b><span>Postman: <span data-v="disk:Postman:0">—</span> MB · Insomnia: <span data-v="disk:Insomnia:0">—</span> MB on disk</span></p></div>
+      <div class="term stack us hud rv"><div class="tbar"><i class="led"></i><h3>Apiferry</h3></div><ul class="tree"><li><span>OS web engine</span><i></i><span>shared, already installed</span></li><li><span>Rust core</span><i></i><span>no GC</span></li><li><span>WebAssembly UI</span><i></i><span>0.5 MB gz</span></li><li><span>Embedded SQLite</span><i></i><span>no DB server</span></li></ul><p class="sbar"><b>RUST</b><span>Apiferry: <span data-v="disk::0">—</span> MB on disk</span></p></div>
     </div>
   </section>
   <section>
-    <h2 class="rv">A taste of the code</h2>
-    <p class="sub rv">Saving a request: check the revision, write, broadcast. No framework magic.</p>
-<pre class="code rv"><span class="cm">// crates/server/src/api.rs: update_item (trimmed). A stale save is refused,
-// never silently overwritten, and the change is pushed to the whole team.</span>
+    <div class="sh rv"><p class="eyebrow">crates/server/src/api.rs</p><h2>A taste of the code</h2><p class="sub">Saving a request: check the revision, write, broadcast. No framework magic.</p></div>
+    <div class="term hud rv"><div class="tbar"><i class="led"></i><b>crates/server/src/api.rs</b><span>update_item (trimmed)</span></div><pre class="code" tabindex="0"><span class="cm">// crates/server/src/api.rs: update_item (trimmed). A stale save is refused,
+// never silently overwritten, and the change is pushed to everyone in the workspace.</span>
 <span class="kw">if</span> !b.force &amp;&amp; b.base_rev.is_some_and(|r| r != cur.rev) {
     <span class="kw">return</span> <span class="ty">Err</span>(<span class="ty">ApiError</span>::conflict(json!(cur)));   <span class="cm">// "Use theirs / Keep mine"</span>
 }
 next.rev = cur.rev + <span class="st">1</span>;
 db::save_item(&amp;c, &amp;next)?;
-st.emit(<span class="ty">Event</span>::ItemUpserted { team_id, item: next.clone() });  <span class="cm">// WebSocket broadcast</span>
-<span class="ty">Ok</span>(<span class="ty">Json</span>(next))</pre>
+st.emit(<span class="ty">Event</span>::ItemUpserted { workspace_id, item: next.clone() });  <span class="cm">// WebSocket broadcast</span>
+<span class="ty">Ok</span>(<span class="ty">Json</span>(next))</pre></div>
   </section>
   <section>
-    <h2 class="rv">Where the desktop memory goes</h2>
-    <p class="sub rv">Most of it is the operating system's own web engine. Apiferry itself is a few megabytes.</p>
-    <div class="card rv" id="breakdown"></div>
+    <div class="sh rv"><p class="eyebrow">memory breakdown</p><h2>Where the desktop memory goes</h2><p class="sub">Most of it is the operating system's own web engine. Apiferry itself is a few megabytes.</p></div>
+    <div class="card hud rv" id="breakdown"><div class="bd"><span class="n" data-f="k">System web engine (WebKitGTK, shared with Tauri)</span><span class="rail"><i class="b"></i></span><span class="v"><span data-f="v">—</span> MB</span></div><div class="bd"><span class="n" data-f="k">Web engine network process</span><span class="rail"><i class="b"></i></span><span class="v"><span data-f="v">—</span> MB</span></div><div class="bd"><span class="n" data-f="k">Python test window (stand-in for the Tauri shell)</span><span class="rail"><i class="b"></i></span><span class="v"><span data-f="v">—</span> MB</span></div><div class="bd us"><span class="n" data-f="k">Apiferry server (Rust)</span><span class="rail"><i class="b"></i></span><span class="v"><span data-f="v">—</span> MB</span></div></div>
   </section>
 
   <section>
-    <div class="eyebrow rv">Go deeper</div>
-    <h2 class="rv">Compare it <span class="grad">yourself.</span></h2>
+    <div class="sh rv"><p class="eyebrow">go deeper</p><h2>Compare it <span class="grad">yourself.</span></h2></div>
     <div class="morelinks">
-      <a class="rv" href="benchmarks.html"><b>📊 Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
-      <a class="rv" href="vs-postman.html"><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
-      <a class="rv" href="vs-insomnia.html"><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
-      <a class="rv" href="why-rust.html"><b>🦀 Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
+      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
+      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
+      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
     </div>
   </section>
   <section id="get">
-    <div class="eyebrow rv">Free. Really.</div>
-    <h2 class="rv">Try it in <span class="grad">one command.</span></h2>
+    <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it in <span class="grad">one command.</span></h2></div>
     <div class="setup">
-      <div class="term rv"><div class="bar3"><i></i><i></i><i></i><span>~/apiferry</span></div><pre data-term="setup"></pre></div>
+      <div class="term hud rv"><div class="tbar"><i class="led"></i><b>~/apiferry</b></div><pre class="tty" data-term="setup"><span class="l p">❯ ./apiferry-server</span>
+
+<span class="l ">  Apiferry server 0.1.0</span>
+<span class="l ">  local:  http://localhost:8080</span>
+<span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
+<span class="l ok">  ✓ ready in 12 ms · 9 MB of RAM · one 13 MB file</span>
+
+<span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
+<span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
+<span class="l p">❯ <span class="caret"></span></span></pre></div>
       <div class="rv">
-        <ul>
+        <ul class="pts">
           <li><b>Alone?</b> Run it on your own PC. Nothing leaves your machine.</li>
           <li><b>Team?</b> Run it on any box, even a Raspberry Pi, and invite people with a link.</li>
           <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
           <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
         </ul>
-        <div class="cta" style="justify-content:flex-start"><a class="btn primary" href="install.html">Install guide</a><a class="btn" href="connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
+        <div class="cta"><a class="btn primary" href="install.html">Install guide</a><a class="btn" href="connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
       </div>
     </div>
   </section>
 </main>
-<div class="wrap">
-  <footer>
-    <span><a href="https://github.com/saikatnjm/apiferry">GitHub</a> · <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a> · <a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a></span>
-    <span>🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</span>
-    <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a>
-  </footer>
-</div>
-<script src="assets/data.js"></script>
-<script src="assets/site.js"></script>
-<script>window.TERMS = Object.assign(window.TERMS || {}, { setup: [
-  ["p", "❯ ./apiferry-server"], ["dim", ""],
-  ["", "  Apiferry server 0.1.0"],
-  ["", "  local:  http://localhost:8080"],
-  ["", "  team:   http://192.168.1.20:8080   <- share this"],
-  ["ok", "  ✓ ready in 12 ms · 9 MB of RAM · one 13 MB file"], ["dim", ""],
-  ["p", "❯ cloudflared tunnel --url http://localhost:8080"],
-  ["ok", "  ✓ https://your-team.trycloudflare.com  (free HTTPS)"],
-]});</script>
+<footer class="wrap">
+  <p class="sbar"><b>NORMAL</b><span>why-rust.html</span><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a></p>
+  <p class="legal">🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+</footer>
 </body>
 </html>

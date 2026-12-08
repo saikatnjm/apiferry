@@ -1,0 +1,105 @@
+# Teams, workspaces and team updates
+
+Apiferry is organised the way Postman is, so nobody has to relearn anything:
+
+- A **team** is a group of people.
+- A **workspace** holds collections and environments. A team can have as many workspaces as it likes.
+- Everyone also has **personal** workspaces that only they can open.
+
+Everything on this page is in the **Workspaces** menu at the top left.
+
+## Workspaces
+
+| Kind | Icon | Who can open it |
+|---|---|---|
+| Personal | 👤 | Only you |
+| Team | 👥 | Everyone in the team, with their team role |
+| Private | 🔒 | The people you add to it, plus the team's admins and owners |
+
+- **New workspace:** Workspaces → **+ New workspace**, under "Personal" or under a team. Tick
+  **Private** to choose who gets in.
+- **Share a personal workspace:** open it, click **👥 Share** (or Workspaces → **Workspace settings…**)
+  and move it into a team. Its collections and environments come along. You can move it back later.
+- **Private workspace:** in Workspace settings, add teammates and give each one a role there.
+  A role given in the workspace can be higher than the person's team role.
+- You always keep at least one personal workspace. If you move your last one into a team,
+  a fresh "My Workspace" appears.
+
+## Teams
+
+- **Create a team:** Workspaces → **+ Create team**. You become its owner and it gets a first workspace.
+  Anyone can create a team (an admin can switch that off with `APIFERRY_USERS_CREATE_TEAMS=0`).
+- **Add people by email:** Workspaces → the team's **Members & invites** (or **👥 Invite** at the top).
+  Type an email and pick a role.
+  - The email already has an account: the person is added and sees the team at once.
+  - It has no account yet and you are the **server's admin**: Apiferry creates one and shows you
+    a **temporary password once**. Pass it on. At first sign-in the person must choose their own
+    password.
+  - It has no account yet and you are not the server's admin: send an invite link instead, or
+    ask the admin to create the account. (Only the server's admin makes accounts for other
+    people, so nobody can hold the password to someone else's address.)
+- **Invite link:** in the same dialog, pick a role and click **Create invite link**. It works for
+  7 days and up to 25 people. Whoever opens it signs in, or creates an account right there with
+  a password of their own, and joins the team. Revoke it at any time.
+  - A link only adds people. It never changes the role of someone who is already in the team.
+  - Someone who left the team or was removed can't come back with a link. An admin adds them again.
+  - A link stops working when the person who made it leaves the team or is no longer an admin.
+- **Leave or remove:** in the members list. A person who leaves a team loses its workspaces,
+  including private ones they created (the team keeps them).
+
+### Roles
+
+| Role | Can |
+|---|---|
+| Viewer | Open and send requests |
+| Editor | Change requests, collections and environments; create workspaces in the team |
+| Admin | Add and remove people, change roles, open every workspace of the team, rename the team |
+| Owner | Everything, including deleting the team. A team always has at least one owner |
+
+Nobody can give a role higher than their own. A team belongs to its owners: the server's admin
+manages accounts, and cannot open or delete a team they are not part of.
+
+## Your account
+
+User menu (your initial, top right) → **Account (name, password)**: change your name or your
+password. Changing the password signs your other devices out.
+
+The server's admin can also add accounts and reset passwords in **Users (admin)**. After a reset
+the person signs in with the password the admin set, then chooses their own. A reset signs the
+person out everywhere and removes their API tokens.
+
+While an account still has a password someone else chose, it can't create API tokens.
+
+## Team updates
+
+When someone changes an API, the team needs to hear about it. Instead of writing in a separate
+chat channel, post it where the request is.
+
+Team updates are **off** until the server's admin switches them on: ⚙ **Settings → Team updates
+on this server**. Then:
+
+- **🔔** at the top opens the updates of the open workspace. Write a note and press Enter.
+- **🔔 Notify team** next to Save posts an update about the request you have open. Teammates
+  click it to open that request.
+- Unread counts show on the bell and next to each workspace in the Workspaces menu.
+- Each person chooses how to be told, in ⚙ Settings: a **system notification** when Apiferry is
+  in the background, and a short **sound**. The window title also shows the unread count.
+- Updates stay inside their workspace: a private workspace's updates reach only its people.
+- You can delete your own posts; admins and owners can delete any post in their workspace.
+- AI assistants can post too, with the `notify_team` tool. See [AI / MCP](mcp.md).
+
+It is a feed for "I changed this", not a chat app: no threads, no direct messages. The newest
+500 posts per workspace are kept.
+
+## Autosave
+
+⚙ **Settings → Autosave**. Off by default, so saving works like Postman (Ctrl+S).
+
+When it is on, changes to requests, collections and environments save by themselves after the
+**Autosave delay** (0.5 to 600 seconds after your last change; 2 seconds unless you change it).
+
+- A short delay keeps teammates current. A long one means fewer saves while you type.
+- If a teammate saved a newer version while you were editing, autosave stops for that item and
+  tells you. Your edits are kept, and only a manual Save overwrites theirs.
+- Offline, it waits and saves when the connection is back.
+- A new request that has no place yet is not autosaved: save it once into a collection first.

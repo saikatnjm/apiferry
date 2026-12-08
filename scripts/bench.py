@@ -7,7 +7,7 @@ Measures: startup time, idle memory, importing a 5,000-request collection, loadi
 workspace snapshot, the save -> other client latency over WebSocket, and memory under that load.
 Uses only the Python standard library (WebSocket client is minimal and local-only).
 """
-import base64, json, os, socket, subprocess, sys, tempfile, time, urllib.request
+import base64, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.request
 
 BIN = sys.argv[1] if len(sys.argv) > 1 else "target/release/apiferry-server"
 PORT = 18555
@@ -83,8 +83,9 @@ class WS:
 
 def main():
     data = tempfile.mkdtemp(prefix="af-bench-")
+    log = open(os.path.join(data, "server.log"), "w+")
     t0 = time.perf_counter()
-    proc = subprocess.Popen([BIN, "--port", str(PORT), "--host", "127.0.0.1", "--data", data], stdout=subprocess.DEVNULL)
+    proc = subprocess.Popen([BIN, "--port", str(PORT), "--host", "127.0.0.1", "--data", data], stdout=log, stderr=subprocess.STDOUT)
     while True:
         try:
             req("GET", "/info")
@@ -94,8 +95,17 @@ def main():
     startup = (time.perf_counter() - t0) * 1000
     try:
         idle = rss_mb(proc.pid)
-        a = req("POST", "/auth/register", {"name": "A", "email": "a@bench.test", "password": "benchpass1"})["token"]
-        tid = req("GET", "/me", token=a)["teams"][0]["id"]
+        # the first account needs the setup code the server prints
+        code = None
+        for _ in range(200):
+            log.seek(0)
+            m = re.search(r"Setup code:\s*(\S+)", log.read())
+            if m:
+                code = m.group(1)
+                break
+            time.sleep(0.01)
+        a = req("POST", "/auth/register", {"name": "A", "email": "a@bench.test", "password": "benchpass1", "setup_code": code})["token"]
+        wid = req("GET", "/me", token=a)["workspaces"][0]["id"]
 
         # 5,000 requests in 50 folders
         folders = [{"name": f"Folder {f}", "item": [
@@ -105,11 +115,11 @@ def main():
             for i in range(100)]} for f in range(50)]
         col = {"info": {"name": "Big", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}, "item": folders}
         t = time.perf_counter()
-        req("POST", f"/teams/{tid}/import", {"text": json.dumps(col)}, a)
+        req("POST", f"/workspaces/{wid}/import", {"text": json.dumps(col)}, a)
         imp = (time.perf_counter() - t) * 1000
 
         t = time.perf_counter()
-        snap = req("GET", f"/teams/{tid}/snapshot", token=a)
+        snap = req("GET", f"/workspaces/{wid}/snapshot", token=a)
         snap_ms = (time.perf_counter() - t) * 1000
         n_items = len(snap["items"])
 
@@ -141,6 +151,8 @@ def main():
     finally:
         proc.terminate()
         proc.wait()
+        log.close()
+        shutil.rmtree(data, ignore_errors=True)
 
 
 if __name__ == "__main__":

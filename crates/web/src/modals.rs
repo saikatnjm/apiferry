@@ -1,4 +1,4 @@
-//! Dialogs: New, Import, Rename, Confirm, Save As, Team members, Users (admin), Settings.
+//! Dialogs: New, Import, Rename, Confirm, Save As, teams and workspaces, Users (admin), Account, Settings.
 use crate::api;
 use crate::store::*;
 use apiferry_core::*;
@@ -11,9 +11,9 @@ pub fn Modals() -> impl IntoView {
     let s = store();
     view! {
         {move || s.modal.get().map(|m| {
-            let wide = matches!(m, Modal::Team | Modal::Users | Modal::Import | Modal::SaveAs { .. });
+            let wide = matches!(m, Modal::Team { .. } | Modal::Workspace { .. } | Modal::Users | Modal::Import | Modal::SaveAs { .. });
             // dialogs that are about typing a name: cursor in the field, text selected (like Postman)
-            let focus_first = matches!(m, Modal::NewTeam | Modal::Rename { .. } | Modal::SaveAs { .. });
+            let focus_first = matches!(m, Modal::NewTeam | Modal::NewWorkspace { .. } | Modal::Rename { .. } | Modal::SaveAs { .. });
             let el = NodeRef::<leptos::html::Div>::new();
             Effect::new(move |_| {
                 if let (true, Some(d)) = (focus_first, el.get()) {
@@ -28,7 +28,7 @@ pub fn Modals() -> impl IntoView {
             view! {
                 <div class="modal-backdrop" on:mousedown=move |ev| {
                     // close when clicking the backdrop itself
-                    if ev.target() == ev.current_target() { s.modal.set(None) }
+                    if ev.target() == ev.current_target() { close() }
                 }>
                     <div class="modal" class:wide=wide node_ref=el>
                         {match m {
@@ -37,11 +37,14 @@ pub fn Modals() -> impl IntoView {
                             Modal::Rename { kind, id, name } => view! { <RenameDialog kind=kind id=id name=name /> }.into_any(),
                             Modal::Confirm { title, body, action } => view! { <ConfirmDialog title=title body=body action=action /> }.into_any(),
                             Modal::SaveAs { tab } => view! { <SaveAsDialog tab=tab /> }.into_any(),
-                            Modal::Team => view! { <TeamDialog /> }.into_any(),
+                            Modal::Team { id } => view! { <TeamDialog id=id /> }.into_any(),
                             Modal::NewTeam => view! { <NewTeamDialog /> }.into_any(),
+                            Modal::NewWorkspace { team } => view! { <NewWorkspaceDialog team=team /> }.into_any(),
+                            Modal::Workspace { id } => view! { <WorkspaceDialog id=id /> }.into_any(),
                             Modal::Users => view! { <UsersDialog /> }.into_any(),
                             Modal::Settings => view! { <SettingsDialog /> }.into_any(),
                             Modal::Shortcuts => view! { <ShortcutsDialog /> }.into_any(),
+                            Modal::Account => view! { <AccountDialog /> }.into_any(),
                         }}
                     </div>
                 </div>
@@ -50,8 +53,27 @@ pub fn Modals() -> impl IntoView {
     }
 }
 
+/// Close the dialog. The one exception: "choose your own password" stays until it is done.
 fn close() {
-    store().modal.set(None);
+    let s = store();
+    if !s.must_change() {
+        s.modal.set(None);
+    }
+}
+
+/// A password the server made for a new account: shown once, for the admin to pass on.
+#[component]
+fn TempPassword(email: String, password: String) -> impl IntoView {
+    let pw = password.clone();
+    view! {
+        <div class="secret-box">
+            <p><b>{format!("Account created for {email}.")}</b>" Pass on this temporary password yourself; it is shown only now. They choose their own at first sign-in."</p>
+            <div class="inline invite-link">
+                <input readonly class="wide code-font" prop:value=password on:focus=move |ev| { let i: web_sys::HtmlInputElement = event_target(&ev); i.select() } />
+                <button type="button" class="btn" on:click=move |_| { let p = pw.clone(); spawn_local(async move { if api::copy_text(p).await { store().toast("Copied") } }) }>"Copy"</button>
+            </div>
+        </div>
+    }
 }
 
 #[component]
@@ -96,15 +118,15 @@ fn ImportDialog() -> impl IntoView {
 
     // (label, text, is_link): a link is fetched by the server (spec URL or Swagger UI page).
     let run = move |texts: Vec<(String, String, bool)>| {
-        let Some(tid) = s.team_id.get_untracked() else { return };
+        let Some(tid) = s.workspace_id.get_untracked() else { return };
         busy.set(true);
         spawn_local(async move {
             let mut out = vec![];
             for (name, t, link) in texts {
                 let res = if link {
-                    api::post::<serde_json::Value>(&format!("/teams/{tid}/import-url"), &serde_json::json!({ "url": t.trim() })).await
+                    api::post::<serde_json::Value>(&format!("/workspaces/{tid}/import-url"), &serde_json::json!({ "url": t.trim() })).await
                 } else {
-                    api::post::<serde_json::Value>(&format!("/teams/{tid}/import"), &serde_json::json!({ "text": t })).await
+                    api::post::<serde_json::Value>(&format!("/workspaces/{tid}/import"), &serde_json::json!({ "text": t })).await
                 };
                 match res {
                     Ok(v) => {
@@ -309,10 +331,10 @@ fn SaveAsDialog(tab: u64) -> impl IntoView {
                 ev.prevent_default();
                 let n = new_col.get_untracked();
                 if n.trim().is_empty() { return }
-                let Some(tid) = s.team_id.get_untracked() else { return };
+                let Some(tid) = s.workspace_id.get_untracked() else { return };
                 spawn_local(async move {
-                    match api::post::<Collection>(&format!("/teams/{tid}/collections"), &serde_json::json!({ "name": n })).await {
-                        Ok(c) => { target.set(Some((c.id.clone(), None))); s.apply(Event::CollectionUpserted { team_id: tid, collection: c }); new_col.set(String::new()) }
+                    match api::post::<Collection>(&format!("/workspaces/{tid}/collections"), &serde_json::json!({ "name": n })).await {
+                        Ok(c) => { target.set(Some((c.id.clone(), None))); s.apply(Event::CollectionUpserted { workspace_id: tid, collection: c }); new_col.set(String::new()) }
                         Err(e) => s.error(e.msg),
                     }
                 });
@@ -332,20 +354,20 @@ fn SaveAsDialog(tab: u64) -> impl IntoView {
 
 const ROLES: [(&str, &str); 4] = [("viewer", "Viewer — can view and send"), ("editor", "Editor — can edit"), ("admin", "Admin — can manage members"), ("owner", "Owner")];
 
+/// A team: its people (add by email, invite links, roles), its workspaces, its name.
 #[component]
-fn TeamDialog() -> impl IntoView {
+fn TeamDialog(id: String) -> impl IntoView {
     let s = store();
+    let tid = StoredValue::new(id);
+    let team = Memo::new(move |_| s.team(&tid.get_value()));
     let members = RwSignal::new(Vec::<Member>::new());
     let email = RwSignal::new(String::new());
     let role = RwSignal::new("editor".to_string());
-    let team = move || {
-        let tid = s.team_id.get();
-        s.me.with(|m| m.as_ref().and_then(|m| m.teams.iter().find(|t| Some(&t.id) == tid.as_ref()).cloned()))
-    };
-    let can_manage = move || team().is_some_and(|t| t.role.can_manage());
-    let tid = move || s.team_id.get_untracked().unwrap_or_default();
+    // (email, temporary password) of an account that adding by email just created
+    let fresh = RwSignal::new(None::<(String, String)>);
+    let can_manage = move || team.get().is_some_and(|t| t.role.can_manage());
     let load = move || {
-        let tid = tid();
+        let tid = tid.get_value();
         spawn_local(async move {
             match api::get::<Vec<Member>>(&format!("/teams/{tid}/members")).await {
                 Ok(m) => members.set(m),
@@ -354,19 +376,41 @@ fn TeamDialog() -> impl IntoView {
         });
     };
     load();
-    let me_id = move || s.me.with_untracked(|m| m.as_ref().map(|m| m.user.id.clone()).unwrap_or_default());
-    let team_name = RwSignal::new(team().map(|t| t.name).unwrap_or_default());
+    let me_id = StoredValue::new(s.my_id());
+    let team_name = RwSignal::new(team.get_untracked().map(|t| t.name).unwrap_or_default());
+    // this team's workspaces that I can open
+    let workspaces = move || {
+        s.me.with(|m| m.as_ref().map(|m| m.workspaces.iter().filter(|w| w.team_id.as_deref() == Some(tid.get_value().as_str())).cloned().collect::<Vec<_>>()).unwrap_or_default())
+    };
+    // leaving or deleting the team takes the open workspace with it: that is no surprise
+    let losing_open = move || {
+        if s.workspace_untracked().is_some_and(|w| w.team_id.as_deref() == Some(tid.get_value().as_str())) {
+            s.leaving_workspace();
+        }
+    };
     view! {
-        <ModalHead title=format!("Team: {}", team().map(|t| t.name).unwrap_or_default()) />
+        <ModalHead title=format!("Team: {}", team.get_untracked().map(|t| t.name).unwrap_or_default()) />
         <div class="modal-body">
+            <Show when=move || team.get().is_none()>
+                <p class="muted">"You are no longer in this team."</p>
+            </Show>
             <Show when=can_manage>
                 <form class="inline" on:submit=move |ev| {
                     ev.prevent_default();
                     let body = serde_json::json!({ "email": email.get_untracked(), "role": role.get_untracked() });
-                    let tid = tid();
+                    let tid = tid.get_value();
                     spawn_local(async move {
                         match api::post::<serde_json::Value>(&format!("/teams/{tid}/members"), &body).await {
-                            Ok(_) => { email.set(String::new()); s.toast("Member added"); load() }
+                            Ok(v) => {
+                                let made = v.get("temp_password").and_then(|p| p.as_str()).map(|p| p.to_string());
+                                let who = v.pointer("/user/email").and_then(|e| e.as_str()).unwrap_or_default().to_string();
+                                match made {
+                                    Some(pw) => fresh.set(Some((who, pw))),
+                                    None => { fresh.set(None); s.toast("Added to the team") }
+                                }
+                                email.set(String::new());
+                                load()
+                            }
                             Err(e) => s.error(e.msg),
                         }
                     });
@@ -377,25 +421,32 @@ fn TeamDialog() -> impl IntoView {
                     </select>
                     <button class="btn primary" type="submit">"Add to team"</button>
                 </form>
-                <p class="muted small">"Adding by email needs an existing account. Or share an invite link: people create their own account and join."</p>
-                <InviteLinks />
+                // (making an account for someone is a server admin's job; everyone else invites)
+                <p class="muted small">{move || if s.me.with(|m| m.as_ref().is_some_and(|m| m.user.is_admin)) {
+                    "No account for that email yet? One is created, with a temporary password for you to pass on. Or share an invite link and people sign up themselves."
+                } else {
+                    "For people who already have an account on this server. Anyone else joins with an invite link (below) and chooses their own password."
+                }}</p>
+                {move || fresh.get().map(|(em, pw)| view! { <TempPassword email=em password=pw /> })}
+                <InviteLinks team=tid.get_value() />
             </Show>
+            <div class="sub-label">"Members"</div>
             <table class="kv readonly members">
-                <thead><tr><th>"Name"</th><th>"Email"</th><th>"Role"</th><th></th></tr></thead>
+                <thead><tr><th>"Name"</th><th>"Email"</th><th>"Role in the team"</th><th></th></tr></thead>
                 <tbody>
-                    <For each=move || members.get() key=|m| (m.user_id.clone(), m.role) let:m>
+                    <For each=move || members.get() key=|m| (m.user_id.clone(), m.role, m.name.clone()) let:m>
                         {
                             let uid = StoredValue::new(m.user_id.clone());
-                            let is_me = m.user_id == me_id();
+                            let is_me = m.user_id == me_id.get_value();
                             view! {
                                 <tr>
-                                    <td>{m.name.clone()}{is_me.then(|| " (you)")}</td>
+                                    <td>{m.name.clone()}{is_me.then_some(" (you)")}</td>
                                     <td>{m.email.clone()}</td>
                                     <td>
                                         <select disabled=move || !can_manage() prop:value=m.role.as_str()
                                             on:change=move |ev| {
                                                 let body = serde_json::json!({ "role": event_target_value(&ev) });
-                                                let path = format!("/teams/{}/members/{}", tid(), uid.get_value());
+                                                let path = format!("/teams/{}/members/{}", tid.get_value(), uid.get_value());
                                                 spawn_local(async move {
                                                     if let Err(e) = api::put::<serde_json::Value>(&path, &body).await { s.error(e.msg) }
                                                     load();
@@ -407,10 +458,14 @@ fn TeamDialog() -> impl IntoView {
                                     <td>
                                         <Show when=move || can_manage() || is_me>
                                             <button class="btn small danger" on:click=move |_| {
-                                                let path = format!("/teams/{}/members/{}", tid(), uid.get_value());
+                                                let path = format!("/teams/{}/members/{}", tid.get_value(), uid.get_value());
+                                                if is_me {
+                                                    if !window().confirm_with_message("Leave this team? You lose its workspaces.").unwrap_or(false) { return }
+                                                    losing_open();
+                                                }
                                                 spawn_local(async move {
                                                     match api::del(&path).await {
-                                                        Ok(_) => { if is_me { close() } else { load() } }
+                                                        Ok(_) => { if is_me { s.modal.set(None) } else { load() } }
                                                         Err(e) => s.error(e.msg),
                                                     }
                                                 });
@@ -423,11 +478,35 @@ fn TeamDialog() -> impl IntoView {
                     </For>
                 </tbody>
             </table>
+            <div class="sub-label">"Workspaces of this team"</div>
+            <table class="kv readonly fit">
+                <tbody>
+                    {move || workspaces().into_iter().map(|w| {
+                        let (id, id2) = (w.id.clone(), w.id.clone());
+                        view! {
+                            <tr>
+                                <td>{if w.private { "🔒 " } else { "👥 " }}{w.name.clone()}</td>
+                                <td>{if w.private { "Private: only the people added to it" } else { "Everyone in the team" }}</td>
+                                <td class="actions">
+                                    <button class="btn small" on:click=move |_| s.switch_workspace(id.clone())>"Open"</button>
+                                    <button class="btn small" on:click=move |_| s.modal.set(Some(Modal::Workspace { id: id2.clone() }))>"Settings"</button>
+                                </td>
+                            </tr>
+                        }
+                    }).collect_view()}
+                </tbody>
+            </table>
+            <div class="inline">
+                <Show when=move || team.get().is_some_and(|t| t.role.can_edit())>
+                    <button class="btn" on:click=move |_| s.modal.set(Some(Modal::NewWorkspace { team: Some(tid.get_value()) }))>"+ New workspace"</button>
+                </Show>
+                <span class="muted small">"Your own workspace joins a team from its Workspace settings → Move."</span>
+            </div>
             <Show when=can_manage>
                 <div class="sub-label">"Team settings"</div>
                 <form class="inline" on:submit=move |ev| {
                     ev.prevent_default();
-                    let tid = tid();
+                    let tid = tid.get_value();
                     let body = serde_json::json!({ "name": team_name.get_untracked() });
                     spawn_local(async move {
                         match api::put::<serde_json::Value>(&format!("/teams/{tid}"), &body).await {
@@ -439,14 +518,15 @@ fn TeamDialog() -> impl IntoView {
                     <input prop:value=move || team_name.get() on:input=move |ev| team_name.set(event_target_value(&ev)) />
                     <button class="btn" type="submit">"Rename team"</button>
                     <span class="spacer"></span>
-                    <Show when=move || team().is_some_and(|t| t.role == Role::Owner)>
+                    <Show when=move || team.get().is_some_and(|t| t.role == Role::Owner)>
                         <button type="button" class="btn danger" on:click=move |_| {
-                            let ok = window().confirm_with_message("Delete this team and ALL its collections and environments for everyone? This can't be undone.").unwrap_or(false);
+                            let ok = window().confirm_with_message("Delete this team with ALL its workspaces, collections and environments, for everyone? This can't be undone.").unwrap_or(false);
                             if !ok { return }
-                            let tid = tid();
+                            losing_open();
+                            let tid = tid.get_value();
                             spawn_local(async move {
                                 match api::del(&format!("/teams/{tid}")).await {
-                                    Ok(_) => close(),
+                                    Ok(_) => s.modal.set(None),
                                     Err(e) => s.error(e.msg),
                                 }
                             });
@@ -461,9 +541,10 @@ fn TeamDialog() -> impl IntoView {
 /// Invite links: anyone with the link can create an account (even when sign-up is closed)
 /// or sign in, and joins this team with the chosen role.
 #[component]
-fn InviteLinks() -> impl IntoView {
+fn InviteLinks(team: String) -> impl IntoView {
     let s = store();
-    let tid = move || s.team_id.get_untracked().unwrap_or_default();
+    let team = StoredValue::new(team);
+    let tid = move || team.get_value();
     let invites = RwSignal::new(Vec::<serde_json::Value>::new());
     let role = RwSignal::new("editor".to_string());
     let created = RwSignal::new(None::<String>);
@@ -545,36 +626,413 @@ fn NewTeamDialog() -> impl IntoView {
     let name = RwSignal::new(String::new());
     let go = move || {
         let n = name.get_untracked();
+        if n.trim().is_empty() {
+            return;
+        }
         spawn_local(async move {
-            match api::post::<TeamInfo>("/teams", &serde_json::json!({ "name": n })).await {
-                Ok(t) => {
-                    // add it right away, so the team dialog opening next already knows it
-                    s.me.update(|m| {
-                        if let Some(m) = m {
-                            if !m.teams.iter().any(|x| x.id == t.id) {
-                                m.teams.push(t.clone());
+            #[derive(serde::Deserialize)]
+            struct Made {
+                team: TeamInfo,
+                workspace: WorkspaceInfo,
+            }
+            match api::post::<Made>("/teams", &serde_json::json!({ "name": n })).await {
+                Ok(m) => {
+                    // known right away, so the team dialog opening next already has it
+                    let (tid, wid) = (m.team.id.clone(), m.workspace.id.clone());
+                    s.me.update(|me| {
+                        if let Some(me) = me {
+                            if !me.teams.iter().any(|x| x.id == m.team.id) {
+                                me.teams.push(m.team);
+                            }
+                            if !me.workspaces.iter().any(|x| x.id == m.workspace.id) {
+                                me.workspaces.push(m.workspace);
                             }
                         }
                     });
-                    s.refresh_me();
-                    s.switch_team(t.id);
-                    s.modal.set(Some(Modal::Team));
+                    s.switch_workspace(wid);
+                    s.modal.set(Some(Modal::Team { id: tid }));
                 }
                 Err(e) => s.error(e.msg),
             }
         });
     };
     view! {
-        <ModalHead title="Create team workspace".into() />
+        <ModalHead title="Create team".into() />
         <form class="modal-body" on:submit=move |ev| { ev.prevent_default(); go() }>
-            <p class="muted">"A team workspace is shared: everything saved there syncs to every member instantly."</p>
+            <p class="muted">"A team is a group of people with shared workspaces: everything saved there syncs to every member instantly. It starts with one workspace; add more, or move your own workspaces into it, any time."</p>
             <label class="field"><span>"Team name"</span>
-                <input class="wide" placeholder="e.g. Payments API" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) /></label>
+                <input class="wide" placeholder="e.g. Backend" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) /></label>
         </form>
         <div class="modal-foot">
             <span class="spacer"></span>
             <button class="btn" on:click=move |_| close()>"Cancel"</button>
-            <button class="btn primary" disabled=move || name.with(|n| n.trim().is_empty()) on:click=move |_| go()>"Create"</button>
+            <button class="btn primary" disabled=move || name.with(|n| n.trim().is_empty()) on:click=move |_| go()>"Create team"</button>
+        </div>
+    }
+}
+
+/// The teams this user may put workspaces in (Editor and up).
+fn teams_i_can_add_to(s: Store) -> Vec<TeamInfo> {
+    s.me.with(|m| m.as_ref().map(|m| m.teams.iter().filter(|t| t.role.can_edit()).cloned().collect()).unwrap_or_default())
+}
+
+#[component]
+fn NewWorkspaceDialog(team: Option<String>) -> impl IntoView {
+    let s = store();
+    let name = RwSignal::new(String::new());
+    // "" = personal, otherwise a team id
+    let place = RwSignal::new(team.unwrap_or_default());
+    let private = RwSignal::new(false);
+    let go = move || {
+        let n = name.get_untracked();
+        if n.trim().is_empty() {
+            return;
+        }
+        let team = Some(place.get_untracked()).filter(|t| !t.is_empty());
+        let body = serde_json::json!({ "name": n, "team_id": team, "private": private.get_untracked() && team.is_some() });
+        spawn_local(async move {
+            match api::post::<WorkspaceInfo>("/workspaces", &body).await {
+                Ok(w) => {
+                    let (id, is_private) = (w.id.clone(), w.private);
+                    s.me.update(|me| {
+                        if let Some(me) = me {
+                            if !me.workspaces.iter().any(|x| x.id == w.id) {
+                                me.workspaces.push(w);
+                            }
+                        }
+                    });
+                    s.switch_workspace(id.clone());
+                    if is_private {
+                        // next step for a private workspace: choose who is in it
+                        s.modal.set(Some(Modal::Workspace { id }));
+                    }
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
+    };
+    view! {
+        <ModalHead title="Create workspace".into() />
+        <form class="modal-body" on:submit=move |ev| { ev.prevent_default(); go() }>
+            <label class="field"><span>"Workspace name"</span>
+                <input class="wide" placeholder="e.g. Payments API" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) /></label>
+            <label class="field"><span>"Who is it for"</span>
+                <select prop:value=move || place.get() on:change=move |ev| place.set(event_target_value(&ev))>
+                    <option value="">"Only me (personal)"</option>
+                    {move || teams_i_can_add_to(s).into_iter().map(|t| {
+                        let sel = place.get_untracked() == t.id;
+                        view! { <option value=t.id.clone() selected=sel>{format!("Team: {}", t.name)}</option> }
+                    }).collect_view()}
+                </select>
+            </label>
+            <Show when=move || !place.get().is_empty()>
+                <label class="radio"><input type="checkbox" prop:checked=move || private.get() on:change=move |ev| private.set(event_target_checked(&ev)) />
+                    "Private: only the people I add (and the team's admins)"</label>
+            </Show>
+            <p class="muted small">{move || if place.get().is_empty() {
+                "Only you can see a personal workspace. You can move it into a team later."
+            } else if private.get() {
+                "Teammates see it only after you add them."
+            } else {
+                "Everyone in the team sees it, with the role they have in the team."
+            }}</p>
+        </form>
+        <div class="modal-foot">
+            <span class="spacer"></span>
+            <button class="btn" on:click=move |_| close()>"Cancel"</button>
+            <button class="btn primary" disabled=move || name.with(|n| n.trim().is_empty()) on:click=move |_| go()>"Create workspace"</button>
+        </div>
+    }
+}
+
+/// A workspace: its name, who can see it, its people, moving it into a team, deleting it.
+#[component]
+fn WorkspaceDialog(id: String) -> impl IntoView {
+    let s = store();
+    let wid = StoredValue::new(id);
+    let ws = Memo::new(move |_| s.me.with(|m| m.as_ref().and_then(|m| m.workspaces.iter().find(|w| w.id == wid.get_value()).cloned())));
+    let name = RwSignal::new(ws.get_untracked().map(|w| w.name).unwrap_or_default());
+    let members = RwSignal::new(Vec::<Member>::new());
+    let teammates = RwSignal::new(Vec::<Member>::new());
+    let add_user = RwSignal::new(String::new());
+    let add_role = RwSignal::new("editor".to_string());
+    let move_to = RwSignal::new(String::new());
+    let can_manage = move || ws.get().is_some_and(|w| w.role.can_manage());
+    let is_owner = move || ws.get().is_some_and(|w| w.role == Role::Owner);
+    let team_id = move || ws.get().and_then(|w| w.team_id);
+    let team_name = move || team_id().and_then(|t| s.team(&t)).map(|t| t.name).unwrap_or_default();
+    let load = move || {
+        let wid = wid.get_value();
+        let team = ws.get_untracked().and_then(|w| w.team_id);
+        spawn_local(async move {
+            if let Ok(m) = api::get::<Vec<Member>>(&format!("/workspaces/{wid}/members")).await {
+                members.set(m);
+            }
+            if let Some(t) = team {
+                if let Ok(m) = api::get::<Vec<Member>>(&format!("/teams/{t}/members")).await {
+                    teammates.set(m);
+                }
+            }
+        });
+    };
+    load();
+    // the workspace moved or changed (also by someone else): show its people as they are now
+    Effect::new(move |seen: Option<()>| {
+        ws.track();
+        if seen.is_some() {
+            load();
+        }
+    });
+    let update = move |body: serde_json::Value, done: &'static str| {
+        let wid = wid.get_value();
+        spawn_local(async move {
+            match api::put::<serde_json::Value>(&format!("/workspaces/{wid}"), &body).await {
+                Ok(_) => {
+                    s.toast(done);
+                    s.refresh_me();
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
+    };
+    let set_member = move |uid: String, role: String| {
+        let path = format!("/workspaces/{}/members/{uid}", wid.get_value());
+        spawn_local(async move {
+            if let Err(e) = api::put::<serde_json::Value>(&path, &serde_json::json!({ "role": role })).await {
+                s.error(e.msg)
+            }
+            load();
+        });
+    };
+    let me_id = StoredValue::new(s.my_id());
+    // teammates who don't have their own role here yet
+    let addable = move || {
+        let have: Vec<String> = members.with(|m| m.iter().filter(|m| !m.via_team).map(|m| m.user_id.clone()).collect());
+        teammates.with(|t| t.iter().filter(|m| !have.contains(&m.user_id)).cloned().collect::<Vec<_>>())
+    };
+    // teams it could move to
+    let targets = move || {
+        let cur = team_id();
+        teams_i_can_add_to(s).into_iter().filter(|t| Some(&t.id) != cur.as_ref()).collect::<Vec<_>>()
+    };
+    view! {
+        <ModalHead title=format!("Workspace: {}", ws.get_untracked().map(|w| w.name).unwrap_or_default()) />
+        <div class="modal-body">
+            <Show when=move || ws.get().is_none()>
+                <p class="muted">"You no longer have access to this workspace."</p>
+            </Show>
+            <Show when=move || ws.get().is_some()>
+                <form class="inline" on:submit=move |ev| { ev.prevent_default(); update(serde_json::json!({ "name": name.get_untracked() }), "Workspace renamed") }>
+                    <input disabled=move || !can_manage() prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) />
+                    <button class="btn" type="submit" disabled=move || !can_manage()>"Rename"</button>
+                </form>
+
+                <div class="sub-label">"Who can see it"</div>
+                {move || match team_id() {
+                    None => view! { <p class="muted">"👤 Personal: only you. Move it into a team (below) to share it."</p> }.into_any(),
+                    Some(_) => {
+                        let private = ws.get().is_some_and(|w| w.private);
+                        view! {
+                            <label class="radio block"><input type="radio" name="vis" prop:checked=!private disabled=move || !can_manage()
+                                on:change=move |_| update(serde_json::json!({ "private": false }), "Now open to the whole team") />
+                                {format!("👥 Everyone in the team \"{}\"", team_name())}</label>
+                            <label class="radio block"><input type="radio" name="vis" prop:checked=private disabled=move || !can_manage()
+                                on:change=move |_| update(serde_json::json!({ "private": true }), "Now private") />
+                                "🔒 Private: only the people listed below (and the team's admins)"</label>
+                        }.into_any()
+                    }
+                }}
+
+                <Show when=move || team_id().is_some()>
+                    <div class="sub-label">"People"</div>
+                    <table class="kv readonly members">
+                        <thead><tr><th>"Name"</th><th>"Email"</th><th>"Role here"</th><th></th></tr></thead>
+                        <tbody>
+                            <For each=move || members.get() key=|m| (m.user_id.clone(), m.role, m.via_team, m.name.clone()) let:m>
+                                {
+                                    let uid = StoredValue::new(m.user_id.clone());
+                                    let is_me = m.user_id == me_id.get_value();
+                                    let via_team = m.via_team;
+                                    view! {
+                                        <tr>
+                                            <td>{m.name.clone()}{is_me.then_some(" (you)")}</td>
+                                            <td>{m.email.clone()}</td>
+                                            <td>
+                                                <select disabled=move || !can_manage() prop:value=m.role.as_str()
+                                                    on:change=move |ev| set_member(uid.get_value(), event_target_value(&ev))>
+                                                    {ROLES.iter().map(|(v, _)| view! { <option value=*v>{*v}</option> }).collect_view()}
+                                                </select>
+                                                {via_team.then(|| view! { <span class="muted small">" from the team"</span> })}
+                                            </td>
+                                            <td>
+                                                <Show when=move || !via_team && (can_manage() || is_me)>
+                                                    <button class="btn small danger" title="Take away the role given here. In a workspace open to the team they keep their team role."
+                                                        on:click=move |_| {
+                                                            let path = format!("/workspaces/{}/members/{}", wid.get_value(), uid.get_value());
+                                                            spawn_local(async move {
+                                                                if let Err(e) = api::del(&path).await { s.error(e.msg) }
+                                                                load();
+                                                            });
+                                                        }>"Remove"</button>
+                                                </Show>
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </For>
+                        </tbody>
+                    </table>
+                    <Show when=move || can_manage() && !addable().is_empty()>
+                        <form class="inline" on:submit=move |ev| {
+                            ev.prevent_default();
+                            let uid = add_user.get_untracked();
+                            if uid.is_empty() { return }
+                            let path = format!("/workspaces/{}/members", wid.get_value());
+                            let body = serde_json::json!({ "user_id": uid, "role": add_role.get_untracked() });
+                            spawn_local(async move {
+                                match api::post::<serde_json::Value>(&path, &body).await {
+                                    Ok(_) => { add_user.set(String::new()); s.toast("Added to the workspace") }
+                                    Err(e) => s.error(e.msg),
+                                }
+                                load();
+                            });
+                        }>
+                            <select prop:value=move || add_user.get() on:change=move |ev| add_user.set(event_target_value(&ev))>
+                                <option value="">"Choose a teammate…"</option>
+                                {move || addable().into_iter().map(|m| view! { <option value=m.user_id.clone()>{format!("{} ({})", m.name, m.email)}</option> }).collect_view()}
+                            </select>
+                            <select prop:value=move || add_role.get() on:change=move |ev| add_role.set(event_target_value(&ev))>
+                                {ROLES.iter().filter(|(v, _)| *v != "owner").map(|(v, l)| view! { <option value=*v>{*l}</option> }).collect_view()}
+                            </select>
+                            <button class="btn" type="submit" disabled=move || add_user.with(|u| u.is_empty())>"Add to workspace"</button>
+                        </form>
+                    </Show>
+                    <p class="muted small">{move || if ws.get().is_some_and(|w| w.private) {
+                        "Only these people can open this workspace. New people join the team first (Workspaces → the team's Members & invites)."
+                    } else {
+                        "Everyone in the team has their team role here. Give someone their own role to raise it in this workspace only."
+                    }}</p>
+                </Show>
+
+                <Show when=is_owner>
+                    <div class="sub-label">{move || if team_id().is_none() { "Share with a team" } else { "Move" }}</div>
+                    <form class="inline" on:submit=move |ev| {
+                        ev.prevent_default();
+                        let to = move_to.get_untracked();
+                        if to == "personal" {
+                            if !window().confirm_with_message("Make this workspace personal? Everyone else loses access to it.").unwrap_or(false) { return }
+                            update(serde_json::json!({ "team_id": null }), "This workspace is now personal");
+                        } else if !to.is_empty() {
+                            update(serde_json::json!({ "team_id": to }), "Moved: the team can see it now");
+                        }
+                        move_to.set(String::new());
+                    }>
+                        <select prop:value=move || move_to.get() on:change=move |ev| move_to.set(event_target_value(&ev))>
+                            <option value="">"Move to…"</option>
+                            {move || team_id().is_some().then(|| view! { <option value="personal">"Personal (only me)"</option> })}
+                            {move || targets().into_iter().map(|t| view! { <option value=t.id.clone()>{format!("Team: {}", t.name)}</option> }).collect_view()}
+                        </select>
+                        <button class="btn" type="submit" disabled=move || move_to.with(|m| m.is_empty())>"Move"</button>
+                    </form>
+                    <p class="muted small">{move || if team_id().is_none() {
+                        if targets().is_empty() {
+                            "You aren't in a team yet. Create one from Workspaces → Create team, then move this workspace into it."
+                        } else {
+                            "Everyone in that team will see this workspace, its collections and environments."
+                        }
+                    } else {
+                        "Collections, environments and open tabs come along."
+                    }}</p>
+
+                    <div class="sub-label">"Delete"</div>
+                    <button class="btn danger" on:click=move |_| {
+                        if !window().confirm_with_message("Delete this workspace with ALL its collections and environments, for everyone? This can't be undone.").unwrap_or(false) { return }
+                        let id = wid.get_value();
+                        if s.workspace_id.get_untracked().as_ref() == Some(&id) {
+                            s.leaving_workspace();
+                        }
+                        spawn_local(async move {
+                            match api::del(&format!("/workspaces/{id}")).await {
+                                Ok(_) => { s.modal.set(None); s.toast("Workspace deleted") }
+                                Err(e) => s.error(e.msg),
+                            }
+                        });
+                    }>"Delete workspace"</button>
+                </Show>
+            </Show>
+        </div>
+    }
+}
+
+/// Your own name and password. Also where a person with a temporary password (an account
+/// someone else made) chooses their own: then it can't be closed until that is done.
+#[component]
+fn AccountDialog() -> impl IntoView {
+    let s = store();
+    let must = Memo::new(move |_| s.me.with(|m| m.as_ref().is_some_and(|m| m.must_change)));
+    let name = RwSignal::new(s.me.with_untracked(|m| m.as_ref().map(|m| m.user.name.clone()).unwrap_or_default()));
+    let email = s.me.with_untracked(|m| m.as_ref().map(|m| m.user.email.clone()).unwrap_or_default());
+    let (cur, new) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
+    let busy = RwSignal::new(false);
+    view! {
+        <div class="modal-head">
+            <h3>{move || if must.get() { "Choose your own password" } else { "Account" }}</h3>
+            <Show when=move || !must.get()><button class="icon-btn" on:click=move |_| close()>"×"</button></Show>
+        </div>
+        <div class="modal-body">
+            <Show when=move || must.get()>
+                <p class="hint">"Your account was set up for you with a temporary password. Choose your own to continue."</p>
+            </Show>
+            <Show when=move || !must.get()>
+                <form class="inline" on:submit=move |ev| {
+                    ev.prevent_default();
+                    let body = serde_json::json!({ "name": name.get_untracked() });
+                    spawn_local(async move {
+                        match api::put::<User>("/me", &body).await {
+                            Ok(u) => {
+                                s.me.update(|m| if let Some(m) = m { m.user.name = u.name });
+                                s.toast("Name changed");
+                            }
+                            Err(e) => s.error(e.msg),
+                        }
+                    });
+                }>
+                    <input required maxlength="200" placeholder="Your name" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) />
+                    <button class="btn" type="submit">"Save name"</button>
+                </form>
+                <p class="muted small">{format!("You sign in as {email}. Teammates see your name on what you save and post.")}</p>
+                <div class="sub-label">"Password"</div>
+            </Show>
+            <form class="inline wrap" on:submit=move |ev| {
+                ev.prevent_default();
+                if busy.get_untracked() { return }
+                busy.set(true);
+                let body = serde_json::json!({ "current": cur.get_untracked(), "new": new.get_untracked() });
+                spawn_local(async move {
+                    match api::post::<serde_json::Value>("/auth/password", &body).await {
+                        Ok(_) => {
+                            let was_forced = s.must_change();
+                            s.me.update(|m| if let Some(m) = m { m.must_change = false });
+                            s.toast("Password changed");
+                            cur.set(String::new());
+                            new.set(String::new());
+                            if was_forced { s.modal.set(None) }
+                        }
+                        Err(e) => s.error(e.msg),
+                    }
+                    busy.set(false);
+                });
+            }>
+                <input type="password" required autocomplete="current-password" placeholder=move || if must.get() { "Temporary password" } else { "Current password" }
+                    prop:value=move || cur.get() on:input=move |ev| cur.set(event_target_value(&ev)) />
+                <input type="password" required minlength="8" autocomplete="new-password" placeholder="New password (8+ characters)"
+                    prop:value=move || new.get() on:input=move |ev| new.set(event_target_value(&ev)) />
+                <button class="btn primary" type="submit" disabled=move || busy.get()>"Change password"</button>
+            </form>
+            <p class="muted small">"Changing it signs you out everywhere else."</p>
+            <Show when=move || must.get()>
+                <button class="link" on:click=move |_| s.sign_out()>"Sign out instead"</button>
+            </Show>
         </div>
     }
 }
@@ -584,6 +1042,8 @@ fn UsersDialog() -> impl IntoView {
     let s = store();
     let users = RwSignal::new(Vec::<User>::new());
     let (name, email, pw, admin) = (RwSignal::new(String::new()), RwSignal::new(String::new()), RwSignal::new(String::new()), RwSignal::new(false));
+    // (email, temporary password) of the account just made without a password
+    let fresh = RwSignal::new(None::<(String, String)>);
     let load = move || {
         spawn_local(async move {
             match api::get::<Vec<User>>("/admin/users").await {
@@ -593,7 +1053,7 @@ fn UsersDialog() -> impl IntoView {
         })
     };
     load();
-    let me_id = s.me.with_untracked(|m| m.as_ref().map(|m| m.user.id.clone()).unwrap_or_default());
+    let me_id = s.my_id();
     view! {
         <ModalHead title="Users".into() />
         <div class="modal-body">
@@ -601,20 +1061,34 @@ fn UsersDialog() -> impl IntoView {
                 ev.prevent_default();
                 let body = serde_json::json!({ "name": name.get_untracked(), "email": email.get_untracked(), "password": pw.get_untracked(), "is_admin": admin.get_untracked() });
                 spawn_local(async move {
-                    match api::post::<User>("/admin/users", &body).await {
-                        Ok(u) => { s.toast(format!("Account created for {}. Share the password with them; they can change it in Settings.", u.email)); name.set(String::new()); email.set(String::new()); pw.set(String::new()); load() }
+                    match api::post::<serde_json::Value>("/admin/users", &body).await {
+                        Ok(v) => {
+                            let who = v.get("email").and_then(|e| e.as_str()).unwrap_or_default().to_string();
+                            match v.get("temp_password").and_then(|p| p.as_str()) {
+                                Some(p) => fresh.set(Some((who, p.to_string()))),
+                                None => {
+                                    fresh.set(None);
+                                    s.toast(format!("Account created for {who}. Pass the password on yourself; they choose their own at first sign-in."));
+                                }
+                            }
+                            name.set(String::new());
+                            email.set(String::new());
+                            pw.set(String::new());
+                            load()
+                        }
                         Err(e) => s.error(e.msg),
                     }
                 });
             }>
-                <input required placeholder="Full name" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) />
                 <input required type="email" placeholder="Email" prop:value=move || email.get() on:input=move |ev| email.set(event_target_value(&ev)) />
-                <input required minlength="8" placeholder="Initial password (8+ chars)" prop:value=move || pw.get() on:input=move |ev| pw.set(event_target_value(&ev)) />
+                <input placeholder="Name (optional)" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) />
+                <input minlength="8" placeholder="Password (optional)" title="Leave empty and a temporary password is made for you to pass on" prop:value=move || pw.get() on:input=move |ev| pw.set(event_target_value(&ev)) />
                 <label class="radio"><input type="checkbox" prop:checked=move || admin.get() on:change=move |ev| admin.set(event_target_checked(&ev)) />"Server admin"</label>
                 <button class="btn primary" type="submit">"Add user"</button>
             </form>
-            <p class="muted small">"No limit on users. Each person gets a private \"My Workspace\"; add them to team workspaces from Workspaces → Manage members."</p>
-            <table class="kv readonly">
+            <p class="muted small">"Only the email is needed: a temporary password is made, and the person chooses their own at first sign-in. No limit on users. Each gets a personal \"My Workspace\"; add them to a team from Workspaces → the team's Members & invites."</p>
+            {move || fresh.get().map(|(em, pw)| view! { <TempPassword email=em password=pw /> })}
+            <table class="kv readonly fit">
                 <thead><tr><th>"Name"</th><th>"Email"</th><th>"Role"</th><th></th></tr></thead>
                 <tbody>
                     <For each=move || users.get() key=|u| (u.id.clone(), u.is_admin, u.name.clone()) let:u>
@@ -633,7 +1107,7 @@ fn UsersDialog() -> impl IntoView {
                                             let path = format!("/admin/users/{}", uid.get_value());
                                             spawn_local(async move {
                                                 match api::put::<serde_json::Value>(&path, &serde_json::json!({ "password": p })).await {
-                                                    Ok(_) => s.toast("Password reset. They were signed out everywhere."),
+                                                    Ok(_) => s.toast(if me { "Password changed. Your other sessions were signed out." } else { "Password reset. They were signed out everywhere and choose their own at next sign-in." }),
                                                     Err(e) => s.error(e.msg),
                                                 }
                                             });
@@ -645,7 +1119,7 @@ fn UsersDialog() -> impl IntoView {
                                                 spawn_local(async move { if let Err(e) = api::put::<serde_json::Value>(&path, &body).await { s.error(e.msg) } load() });
                                             }>{if u.is_admin { "Remove admin" } else { "Make admin" }}</button>
                                             <button class="btn small danger" on:click=move |_| {
-                                                if !window().confirm_with_message("Delete this user? Their personal workspace is deleted too.").unwrap_or(false) { return }
+                                                if !window().confirm_with_message("Delete this user? Their personal workspaces are deleted too.").unwrap_or(false) { return }
                                                 let path = format!("/admin/users/{}", uid.get_value());
                                                 spawn_local(async move { if let Err(e) = api::del(&path).await { s.error(e.msg) } load() });
                                             }>"Delete"</button>
@@ -661,6 +1135,17 @@ fn UsersDialog() -> impl IntoView {
     }
 }
 
+/// What the browser (or the desktop app) says about system notifications, in plain words.
+fn notify_hint(state: &str) -> &'static str {
+    match state {
+        "granted" => "System notifications are allowed.",
+        "denied" => "Blocked in this browser: allow notifications for this site in the browser's site settings.",
+        "insecure" => "Browsers only allow them on https or localhost. The badge, the in-app message and the sound still work here; the desktop app notifies on any server.",
+        "unsupported" => "This browser has no system notifications. The badge, the in-app message and the sound still work.",
+        _ => "You are asked once to allow them.",
+    }
+}
+
 #[component]
 fn SettingsDialog() -> impl IntoView {
     let s = store();
@@ -669,12 +1154,33 @@ fn SettingsDialog() -> impl IntoView {
         settings.update(|st| f(st));
         api::ls_set("af.settings", &serde_json::to_string(&settings.get_untracked()).unwrap_or_default());
     };
-    let (cur, new) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
+    let is_admin = s.me.with_untracked(|m| m.as_ref().is_some_and(|m| m.user.is_admin));
+    let notify_state = RwSignal::new(api::js_call("afNotifyState", &[]).as_string().unwrap_or_default());
+    // the answer to the browser's permission question arrives later
+    let asked = window_event_listener_untyped("af-notify-state", move |_| {
+        notify_state.set(api::js_call("afNotifyState", &[]).as_string().unwrap_or_default());
+    });
+    on_cleanup(move || asked.remove());
     view! {
         <ModalHead title="Settings".into() />
         <div class="modal-body settings">
             <Appearance />
             <div class="sub-label">"REQUESTS"</div>
+            <label class="setting">
+                <span><b>"Autosave"</b><br /><span class="muted small">"Save changes to requests, collections and environments by themselves. Off: you save with Ctrl+S, like Postman."</span></span>
+                <input type="checkbox" prop:checked=move || settings.get().autosave on:change=move |ev| { let c = event_target_checked(&ev); save(&|st| st.autosave = c) } />
+            </label>
+            <Show when=move || settings.get().autosave>
+                <label class="setting">
+                    <span><b>"Autosave delay (seconds)"</b><br /><span class="muted small">"How long after your last change. Short keeps the team current; long means fewer saves while you type."</span></span>
+                    <input type="number" min="0.5" max="600" step="0.5" class="num" prop:value=move || (settings.get().autosave_ms as f64 / 1000.0).to_string()
+                        on:change=move |ev| {
+                            let secs = event_target_value(&ev).parse::<f64>().unwrap_or(2.0);
+                            let v = ((secs * 1000.0).round().max(0.0) as u64).clamp(AUTOSAVE_MIN_MS, AUTOSAVE_MAX_MS);
+                            save(&|st| st.autosave_ms = v)
+                        } />
+                </label>
+            </Show>
             <label class="setting">
                 <span><b>"SSL certificate verification"</b><br /><span class="muted small">"Turn off to call internal servers with self-signed certificates."</span></span>
                 <input type="checkbox" prop:checked=move || !settings.get().insecure on:change=move |ev| { let c = event_target_checked(&ev); save(&|st| st.insecure = !c) } />
@@ -684,26 +1190,51 @@ fn SettingsDialog() -> impl IntoView {
                 <input type="number" min="1000" step="1000" class="num" prop:value=move || settings.get().timeout_ms.to_string()
                     on:change=move |ev| { let v = event_target_value(&ev).parse().unwrap_or(60_000u64).max(1000); save(&|st| st.timeout_ms = v) } />
             </label>
+            <Show when=move || is_admin || s.notices_on()>
+                <div class="sub-label">"TEAM UPDATES"</div>
+            </Show>
+            {is_admin.then(|| view! {
+                <label class="setting">
+                    <span><b>"Team updates on this server"</b><br /><span class="muted small">"A feed in every workspace where people tell the team what they changed, with a notification for everyone in it. For all users of this server; only admins see this switch."</span></span>
+                    <input type="checkbox" prop:checked=move || s.notices_on() on:change=move |ev| {
+                        let on = event_target_checked(&ev);
+                        spawn_local(async move {
+                            match api::put::<serde_json::Value>("/admin/settings", &serde_json::json!({ "notices": on })).await {
+                                Ok(_) => {
+                                    s.on_server_settings(on);
+                                    s.toast(if on { "Team updates are on: the 🔔 at the top opens them" } else { "Team updates are off" });
+                                }
+                                Err(e) => s.error(e.msg),
+                            }
+                        });
+                    } />
+                </label>
+            })}
+            <Show when=move || s.notices_on()>
+                <label class="setting">
+                    <span><b>"System notification"</b><br /><span class="muted small">"When a teammate posts while Apiferry is in the background. "{move || notify_hint(&notify_state.get())}</span></span>
+                    <input type="checkbox" prop:checked=move || settings.get().notify on:change=move |ev| {
+                        let c = event_target_checked(&ev);
+                        save(&|st| st.notify = c);
+                        if c { api::js_call("afNotifyAsk", &[]); }
+                    } />
+                </label>
+                <label class="setting">
+                    <span><b>"Sound"</b><br /><span class="muted small">"A short, quiet tone when a teammate posts."</span></span>
+                    <input type="checkbox" prop:checked=move || settings.get().sound on:change=move |ev| {
+                        let c = event_target_checked(&ev);
+                        save(&|st| st.sound = c);
+                        if c { api::js_call("afBeep", &[]); }
+                    } />
+                </label>
+            </Show>
             {api::is_desktop().then(|| view! {
                 <div class="sub-label">"SERVER"</div>
                 <p class="muted">"Connected to " <code>{api::ls_get("af.server").unwrap_or_default()}</code> ". Sign out to connect to a different server."</p>
             })}
             <ApiTokens />
             <div class="sub-label">"ACCOUNT"</div>
-            <form class="inline wrap" on:submit=move |ev| {
-                ev.prevent_default();
-                let body = serde_json::json!({ "current": cur.get_untracked(), "new": new.get_untracked() });
-                spawn_local(async move {
-                    match api::post::<serde_json::Value>("/auth/password", &body).await {
-                        Ok(_) => { s.toast("Password changed"); cur.set(String::new()); new.set(String::new()) }
-                        Err(e) => s.error(e.msg),
-                    }
-                });
-            }>
-                <input type="password" required autocomplete="current-password" placeholder="Current password" prop:value=move || cur.get() on:input=move |ev| cur.set(event_target_value(&ev)) />
-                <input type="password" required minlength="8" autocomplete="new-password" placeholder="New password" prop:value=move || new.get() on:input=move |ev| new.set(event_target_value(&ev)) />
-                <button class="btn" type="submit">"Change password"</button>
-            </form>
+            <p class="muted"><button class="link" on:click=move |_| s.modal.set(Some(Modal::Account))>"Change your name or password"</button></p>
             <p class="muted small">{format!("Apiferry {} · ", env!("CARGO_PKG_VERSION"))}
                 <a href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a></p>
         </div>

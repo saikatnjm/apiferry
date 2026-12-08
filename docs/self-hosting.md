@@ -74,11 +74,22 @@ Copy `apiferry.db` from the data folder (the `data:` line) (with the server stop
 
 ## 2. Bring your team in
 
-- **Invite link (easiest):** switch to the team and click **👥 Invite** (top bar), then **Invite link → Create link**.
-  Pick the role (Viewer, Editor or Admin), how many days and how many uses. Send the link.
-  Whoever opens it signs in, or creates an account right there, and joins the team. Revoke a link at any time.
-- **Admin adds users:** user menu → **Users (admin)**.
+First create a team: **Workspaces → + Create team**. Then, in the team's **Members & invites**
+(or **👥 Invite** in the top bar):
+
+- **Add by email (easiest):** type the person's email and pick a role. If they have no account yet,
+  one is created and you are shown a temporary password once. Pass it on; they must choose their
+  own password at first sign-in. (Making accounts this way is for you, the server's admin. Other
+  team owners add people who already have an account, or send an invite link.)
+- **Invite link:** pick the role (Viewer, Editor or Admin) and click **Create invite link**. It works
+  for 7 days and up to 25 people. Whoever opens it signs in, or creates an account right there,
+  and joins the team. Revoke a link at any time.
+- **Admin adds users:** user menu → **Users (admin)**. Only the email is needed.
 - Roles: Owner, Admin, Editor (can change requests), Viewer (read-only, can still send).
+- **Team updates** (a "what I changed" feed with notifications) are off until you switch them on
+  in ⚙ Settings.
+
+More: [Teams, workspaces and team updates](teams.md).
 
 ## 3. Put it on the internet with HTTPS (all free)
 
@@ -130,4 +141,5 @@ Nothing is exposed to the public internet.
 ## Updating
 
 Stop the server, replace the binary (or `docker compose pull && docker compose up -d`), start it again.
-The database upgrades itself.
+The database upgrades itself. Before an upgrade that changes its layout, the server first saves a
+copy next to it (for example `apiferry.db.before-workspaces`), which you can delete once you are happy.

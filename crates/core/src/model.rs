@@ -191,7 +191,7 @@ pub struct Item {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Collection {
     pub id: String,
-    pub team_id: String,
+    pub workspace_id: String,
     pub name: String,
     #[serde(default)]
     pub description: String,
@@ -213,7 +213,7 @@ pub fn no_auth() -> Auth {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Environment {
     pub id: String,
-    pub team_id: String,
+    pub workspace_id: String,
     pub name: String,
     #[serde(default)]
     pub variables: Vec<KV>,
@@ -267,12 +267,35 @@ pub struct User {
     pub is_admin: bool,
 }
 
+/// A team: a group of people. A team owns any number of workspaces (like Postman).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TeamInfo {
     pub id: String,
     pub name: String,
+    /// The signed-in user's role in the team.
     pub role: Role,
-    pub personal: bool,
+}
+
+/// A workspace holds collections and environments. It is personal (only its owner),
+/// or belongs to a team: open to the whole team, or private to the people added to it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceInfo {
+    pub id: String,
+    pub name: String,
+    /// The signed-in user's role in this workspace.
+    pub role: Role,
+    /// None: a personal workspace.
+    #[serde(default)]
+    pub team_id: Option<String>,
+    /// In a team, but only for the people added to it.
+    #[serde(default)]
+    pub private: bool,
+}
+
+impl WorkspaceInfo {
+    pub fn personal(&self) -> bool {
+        self.team_id.is_none()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -281,12 +304,41 @@ pub struct Member {
     pub name: String,
     pub email: String,
     pub role: Role,
+    /// Workspace member lists: access comes from the team, not from being added by name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub via_team: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Me {
     pub user: User,
+    pub workspaces: Vec<WorkspaceInfo>,
+    #[serde(default)]
     pub teams: Vec<TeamInfo>,
+    /// Team updates (the feed and its notifications) are switched on for this server.
+    #[serde(default)]
+    pub notices: bool,
+    /// The account still has the password someone else chose for it.
+    #[serde(default)]
+    pub must_change: bool,
+}
+
+/// A post in a workspace's "Team updates" feed, optionally about one request.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Notice {
+    pub id: i64,
+    pub workspace_id: String,
+    pub user_id: String,
+    pub user_name: String,
+    pub body: String,
+    /// The request this is about (opens it on click).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
+    /// That request as it was called when this was posted, e.g. "POST Login".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub item_label: String,
+    /// Unix seconds.
+    pub at: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -296,36 +348,43 @@ pub struct Snapshot {
     pub environments: Vec<Environment>,
 }
 
-/// Real-time change pushed to every connected member of a team.
+/// Real-time change pushed to every connected member of a workspace.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    CollectionUpserted { team_id: String, collection: Collection },
-    CollectionDeleted { team_id: String, id: String },
-    ItemUpserted { team_id: String, item: Item },
-    ItemsDeleted { team_id: String, ids: Vec<String> },
+    CollectionUpserted { workspace_id: String, collection: Collection },
+    CollectionDeleted { workspace_id: String, id: String },
+    ItemUpserted { workspace_id: String, item: Item },
+    ItemsDeleted { workspace_id: String, ids: Vec<String> },
     /// Many items at once (duplicating a folder).
-    ItemsUpserted { team_id: String, items: Vec<Item> },
-    EnvironmentUpserted { team_id: String, environment: Environment },
-    EnvironmentDeleted { team_id: String, id: String },
+    ItemsUpserted { workspace_id: String, items: Vec<Item> },
+    EnvironmentUpserted { workspace_id: String, environment: Environment },
+    EnvironmentDeleted { workspace_id: String, id: String },
     /// A whole collection arrived at once (import, duplicate).
-    CollectionImported { team_id: String, collection: Collection, items: Vec<Item> },
-    /// Membership or team list changed: clients refetch /api/me.
+    CollectionImported { workspace_id: String, collection: Collection, items: Vec<Item> },
+    /// These people's teams, workspaces or roles changed: their clients refetch /api/me.
     TeamsChanged { user_ids: Vec<String> },
+    /// Someone posted in the workspace's Team updates feed.
+    NoticePosted { workspace_id: String, notice: Notice },
+    NoticeDeleted { workspace_id: String, id: i64 },
+    /// An admin changed a server-wide switch; sent to everyone.
+    ServerSettings { notices: bool },
 }
 
 impl Event {
-    pub fn team_id(&self) -> Option<&str> {
+    pub fn workspace_id(&self) -> Option<&str> {
         match self {
-            Event::CollectionUpserted { team_id, .. }
-            | Event::CollectionDeleted { team_id, .. }
-            | Event::ItemUpserted { team_id, .. }
-            | Event::ItemsDeleted { team_id, .. }
-            | Event::ItemsUpserted { team_id, .. }
-            | Event::EnvironmentUpserted { team_id, .. }
-            | Event::EnvironmentDeleted { team_id, .. }
-            | Event::CollectionImported { team_id, .. } => Some(team_id),
-            Event::TeamsChanged { .. } => None,
+            Event::CollectionUpserted { workspace_id, .. }
+            | Event::CollectionDeleted { workspace_id, .. }
+            | Event::ItemUpserted { workspace_id, .. }
+            | Event::ItemsDeleted { workspace_id, .. }
+            | Event::ItemsUpserted { workspace_id, .. }
+            | Event::EnvironmentUpserted { workspace_id, .. }
+            | Event::EnvironmentDeleted { workspace_id, .. }
+            | Event::CollectionImported { workspace_id, .. }
+            | Event::NoticePosted { workspace_id, .. }
+            | Event::NoticeDeleted { workspace_id, .. } => Some(workspace_id),
+            Event::TeamsChanged { .. } | Event::ServerSettings { .. } => None,
         }
     }
 }

@@ -30,9 +30,11 @@ claude mcp add --transport http apiferry https://api.example.com/mcp --header "A
 | `export_collection` | Postman v2.1 JSON |
 | `list_environments`, `create_environment`, `set_environment_variables` | Environments |
 | `send_request` | Send a saved or ad-hoc request with variables and inherited auth resolved |
+| `notify_team` | Post a note to a workspace's Team updates, linked to the request it is about, so teammates get a notification (the admin must have switched Team updates on) |
 
 Example prompts:
 
 - "Import https://petstore3.swagger.io into a new collection and write a description for every request."
 - "Log in with the Auth/Login request and store the token in the Dev environment."
 - "Send every GET request in Orders and tell me which ones fail."
+- "Add the new refresh_token field to the Login request's docs and tell the team what changed."

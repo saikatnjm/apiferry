@@ -1,11 +1,11 @@
-//! App state: the team's workspace (kept in sync over WebSocket), open tabs, UI state.
+//! App state: the open workspace (kept in sync over WebSocket), open tabs, team updates, UI state.
 use crate::api::{self, ls_get, ls_set};
 use apiferry_core::resolve::{auth_chain, build_request, effective_auth, Vars};
 use apiferry_core::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -62,17 +62,29 @@ pub struct HistoryEntry {
     pub status: u16,
 }
 
+/// Per-browser preferences. New fields get their default when older saved settings lack them.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct Settings {
     pub insecure: bool,
     pub timeout_ms: u64,
+    /// Save edits by themselves, this long after the last change.
+    pub autosave: bool,
+    pub autosave_ms: u64,
+    /// Team updates: a system notification / a short sound when a teammate posts.
+    pub notify: bool,
+    pub sound: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { insecure: false, timeout_ms: 60_000 }
+        Settings { insecure: false, timeout_ms: 60_000, autosave: false, autosave_ms: 2000, notify: true, sound: true }
     }
 }
+
+/// The shortest and longest autosave delay the app accepts.
+pub const AUTOSAVE_MIN_MS: u64 = 500;
+pub const AUTOSAVE_MAX_MS: u64 = 600_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Modal {
@@ -81,11 +93,18 @@ pub enum Modal {
     Rename { kind: &'static str, id: String, name: String },
     Confirm { title: String, body: String, action: ConfirmAction },
     SaveAs { tab: u64 },
-    Team,
+    /// A team: its people, invite links, workspaces, name.
+    Team { id: String },
     NewTeam,
+    /// `team`: the team it starts in (None: personal).
+    NewWorkspace { team: Option<String> },
+    /// A workspace: name, who can see it, its people, moving it to a team.
+    Workspace { id: String },
     Users,
     Settings,
     Shortcuts,
+    /// Your own name and password.
+    Account,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -100,7 +119,8 @@ pub enum ConfirmAction {
 pub struct Store {
     pub me: RwSignal<Option<Me>>,
     pub booted: RwSignal<bool>,
-    pub team_id: RwSignal<Option<String>>,
+    /// The open workspace.
+    pub workspace_id: RwSignal<Option<String>>,
     pub collections: RwSignal<Vec<Collection>>,
     pub items: RwSignal<Vec<Item>>,
     pub envs: RwSignal<Vec<Environment>>,
@@ -122,10 +142,24 @@ pub struct Store {
     pub save_signal: RwSignal<u32>,
     /// parent key ("c:<collection>" or item id) -> ordered child item ids
     pub children: Memo<HashMap<String, Vec<String>>>,
+    /// Team updates of the open workspace, oldest first.
+    pub notices: RwSignal<Vec<Notice>>,
+    /// There are older posts on the server ("Show earlier").
+    pub notices_more: RwSignal<bool>,
+    /// Unread posts by other people, per workspace id.
+    pub unread: RwSignal<HashMap<String, i64>>,
+    /// The Team updates panel is open.
+    pub dock: RwSignal<bool>,
+    /// The request the next post is about ("Notify team").
+    pub compose_item: RwSignal<Option<String>>,
+    /// Saves of collection / environment settings that are on their way ("c:<id>", "e:<id>").
+    pub doc_saves: RwSignal<Vec<String>>,
 }
 
 thread_local! {
     static GLOBAL: RefCell<Option<Store>> = const { RefCell::new(None) };
+    /// When this user last deleted or left a workspace (ms): losing it then is no surprise.
+    static LEFT_BY_CHOICE: Cell<f64> = const { Cell::new(0.0) };
 }
 
 pub fn set_global(s: Store) {
@@ -149,6 +183,7 @@ fn dispose_tabs(keys: Vec<u64>) {
     set_timeout(
         move || {
             for k in keys {
+                cancel_autosave(k, true);
                 if let Some(o) = TAB_OWNERS.with(|m| m.borrow_mut().remove(&k)) {
                     o.cleanup();
                 }
@@ -182,6 +217,49 @@ struct SyncState {
     tombstones: HashSet<String>,
     last_msg: f64,
     watchdog: bool,
+}
+
+#[derive(Default)]
+struct AutoSave {
+    timer: Option<TimeoutHandle>,
+    /// The draft the last autosave sent. A save that failed is not sent again until the
+    /// request is edited again or the connection returns.
+    tried: Option<RequestData>,
+}
+
+thread_local! {
+    /// Autosave bookkeeping by tab key (timers can't live in the tab's signals).
+    static AUTOSAVE: RefCell<HashMap<u64, AutoSave>> = RefCell::new(HashMap::new());
+    /// Tabs to close as soon as the save that is on its way finishes.
+    static CLOSE_AFTER_SAVE: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
+    /// A write of the open tabs to this browser's storage is already scheduled.
+    static PERSIST_DUE: Cell<bool> = const { Cell::new(false) };
+    /// A request to open once the workspace it lives in has loaded.
+    static OPEN_AFTER_LOAD: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn cancel_autosave(key: u64, forget: bool) {
+    AUTOSAVE.with(|m| {
+        let mut m = m.borrow_mut();
+        if let Some(h) = m.get_mut(&key).and_then(|a| a.timer.take()) {
+            h.clear();
+        }
+        if forget {
+            m.remove(&key);
+        }
+    });
+    if forget {
+        CLOSE_AFTER_SAVE.with(|c| c.borrow_mut().remove(&key));
+    }
+}
+
+/// What a post says, in one line (toasts, notifications).
+pub fn notice_text(n: &Notice) -> String {
+    match (n.item_label.is_empty(), n.body.is_empty()) {
+        (true, _) => n.body.clone(),
+        (false, true) => format!("updated {}", n.item_label),
+        (false, false) => format!("{}: {}", n.item_label, n.body),
+    }
 }
 
 fn sync<R>(f: impl FnOnce(&mut SyncState) -> R) -> R {
@@ -233,7 +311,7 @@ impl Store {
         Store {
             me: RwSignal::new(None),
             booted: RwSignal::new(false),
-            team_id: RwSignal::new(None),
+            workspace_id: RwSignal::new(None),
             collections: RwSignal::new(vec![]),
             items,
             envs: RwSignal::new(vec![]),
@@ -253,6 +331,12 @@ impl Store {
             selected: RwSignal::new(None),
             save_signal: RwSignal::new(0),
             children,
+            notices: RwSignal::new(vec![]),
+            notices_more: RwSignal::new(false),
+            unread: RwSignal::new(HashMap::new()),
+            dock: RwSignal::new(ls_get("af.dock").is_some()),
+            compose_item: RwSignal::new(None),
+            doc_saves: RwSignal::new(vec![]),
         }
     }
 
@@ -283,9 +367,33 @@ impl Store {
         self.collections.with(|v| v.iter().find(|c| c.id == id).cloned())
     }
 
+    /// The open workspace, as the server describes it for this user.
+    pub fn workspace(&self) -> Option<WorkspaceInfo> {
+        let wid = self.workspace_id.get();
+        self.me.with(|m| m.as_ref().and_then(|m| m.workspaces.iter().find(|w| Some(&w.id) == wid.as_ref()).cloned()))
+    }
+
+    pub fn workspace_untracked(&self) -> Option<WorkspaceInfo> {
+        let wid = self.workspace_id.get_untracked();
+        self.me.with_untracked(|m| m.as_ref().and_then(|m| m.workspaces.iter().find(|w| Some(&w.id) == wid.as_ref()).cloned()))
+    }
+
+    pub fn team(&self, id: &str) -> Option<TeamInfo> {
+        self.me.with(|m| m.as_ref().and_then(|m| m.teams.iter().find(|t| t.id == id).cloned()))
+    }
+
     pub fn role(&self) -> Role {
-        let tid = self.team_id.get();
-        self.me.with(|m| m.as_ref().and_then(|m| m.teams.iter().find(|t| Some(&t.id) == tid.as_ref()).map(|t| t.role)).unwrap_or(Role::Viewer))
+        let wid = self.workspace_id.get();
+        self.me.with(|m| m.as_ref().and_then(|m| m.workspaces.iter().find(|w| Some(&w.id) == wid.as_ref()).map(|w| w.role)).unwrap_or(Role::Viewer))
+    }
+
+    /// The account still has the password someone else chose: the person must set their own.
+    pub fn must_change(&self) -> bool {
+        self.me.with_untracked(|m| m.as_ref().is_some_and(|m| m.must_change))
+    }
+
+    pub fn my_id(&self) -> String {
+        self.me.with_untracked(|m| m.as_ref().map(|m| m.user.id.clone()).unwrap_or_default())
     }
 
     pub fn can_edit(&self) -> bool {
@@ -371,22 +479,19 @@ impl Store {
     pub fn signed_in(&self, me: Me) {
         let key = format!("af.history.{}", me.user.id);
         self.history.set(ls_get(&key).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default());
-        let saved_team = ls_get("af.team");
-        let team = me
-            .teams
-            .iter()
-            .find(|t| Some(&t.id) == saved_team.as_ref())
-            .or_else(|| me.teams.first())
-            .map(|t| t.id.clone());
+        // "af.team" is the key from before teams had several workspaces; ids are unchanged.
+        let saved = ls_get("af.team");
+        let first = me.workspaces.iter().find(|w| Some(&w.id) == saved.as_ref()).or_else(|| me.workspaces.first()).map(|w| w.id.clone());
         self.me.set(Some(me));
-        if let Some(t) = team {
-            self.switch_team(t);
+        if let Some(w) = first {
+            self.switch_workspace(w);
         }
         self.connect();
+        self.load_unread();
         self.accept_pending_invite();
     }
 
-    /// Signed in with an invite link pending: join that team and open it.
+    /// Signed in with an invite link pending: join that team and open its workspace.
     pub fn accept_pending_invite(&self) {
         let Some(token) = ls_get("af.invite") else { return };
         api::ls_del("af.invite");
@@ -395,14 +500,15 @@ impl Store {
             match api::post::<serde_json::Value>(&format!("/invite/{token}"), &serde_json::json!({})).await {
                 Ok(v) => {
                     let team = v.get("team").and_then(|t| t.as_str()).unwrap_or("the team").to_string();
-                    let tid = v.get("team_id").and_then(|t| t.as_str()).map(|t| t.to_string());
+                    let wid = v.get("workspace_id").and_then(|t| t.as_str()).map(|t| t.to_string());
                     if let Ok(me) = api::get::<Me>("/me").await {
                         s.me.set(Some(me));
                     }
-                    if let Some(tid) = tid {
-                        s.switch_team(tid);
+                    if let Some(wid) = wid {
+                        s.switch_workspace(wid);
                     }
-                    s.toast(format!("You joined {team}"));
+                    let already = v.get("already").and_then(|a| a.as_bool()).unwrap_or(false);
+                    s.toast(if already { format!("You are already in {team}") } else { format!("You joined {team}") });
                 }
                 Err(e) => s.error(e.msg),
             }
@@ -427,53 +533,102 @@ impl Store {
         close_socket();
         sync(|st| *st = SyncState::default());
         self.online.set(false);
-        self.team_id.set(None);
+        self.workspace_id.set(None);
         self.active.set(None);
         self.clear_tabs();
         self.collections.set(vec![]);
         self.items.set(vec![]);
         self.envs.set(vec![]);
+        self.notices.set(vec![]);
+        self.unread.set(HashMap::new());
+        self.compose_item.set(None);
+        crate::request::forget_docs();
     }
 
     pub fn refresh_me(&self) {
         let s = *self;
         spawn_local(async move {
-            if let Ok(me) = api::get::<Me>("/me").await {
-                let cur = s.team_id.get_untracked();
-                let still = me.teams.iter().any(|t| Some(&t.id) == cur.as_ref());
-                let first = me.teams.first().map(|t| t.id.clone());
-                if s.me.with_untracked(|m| m.as_ref() != Some(&me)) {
-                    s.me.set(Some(me));
+            s.sync_me().await;
+        });
+    }
+
+    /// Fetch /api/me and follow what changed: workspaces, roles, the Team updates switch.
+    /// False when the open workspace is no longer ours (we have moved to another one, and
+    /// that move loads everything itself).
+    async fn sync_me(&self) -> bool {
+        let s = *self;
+        // (offline or failing: nothing learned, the caller carries on as before)
+        let Ok(me) = api::get::<Me>("/me").await else { return true };
+        let cur = s.workspace_id.get_untracked();
+        let still = me.workspaces.iter().any(|w| Some(&w.id) == cur.as_ref());
+        let first = me.workspaces.first().map(|w| w.id.clone());
+        let (was_on, on) = (s.notices_on_untracked(), me.notices);
+        if s.me.with_untracked(|m| m.as_ref() != Some(&me)) {
+            s.me.set(Some(me));
+        }
+        if !still {
+            if let Some(f) = first {
+                let by_choice = api::now_ms() - LEFT_BY_CHOICE.with(|l| l.get()) < 5000.0;
+                if cur.is_some() && !by_choice {
+                    s.toast("You no longer have access to that workspace.");
                 }
-                if !still {
-                    if let Some(f) = first {
-                        s.toast("You no longer have access to that workspace.");
-                        s.switch_team(f);
-                    }
+                s.switch_workspace(f);
+            }
+        }
+        if on != was_on {
+            s.on_server_settings(on);
+        } else if on {
+            s.load_unread();
+        }
+        still
+    }
+
+    /// We were not listening for a while (the connection dropped, or the server says we fell
+    /// behind), so anything may have changed: first who we are and what we may open — a
+    /// removal or a new role is easy to miss — then the open workspace.
+    fn resync(&self) {
+        let s = *self;
+        spawn_local(async move {
+            if s.sync_me().await {
+                s.load_snapshot(false);
+                if s.dock.get_untracked() {
+                    s.load_notices();
                 }
             }
         });
     }
 
-    pub fn switch_team(&self, id: String) {
-        if self.team_id.get_untracked().as_ref() == Some(&id) {
+    /// Losing the open workspace in the next moments is our own doing (deleted, left or
+    /// moved it): no "you no longer have access" toast.
+    pub fn leaving_workspace(&self) {
+        LEFT_BY_CHOICE.with(|l| l.set(api::now_ms()));
+    }
+
+    pub fn switch_workspace(&self, id: String) {
+        if self.workspace_id.get_untracked().as_ref() == Some(&id) {
             return;
         }
         self.persist_tabs();
         self.modal.set(None);
         ls_set("af.team", &id);
-        self.team_id.set(Some(id.clone()));
+        self.workspace_id.set(Some(id.clone()));
         self.clear_tabs();
         self.active.set(None);
         self.collections.set(vec![]);
         self.items.set(vec![]);
         self.envs.set(vec![]);
+        self.notices.set(vec![]);
+        self.notices_more.set(false);
+        self.compose_item.set(None);
         self.active_env.set(ls_get(&format!("af.env.{id}")));
         self.load_snapshot(true);
+        if self.dock.get_untracked() {
+            self.load_notices();
+        }
     }
 
     pub fn load_snapshot(&self, restore_tabs: bool) {
-        let Some(tid) = self.team_id.get_untracked() else { return };
+        let Some(tid) = self.workspace_id.get_untracked() else { return };
         let generation = sync(|st| {
             st.snap_gen += 1;
             // keep events that arrive meanwhile; they may be newer than the snapshot
@@ -482,9 +637,9 @@ impl Store {
         });
         let s = *self;
         spawn_local(async move {
-            let res = api::get::<Snapshot>(&format!("/teams/{tid}/snapshot")).await;
-            if sync(|st| st.snap_gen) != generation || s.team_id.get_untracked().as_ref() != Some(&tid) {
-                return; // a newer request (or another team) superseded this one
+            let res = api::get::<Snapshot>(&format!("/workspaces/{tid}/snapshot")).await;
+            if sync(|st| st.snap_gen) != generation || s.workspace_id.get_untracked().as_ref() != Some(&tid) {
+                return; // a newer request (or another workspace) superseded this one
             }
             let pending = sync(|st| st.pending.take()).unwrap_or_default();
             match res {
@@ -499,6 +654,10 @@ impl Store {
                         s.restore_tabs();
                     } else {
                         s.after_resync();
+                    }
+                    // a request someone pointed at (a notification) in this workspace
+                    if let Some(id) = OPEN_AFTER_LOAD.with(|o| o.borrow_mut().take()) {
+                        s.open_item(&id, false);
                     }
                 }
                 Err(e) => {
@@ -587,19 +746,24 @@ impl Store {
                 self.online.set(true);
                 // reconnected: anything could have changed while we were away
                 if sync(|st| std::mem::replace(&mut st.connected_once, true)) {
-                    self.load_snapshot(false);
+                    self.resync();
                 }
                 return;
             }
-            Some("resync") => return self.load_snapshot(false),
+            Some("resync") => return self.resync(),
             Some("auth_failed") => return on_unauthorized(),
             _ => {}
         }
         let Ok(ev) = serde_json::from_value::<Event>(v) else { return };
-        if let Event::TeamsChanged { .. } = ev {
-            return self.refresh_me();
-        }
-        if ev.team_id().map(|t| t.to_string()) != self.team_id.get_untracked() {
+        // these concern every workspace, not just the open one
+        let ev = match ev {
+            Event::TeamsChanged { .. } => return self.refresh_me(),
+            Event::ServerSettings { notices } => return self.on_server_settings(notices),
+            Event::NoticePosted { workspace_id, notice } => return self.on_notice(workspace_id, notice),
+            Event::NoticeDeleted { workspace_id, id } => return self.on_notice_deleted(&workspace_id, id),
+            other => other,
+        };
+        if ev.workspace_id().map(|t| t.to_string()) != self.workspace_id.get_untracked() {
             return;
         }
         // a snapshot is loading: apply this after it, so the snapshot can't overwrite it
@@ -654,7 +818,7 @@ impl Store {
                     return;
                 }
                 let cid = collection.id.clone();
-                self.apply(Event::CollectionUpserted { team_id: String::new(), collection });
+                self.apply(Event::CollectionUpserted { workspace_id: String::new(), collection });
                 self.items.update(|is| {
                     is.retain(|i| i.collection_id != cid);
                     is.extend(items);
@@ -739,6 +903,9 @@ impl Store {
                 self.close_tabs_where(|k| *k == TabKind::Environment(id.clone()));
             }
             Event::TeamsChanged { .. } => self.refresh_me(),
+            Event::ServerSettings { notices } => self.on_server_settings(notices),
+            Event::NoticePosted { workspace_id, notice } => self.on_notice(workspace_id, notice),
+            Event::NoticeDeleted { workspace_id, id } => self.on_notice_deleted(&workspace_id, id),
         }
     }
 
@@ -809,6 +976,21 @@ impl Store {
             resp_section: RwSignal::new("body"),
             preview: RwSignal::new(false),
         });
+        if t.kind.with_value(|k| *k == TabKind::Request) {
+            let s = *self;
+            owner.with(|| {
+                // Autosave (Settings): save by itself a moment after the last edit.
+                Effect::new(move |_| s.plan_autosave(t));
+                // Unsaved edits are also kept in this browser, so a crash or a power cut loses
+                // nothing. Written a moment after a change, not on a timer.
+                Effect::new(move |seen: Option<()>| {
+                    t.draft.track();
+                    if seen.is_some() {
+                        s.persist_soon();
+                    }
+                });
+            });
+        }
         TAB_OWNERS.with(|m| m.borrow_mut().insert(key, owner));
         // Postman-like: open on Body when the request has one
         if t.draft.with_untracked(|d| d.body != Body::None && d.params.is_empty()) {
@@ -887,17 +1069,115 @@ impl Store {
     }
 
     pub fn close_tab(&self, key: u64) {
-        if let Some(t) = self.tab(key) {
+        if let Some(t) = self.tab_untracked(key) {
             if t.dirty() {
-                self.modal.set(Some(Modal::Confirm {
-                    title: "Close tab?".into(),
-                    body: format!("\"{}\" has unsaved changes. Close it anyway and lose them?", t.name.get_untracked()),
-                    action: ConfirmAction::CloseDirtyTab(key),
-                }));
-                return;
+                // Autosave on: closing saves first, like any other pause in editing.
+                if self.can_autosave(t) {
+                    if t.saving.get_untracked() {
+                        // a save is on its way: close when it lands
+                        CLOSE_AFTER_SAVE.with(|c| c.borrow_mut().insert(key));
+                        return;
+                    }
+                    cancel_autosave(key, false);
+                    let s = *self;
+                    return self.save_then(t, false, true, move |ok| if ok { s.close_tab_now(key) } else { s.ask_close(key) });
+                }
+                return self.ask_close(key);
             }
         }
         self.close_tab_now(key);
+    }
+
+    fn ask_close(&self, key: u64) {
+        let Some(t) = self.tab_untracked(key) else { return };
+        self.modal.set(Some(Modal::Confirm {
+            title: "Close tab?".into(),
+            body: format!("\"{}\" has unsaved changes. Close it anyway and lose them?", t.name.get_untracked()),
+            action: ConfirmAction::CloseDirtyTab(key),
+        }));
+    }
+
+    // ---------- autosave ----------
+
+    /// Autosave is on and this tab's request could be saved right now without asking anything.
+    fn can_autosave(&self, t: Tab) -> bool {
+        self.settings.with_untracked(|x| x.autosave)
+            && t.item_id.with_untracked(|i| i.is_some())
+            && t.conflict.with_untracked(|c| c.is_none())
+            && self.online.get_untracked()
+            && self.workspace_untracked().is_some_and(|w| w.role.can_edit())
+    }
+
+    /// Runs inside the tab's own effect, so it reruns whenever something it reads changes:
+    /// the draft, the saved copy, the settings, the connection. Arms or cancels the timer.
+    fn plan_autosave(&self, t: Tab) {
+        let (on, ms) = self.settings.with(|x| (x.autosave, x.autosave_ms));
+        let online = self.online.get();
+        if !online {
+            // back online later: a save that failed for lack of a connection may try again
+            AUTOSAVE.with(|m| {
+                if let Some(a) = m.borrow_mut().get_mut(&t.key) {
+                    a.tried = None;
+                }
+            });
+        }
+        let ready = on
+            && online
+            && t.dirty()
+            && t.item_id.with(|i| i.is_some())
+            && !t.saving.get()
+            && t.conflict.with(|c| c.is_none())
+            && self.can_edit();
+        cancel_autosave(t.key, false);
+        if !ready {
+            return;
+        }
+        let failed_already = AUTOSAVE.with(|m| m.borrow().get(&t.key).is_some_and(|a| a.tried.as_ref().is_some_and(|d| t.draft.with_untracked(|cur| cur == d))));
+        if failed_already {
+            return;
+        }
+        let s = *self;
+        let wait = std::time::Duration::from_millis(ms.clamp(AUTOSAVE_MIN_MS, AUTOSAVE_MAX_MS));
+        let h = set_timeout_with_handle(move || s.autosave_now(t), wait).ok();
+        AUTOSAVE.with(|m| m.borrow_mut().entry(t.key).or_default().timer = h);
+    }
+
+    fn autosave_now(&self, t: Tab) {
+        AUTOSAVE.with(|m| {
+            if let Some(a) = m.borrow_mut().get_mut(&t.key) {
+                a.timer = None;
+            }
+        });
+        // the tab may have closed meanwhile (its signals are freed shortly after)
+        if self.tab_untracked(t.key).is_none() || !self.can_autosave(t) || t.saving.get_untracked() || !t.dirty() {
+            return;
+        }
+        let draft = t.draft.get_untracked();
+        AUTOSAVE.with(|m| m.borrow_mut().entry(t.key).or_default().tried = Some(draft));
+        self.save_then(t, false, true, move |ok| {
+            if ok {
+                AUTOSAVE.with(|m| {
+                    if let Some(a) = m.borrow_mut().get_mut(&t.key) {
+                        a.tried = None;
+                    }
+                });
+            }
+        });
+    }
+
+    /// Write the open tabs to this browser's storage shortly, once, however many edits ask.
+    pub fn persist_soon(&self) {
+        if PERSIST_DUE.with(|p| p.replace(true)) {
+            return;
+        }
+        let s = *self;
+        set_timeout(
+            move || {
+                PERSIST_DUE.with(|p| p.set(false));
+                s.persist_tabs();
+            },
+            std::time::Duration::from_millis(1500),
+        );
     }
 
     pub fn close_tab_now(&self, key: u64) {
@@ -922,7 +1202,7 @@ impl Store {
     }
 
     pub fn persist_tabs(&self) {
-        let Some(tid) = self.team_id.get_untracked() else { return };
+        let Some(tid) = self.workspace_id.get_untracked() else { return };
         #[derive(Serialize)]
         struct Saved {
             item: Option<String>,
@@ -953,7 +1233,7 @@ impl Store {
                 .collect()
         });
         let json = serde_json::to_string(&list).unwrap_or_default();
-        // Called every few seconds: skip the write when nothing changed.
+        // Called after every change: skip the write when the result is the same.
         thread_local! { static LAST: RefCell<String> = const { RefCell::new(String::new()) }; }
         let key = format!("af.tabs.{tid}");
         if LAST.with(|l| *l.borrow() != format!("{key}\u{0}{json}")) {
@@ -963,7 +1243,7 @@ impl Store {
     }
 
     fn restore_tabs(&self) {
-        let Some(tid) = self.team_id.get_untracked() else { return };
+        let Some(tid) = self.workspace_id.get_untracked() else { return };
         #[derive(Deserialize)]
         struct Saved {
             item: Option<String>,
@@ -1027,7 +1307,7 @@ impl Store {
     // ---------- environments ----------
 
     pub fn set_env(&self, id: Option<String>) {
-        if let Some(tid) = self.team_id.get_untracked() {
+        if let Some(tid) = self.workspace_id.get_untracked() {
             match &id {
                 Some(i) => ls_set(&format!("af.env.{tid}"), i),
                 None => api::ls_del(&format!("af.env.{tid}")),
@@ -1063,7 +1343,7 @@ impl Store {
                 match api::put::<Environment>(&format!("/environments/{}", env.id), &serde_json::json!({ "variables": vars, "force": true })).await {
                     Ok(e) => {
                         let en = e.name.clone();
-                        s.apply(Event::EnvironmentUpserted { team_id: String::new(), environment: e });
+                        s.apply(Event::EnvironmentUpserted { workspace_id: String::new(), environment: e });
                         s.toast(format!("Set {names} in {en}"));
                     }
                     Err(e) => s.error(e.msg),
@@ -1080,7 +1360,7 @@ impl Store {
             match api::put::<Collection>(&format!("/collections/{}", col.id), &serde_json::json!({ "variables": vars, "force": true })).await {
                 Ok(c) => {
                     let cn = c.name.clone();
-                    s.apply(Event::CollectionUpserted { team_id: String::new(), collection: c });
+                    s.apply(Event::CollectionUpserted { workspace_id: String::new(), collection: c });
                     s.toast(format!("Set {names} in collection {cn}"));
                 }
                 Err(e) => s.error(e.msg),
@@ -1179,19 +1459,26 @@ impl Store {
     }
 
     pub fn save(&self, tab: Tab, force: bool) {
+        self.save_then(tab, force, false, |_| {});
+    }
+
+    /// Save a request tab, then call `done` (true once the server has it). `auto`: nobody
+    /// pressed Save, so an error says what it was about.
+    fn save_then(&self, tab: Tab, force: bool, auto: bool, done: impl FnOnce(bool) + 'static) {
         match tab.kind.get_value() {
             TabKind::Request => {}
-            _ => return,
+            _ => return done(false),
         }
-        if !self.can_edit() {
-            return self.error("You have view-only access in this workspace.");
+        if !self.workspace_untracked().is_some_and(|w| w.role.can_edit()) {
+            self.error("You have view-only access in this workspace.");
+            return done(false);
         }
         let Some(id) = tab.item_id.get_untracked() else {
             self.modal.set(Some(Modal::SaveAs { tab: tab.key }));
-            return;
+            return done(false);
         };
         if tab.saving.get_untracked() {
-            return;
+            return done(false);
         }
         tab.saving.set(true);
         let draft = tab.draft.get_untracked();
@@ -1201,15 +1488,17 @@ impl Store {
             "force": force,
         });
         let s = *self;
+        let key = tab.key;
         spawn_local(async move {
-            match api::put::<Item>(&format!("/items/{id}"), &body).await {
+            let ok = match api::put::<Item>(&format!("/items/{id}"), &body).await {
                 Ok(item) => {
                     tab.saved.set(draft);
                     tab.rev.set(item.rev);
                     tab.conflict.set(None);
                     tab.preview.set(false);
-                    s.apply(Event::ItemUpserted { team_id: String::new(), item });
+                    s.apply(Event::ItemUpserted { workspace_id: String::new(), item });
                     s.persist_tabs();
+                    true
                 }
                 Err(e) if e.status == 409 => {
                     // we missed their version: take it in, then let the user choose
@@ -1228,10 +1517,23 @@ impl Store {
                     } else {
                         tab.conflict.set(Some("someone".into()));
                     }
+                    false
                 }
-                Err(e) => s.error(e.msg),
-            }
+                Err(e) => {
+                    let open = s.tab_untracked(key);
+                    match open.filter(|_| auto) {
+                        Some(t) => s.error(format!("Couldn't autosave \"{}\": {}", t.name.get_untracked(), e.msg)),
+                        None => s.error(e.msg),
+                    }
+                    false
+                }
+            };
             tab.saving.set(false);
+            done(ok);
+            // closed while this save was on its way
+            if CLOSE_AFTER_SAVE.with(|c| c.borrow_mut().remove(&key)) && s.tab_untracked(key).is_some() {
+                s.close_tab(key);
+            }
         });
     }
 
@@ -1266,7 +1568,7 @@ impl Store {
                     tab.saved.set(draft);
                     tab.rev.set(item.rev);
                     s.expand_to(&item);
-                    s.apply(Event::ItemUpserted { team_id: String::new(), item });
+                    s.apply(Event::ItemUpserted { workspace_id: String::new(), item });
                     s.modal.set(None);
                     s.persist_tabs();
                 }
@@ -1288,14 +1590,14 @@ impl Store {
     // ---------- create / modify ----------
 
     pub fn create_collection(&self, name: &str) {
-        let Some(tid) = self.team_id.get_untracked() else { return };
+        let Some(tid) = self.workspace_id.get_untracked() else { return };
         let s = *self;
         let name = name.to_string();
         spawn_local(async move {
-            match api::post::<Collection>(&format!("/teams/{tid}/collections"), &serde_json::json!({ "name": name })).await {
+            match api::post::<Collection>(&format!("/workspaces/{tid}/collections"), &serde_json::json!({ "name": name })).await {
                 Ok(c) => {
                     let id = c.id.clone();
-                    s.apply(Event::CollectionUpserted { team_id: tid, collection: c });
+                    s.apply(Event::CollectionUpserted { workspace_id: tid, collection: c });
                     s.expanded.update(|e| {
                         e.insert(id.clone());
                     });
@@ -1320,7 +1622,7 @@ impl Store {
                 Ok(item) => {
                     s.expand_to(&item);
                     let id = item.id.clone();
-                    s.apply(Event::ItemUpserted { team_id: String::new(), item });
+                    s.apply(Event::ItemUpserted { workspace_id: String::new(), item });
                     if folder {
                         s.expanded.update(|e| {
                             e.insert(id.clone());
@@ -1342,13 +1644,13 @@ impl Store {
             let res = match kind.as_str() {
                 "collection" => api::put::<Collection>(&format!("/collections/{id}"), &serde_json::json!({ "name": name }))
                     .await
-                    .map(|c| s.apply(Event::CollectionUpserted { team_id: String::new(), collection: c })),
+                    .map(|c| s.apply(Event::CollectionUpserted { workspace_id: String::new(), collection: c })),
                 "env" => api::put::<Environment>(&format!("/environments/{id}"), &serde_json::json!({ "name": name }))
                     .await
-                    .map(|e| s.apply(Event::EnvironmentUpserted { team_id: String::new(), environment: e })),
+                    .map(|e| s.apply(Event::EnvironmentUpserted { workspace_id: String::new(), environment: e })),
                 _ => api::put::<Item>(&format!("/items/{id}"), &serde_json::json!({ "name": name }))
                     .await
-                    .map(|it| s.apply(Event::ItemUpserted { team_id: String::new(), item: it })),
+                    .map(|it| s.apply(Event::ItemUpserted { workspace_id: String::new(), item: it })),
             };
             match res {
                 Ok(()) => s.modal.set(None),
@@ -1366,8 +1668,8 @@ impl Store {
         }
         spawn_local(async move {
             let (path, ev) = match &what {
-                ConfirmAction::DeleteCollection(id) => (format!("/collections/{id}"), Event::CollectionDeleted { team_id: String::new(), id: id.clone() }),
-                ConfirmAction::DeleteEnv(id) => (format!("/environments/{id}"), Event::EnvironmentDeleted { team_id: String::new(), id: id.clone() }),
+                ConfirmAction::DeleteCollection(id) => (format!("/collections/{id}"), Event::CollectionDeleted { workspace_id: String::new(), id: id.clone() }),
+                ConfirmAction::DeleteEnv(id) => (format!("/environments/{id}"), Event::EnvironmentDeleted { workspace_id: String::new(), id: id.clone() }),
                 ConfirmAction::DeleteItem(id) => {
                     let items = s.items.get_untracked();
                     let mut ids = vec![id.clone()];
@@ -1377,7 +1679,7 @@ impl Store {
                         ids.extend(items.iter().filter(|it| it.parent_id.as_deref() == Some(&cur)).map(|it| it.id.clone()));
                         i += 1;
                     }
-                    (format!("/items/{id}"), Event::ItemsDeleted { team_id: String::new(), ids })
+                    (format!("/items/{id}"), Event::ItemsDeleted { workspace_id: String::new(), ids })
                 }
                 ConfirmAction::CloseDirtyTab(_) => return,
             };
@@ -1406,7 +1708,7 @@ impl Store {
         let id = id.to_string();
         spawn_local(async move {
             match api::post::<Vec<Item>>(&format!("/items/{id}/duplicate"), &serde_json::json!({})).await {
-                Ok(items) => s.apply(Event::ItemsUpserted { team_id: String::new(), items }),
+                Ok(items) => s.apply(Event::ItemsUpserted { workspace_id: String::new(), items }),
                 Err(e) => s.error(e.msg),
             }
         });
@@ -1440,13 +1742,13 @@ impl Store {
     }
 
     pub fn create_env(&self) {
-        let Some(tid) = self.team_id.get_untracked() else { return };
+        let Some(tid) = self.workspace_id.get_untracked() else { return };
         let s = *self;
         spawn_local(async move {
-            match api::post::<Environment>(&format!("/teams/{tid}/environments"), &serde_json::json!({ "name": "New Environment" })).await {
+            match api::post::<Environment>(&format!("/workspaces/{tid}/environments"), &serde_json::json!({ "name": "New Environment" })).await {
                 Ok(e) => {
                     let id = e.id.clone();
-                    s.apply(Event::EnvironmentUpserted { team_id: tid, environment: e });
+                    s.apply(Event::EnvironmentUpserted { workspace_id: tid, environment: e });
                     s.panel.set(Panel::Environments);
                     s.open_env_tab(&id);
                 }
@@ -1489,7 +1791,7 @@ impl Store {
                         if let Some(top) = items.iter().find(|i| i.id == id) {
                             s.expand_to(top);
                         }
-                        s.apply(Event::ItemsUpserted { team_id: String::new(), items });
+                        s.apply(Event::ItemsUpserted { workspace_id: String::new(), items });
                         s.toast("Moved");
                     }
                     Err(e) => s.error(e.msg),
@@ -1501,12 +1803,263 @@ impl Store {
             match api::put::<Item>(&format!("/items/{id}"), &serde_json::json!({ "parent_id": parent, "sort": sort })).await {
                 Ok(item) => {
                     s.expand_to(&item);
-                    s.apply(Event::ItemUpserted { team_id: String::new(), item });
+                    s.apply(Event::ItemUpserted { workspace_id: String::new(), item });
                 }
                 Err(e) => s.error(e.msg),
             }
         });
     }
+}
+
+// ---------- team updates ----------
+
+impl Store {
+    /// The admin switched Team updates on for this server.
+    pub fn notices_on(&self) -> bool {
+        self.me.with(|m| m.as_ref().is_some_and(|m| m.notices))
+    }
+
+    pub fn notices_on_untracked(&self) -> bool {
+        self.me.with_untracked(|m| m.as_ref().is_some_and(|m| m.notices))
+    }
+
+    pub fn unread_total(&self) -> i64 {
+        self.unread.with(|u| u.values().sum())
+    }
+
+    pub fn unread_in(&self, workspace_id: &str) -> i64 {
+        self.unread.with(|u| u.get(workspace_id).copied().unwrap_or(0))
+    }
+
+    pub fn load_unread(&self) {
+        if !self.notices_on_untracked() {
+            return;
+        }
+        let s = *self;
+        spawn_local(async move {
+            if let Ok(m) = api::get::<HashMap<String, i64>>("/notices/unread").await {
+                if s.unread.with_untracked(|u| *u != m) {
+                    s.unread.set(m);
+                }
+                if s.dock_seen() {
+                    s.mark_read();
+                }
+            }
+        });
+    }
+
+    pub fn load_notices(&self) {
+        let Some(wid) = self.workspace_id.get_untracked() else { return };
+        if !self.notices_on_untracked() {
+            return;
+        }
+        let s = *self;
+        spawn_local(async move {
+            match api::get::<NoticePage>(&format!("/workspaces/{wid}/notices")).await {
+                Ok(p) => {
+                    if s.workspace_id.get_untracked().as_ref() != Some(&wid) {
+                        return;
+                    }
+                    s.notices.set(p.notices);
+                    s.notices_more.set(p.more);
+                    if s.dock_seen() {
+                        s.mark_read();
+                    }
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
+    }
+
+    /// "Show earlier": the page before the oldest post on screen.
+    pub fn load_earlier(&self) {
+        let Some(wid) = self.workspace_id.get_untracked() else { return };
+        let Some(first) = self.notices.with_untracked(|n| n.first().map(|n| n.id)) else { return };
+        let s = *self;
+        spawn_local(async move {
+            match api::get::<NoticePage>(&format!("/workspaces/{wid}/notices?before={first}")).await {
+                Ok(p) => {
+                    if s.workspace_id.get_untracked().as_ref() != Some(&wid) {
+                        return;
+                    }
+                    s.notices_more.set(p.more);
+                    s.notices.update(|v| {
+                        let mut all = p.notices;
+                        all.retain(|n| !v.iter().any(|x| x.id == n.id));
+                        all.append(v);
+                        *v = all;
+                    });
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
+    }
+
+    pub fn open_dock(&self) {
+        if !self.dock.get_untracked() {
+            self.dock.set(true);
+            ls_set("af.dock", "1");
+        }
+        // asking for permission needs a click: this is one
+        if self.settings.with_untracked(|x| x.notify) {
+            api::js_call("afNotifyAsk", &[]);
+        }
+        self.load_notices();
+    }
+
+    pub fn close_dock(&self) {
+        self.dock.set(false);
+        api::ls_del("af.dock");
+        self.compose_item.set(None);
+    }
+
+    /// "Notify team" on a request: open the panel with that request attached to the next post.
+    pub fn notify_about(&self, item_id: String) {
+        self.compose_item.set(Some(item_id));
+        self.open_dock();
+    }
+
+    /// The panel is open and the person is looking at this window.
+    fn dock_seen(&self) -> bool {
+        self.dock.get_untracked() && document().has_focus().unwrap_or(true)
+    }
+
+    /// Everything in the open feed has been seen: clear the badge and tell the server (once).
+    pub fn mark_read(&self) {
+        let Some(wid) = self.workspace_id.get_untracked() else { return };
+        if self.unread.with_untracked(|u| u.contains_key(&wid)) {
+            self.unread.update(|u| {
+                u.remove(&wid);
+            });
+        }
+        let Some(last) = self.notices.with_untracked(|n| n.last().map(|n| n.id)) else { return };
+        thread_local! { static SENT: RefCell<(String, i64)> = const { RefCell::new((String::new(), 0)) }; }
+        let known = SENT.with(|x| {
+            let mut x = x.borrow_mut();
+            if x.0 == wid && x.1 >= last {
+                return true;
+            }
+            *x = (wid.clone(), last);
+            false
+        });
+        if known {
+            return;
+        }
+        spawn_local(async move {
+            let _ = api::post::<serde_json::Value>(&format!("/workspaces/{wid}/notices/read"), &serde_json::json!({ "last_id": last })).await;
+        });
+    }
+
+    pub fn post_notice(&self, body: String, item_id: Option<String>, done: impl FnOnce(bool) + 'static) {
+        let Some(wid) = self.workspace_id.get_untracked() else { return done(false) };
+        let s = *self;
+        spawn_local(async move {
+            match api::post::<Notice>(&format!("/workspaces/{wid}/notices"), &serde_json::json!({ "body": body, "item_id": item_id })).await {
+                Ok(n) => {
+                    s.on_notice(wid, n);
+                    done(true)
+                }
+                Err(e) => {
+                    s.error(e.msg);
+                    done(false)
+                }
+            }
+        });
+    }
+
+    pub fn delete_notice(&self, id: i64) {
+        let s = *self;
+        let wid = self.workspace_id.get_untracked().unwrap_or_default();
+        spawn_local(async move {
+            match api::del(&format!("/notices/{id}")).await {
+                Ok(_) => s.on_notice_deleted(&wid, id),
+                Err(e) => s.error(e.msg),
+            }
+        });
+    }
+
+    /// A post arrived (a teammate's, or the echo of our own).
+    fn on_notice(&self, workspace_id: String, n: Notice) {
+        let here = self.workspace_id.get_untracked().as_ref() == Some(&workspace_id);
+        if here && self.notices.with_untracked(|v| !v.iter().any(|x| x.id == n.id)) {
+            self.notices.update(|v| v.push(n.clone()));
+        }
+        if n.user_id == self.my_id() {
+            return;
+        }
+        let focused = document().has_focus().unwrap_or(true);
+        if here && self.dock.get_untracked() && focused {
+            return self.mark_read();
+        }
+        self.unread.update(|u| *u.entry(workspace_id.clone()).or_insert(0) += 1);
+        // Tell the person: a toast in the app; a sound and a system notification if they want them.
+        let place = self.me.with_untracked(|m| m.as_ref().and_then(|m| m.workspaces.iter().find(|w| w.id == workspace_id).map(|w| w.name.clone()))).unwrap_or_default();
+        let text: String = notice_text(&n).chars().take(240).collect();
+        let st = self.settings.get_untracked();
+        if focused {
+            self.toast(format!("{} in {}: {}", n.user_name, place, text.chars().take(120).collect::<String>()));
+        } else if st.notify {
+            let detail = serde_json::json!({ "w": workspace_id, "i": n.item_id }).to_string();
+            let (title, tag) = (format!("{} · {}", n.user_name, place), format!("af-{workspace_id}"));
+            api::js_call("afNotify", &[&title, &text, &tag, &detail]);
+        }
+        if st.sound {
+            api::js_call("afBeep", &[]);
+        }
+    }
+
+    fn on_notice_deleted(&self, workspace_id: &str, id: i64) {
+        if self.workspace_id.get_untracked().as_deref() == Some(workspace_id) && self.notices.with_untracked(|v| v.iter().any(|x| x.id == id)) {
+            self.notices.update(|v| v.retain(|x| x.id != id));
+        }
+        // it may have been one of the unread ones
+        if self.unread.with_untracked(|u| u.contains_key(workspace_id)) {
+            self.load_unread();
+        }
+    }
+
+    /// The admin switched Team updates on or off.
+    pub fn on_server_settings(&self, on: bool) {
+        if self.notices_on_untracked() != on {
+            self.me.update(|m| {
+                if let Some(m) = m {
+                    m.notices = on;
+                }
+            });
+        }
+        if on {
+            self.load_unread();
+            if self.dock.get_untracked() {
+                self.load_notices();
+            }
+        } else {
+            self.notices.set(vec![]);
+            self.unread.set(HashMap::new());
+            self.compose_item.set(None);
+        }
+    }
+
+    /// A system notification was clicked: go to that workspace, its updates and the request.
+    pub fn open_notice_target(&self, workspace_id: String, item_id: Option<String>) {
+        if !self.me.with_untracked(|m| m.as_ref().is_some_and(|m| m.workspaces.iter().any(|w| w.id == workspace_id))) {
+            return;
+        }
+        if self.workspace_id.get_untracked().as_ref() == Some(&workspace_id) {
+            if let Some(i) = item_id {
+                self.open_item(&i, false);
+            }
+        } else {
+            OPEN_AFTER_LOAD.with(|o| *o.borrow_mut() = item_id);
+            self.switch_workspace(workspace_id);
+        }
+        self.open_dock();
+    }
+}
+
+#[derive(Deserialize)]
+struct NoticePage {
+    notices: Vec<Notice>,
+    more: bool,
 }
 
 pub fn on_unauthorized() {

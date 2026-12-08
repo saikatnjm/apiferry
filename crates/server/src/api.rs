@@ -1,9 +1,9 @@
-//! REST API. Every write bumps a revision and broadcasts an Event to the team at once.
+//! REST API. Every write bumps a revision and broadcasts an Event to everyone in the workspace at once.
 use crate::db::{self, now, new_id};
 use crate::AppState;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
-use axum::extract::{FromRequestParts, Path, State};
+use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::{request::Parts, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -12,6 +12,7 @@ use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 type S = State<Arc<AppState>>;
@@ -72,6 +73,9 @@ pub fn setup_code() -> String {
     let n = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], 0, 0, 0]);
     (0..8).map(|i| A[((n >> (i * 5)) & 31) as usize] as char).collect()
 }
+
+/// 2: teams own workspaces.
+pub const API_LEVEL: u32 = 2;
 
 const MAX_PASSWORD: usize = 1024;
 const LOGIN_WINDOW: i64 = 15 * 60;
@@ -152,21 +156,36 @@ pub fn user_for_token(state: &AppState, token: &str) -> Option<User> {
     db::session_user(&c, &hash_token(token)).ok().flatten()
 }
 
-pub(crate) fn role(state: &AppState, team_id: &str, user: &User) -> Result<Role, ApiError> {
+/// The user's role in a workspace. "Not found" when they can't open it, so ids don't leak.
+pub(crate) fn role(state: &AppState, workspace_id: &str, user: &User) -> Result<Role, ApiError> {
     let c = state.conn();
-    db::role_in(&c, team_id, &user.id)?.ok_or_else(ApiError::not_found)
+    db::role_in(&c, workspace_id, &user.id)?.ok_or_else(ApiError::not_found)
 }
 
-fn need_edit(state: &AppState, team_id: &str, user: &User) -> Result<(), ApiError> {
-    if role(state, team_id, user)?.can_edit() {
+fn need_edit(state: &AppState, workspace_id: &str, user: &User) -> Result<(), ApiError> {
+    if role(state, workspace_id, user)?.can_edit() {
         Ok(())
     } else {
         Err(ApiError::forbidden())
     }
 }
 
-fn need_manage(state: &AppState, team_id: &str, user: &User) -> Result<Role, ApiError> {
-    let r = role(state, team_id, user)?;
+fn need_manage(state: &AppState, workspace_id: &str, user: &User) -> Result<Role, ApiError> {
+    let r = role(state, workspace_id, user)?;
+    if r.can_manage() {
+        Ok(r)
+    } else {
+        Err(ApiError::forbidden())
+    }
+}
+
+fn team_role(state: &AppState, team_id: &str, user: &User) -> Result<Role, ApiError> {
+    let c = state.conn();
+    db::team_role(&c, team_id, &user.id)?.ok_or_else(ApiError::not_found)
+}
+
+fn need_team_manage(state: &AppState, team_id: &str, user: &User) -> Result<Role, ApiError> {
+    let r = team_role(state, team_id, user)?;
     if r.can_manage() {
         Ok(r)
     } else {
@@ -229,6 +248,8 @@ pub async fn server_info(State(st): S) -> ApiResult<Value> {
     Ok(Json(json!({
         "name": "Apiferry",
         "version": env!("CARGO_PKG_VERSION"),
+        // Bumped when the API changes shape, so an app from another release can say so.
+        "api": API_LEVEL,
         "needs_setup": users == 0,
         "signup_open": users == 0 || st.allow_signup,
         "team_url": st.team_url,
@@ -256,7 +277,7 @@ pub async fn register(State(st): S, Json(b): Json<Register>) -> ApiResult<Value>
         if !first && !st.allow_signup {
             return Err(ApiError::new(StatusCode::FORBIDDEN, "Sign-up is closed. Ask your admin to create an account for you."));
         }
-        db::create_user(&c, &name, &email, &hash, first)?
+        db::create_user(&c, &name, &email, &hash, first, false)?
     };
     let token = new_session(&st, &user)?;
     Ok(Json(json!({ "token": token, "user": user })))
@@ -292,8 +313,25 @@ pub async fn logout(State(st): S, parts: axum::http::HeaderMap) -> ApiResult<Val
 }
 
 pub async fn me(State(st): S, AuthUser(u): AuthUser) -> ApiResult<Me> {
-    let teams = db::teams_of(&st.conn(), &u.id)?;
-    Ok(Json(Me { user: u, teams }))
+    let (workspaces, teams, must_change) = {
+        let c = st.conn();
+        (db::workspaces_of(&c, &u.id)?, db::teams_of(&c, &u.id)?, db::must_change(&c, &u.id)?)
+    };
+    Ok(Json(Me { user: u, workspaces, teams, notices: st.notices_on(), must_change }))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateMe {
+    name: String,
+}
+
+/// Change your own name.
+pub async fn update_me(State(st): S, AuthUser(u): AuthUser, Json(b): Json<UpdateMe>) -> ApiResult<User> {
+    let name = clean_name(&b.name, "Name")?;
+    st.conn().execute("UPDATE users SET name=? WHERE id=?", [name.clone(), u.id.clone()])?;
+    // the same person's other windows pick up the new name
+    st.emit(Event::TeamsChanged { user_ids: vec![u.id.clone()] });
+    Ok(Json(User { name, ..u }))
 }
 
 #[derive(Deserialize)]
@@ -307,12 +345,23 @@ pub async fn change_password(State(st): S, AuthUser(u): AuthUser, headers: axum:
     if !check_password_async(b.current.clone(), hash).await {
         return Err(ApiError::bad("Current password is wrong."));
     }
+    // (otherwise "choose your own" could be answered with the one that was handed over)
+    if b.new == b.current {
+        return Err(ApiError::bad("Choose a password different from the current one."));
+    }
     validate_account(&u.name, &u.email, &b.new)?;
     let h = hash_password_async(b.new.clone()).await?;
-    st.conn().execute("UPDATE users SET pw_hash=? WHERE id=?", [h, u.id.clone()])?;
+    let c = st.conn();
+    let was_temporary = db::must_change(&c, &u.id)?;
+    c.execute("UPDATE users SET pw_hash=?, must_change=0 WHERE id=?", [h, u.id.clone()])?;
     // Sign out everywhere else (a stolen session must not survive a password change).
     if let Some(t) = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")) {
-        st.conn().execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", [u.id.clone(), hash_token(t)])?;
+        c.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", [u.id.clone(), hash_token(t)])?;
+    }
+    if was_temporary {
+        // Whoever handed over the temporary password could have signed in with it. Nothing
+        // they made then may keep working as this person.
+        c.execute("DELETE FROM api_tokens WHERE user_id=?", [u.id.clone()])?;
     }
     Ok(Json(json!({ "ok": true })))
 }
@@ -334,18 +383,72 @@ pub async fn admin_users(State(st): S, AuthUser(u): AuthUser) -> ApiResult<Vec<U
 
 #[derive(Deserialize)]
 pub struct NewUser {
+    /// Left out: taken from the email address.
+    #[serde(default)]
     name: String,
     email: String,
+    /// Left out: the server makes a temporary one and returns it, once, as `temp_password`.
+    #[serde(default)]
     password: String,
     #[serde(default)]
     is_admin: bool,
 }
 
-pub async fn admin_create_user(State(st): S, AuthUser(u): AuthUser, Json(b): Json<NewUser>) -> ApiResult<User> {
+pub async fn admin_create_user(State(st): S, AuthUser(u): AuthUser, Json(b): Json<NewUser>) -> ApiResult<Value> {
     need_admin(&u)?;
-    let (name, email) = validate_account(&b.name, &b.email, &b.password)?;
-    let hash = hash_password_async(b.password.clone()).await?;
-    Ok(Json(db::create_user(&st.conn(), &name, &email, &hash, b.is_admin)?))
+    let (user, temp) = create_account(&st, &b.name, &b.email, &b.password, b.is_admin).await?;
+    let mut v = json!(user);
+    v["temp_password"] = json!(temp);
+    Ok(Json(v))
+}
+
+/// An account made for someone else. With no password given, a temporary one is generated
+/// and returned to pass on. Either way the person is asked to set their own at first sign-in.
+async fn create_account(st: &AppState, name: &str, email: &str, password: &str, is_admin: bool) -> Result<(User, Option<String>), ApiError> {
+    let temp = if password.is_empty() { Some(temp_password()?) } else { None };
+    let password = temp.clone().unwrap_or_else(|| password.to_string());
+    let name = if name.trim().is_empty() { name_from_email(email) } else { name.to_string() };
+    let (name, email) = validate_account(&name, email, &password)?;
+    // checked before the (slow) hash; the UNIQUE column settles a race
+    if db::user_by_email(&st.conn(), &email)?.is_some() {
+        return Err(ApiError::new(StatusCode::CONFLICT, "That email already has an account."));
+    }
+    let hash = hash_password_async(password).await?;
+    let user = db::create_user(&st.conn(), &name, &email, &hash, is_admin, true)?;
+    Ok((user, temp))
+}
+
+/// 12 characters without look-alikes (about 69 bits): easy to read out or paste once.
+fn temp_password() -> Result<String, ApiError> {
+    const A: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    let mut out = String::with_capacity(12);
+    let mut buf = [0u8; 32];
+    while out.len() < 12 {
+        getrandom::getrandom(&mut buf).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "random"))?;
+        let need = 12 - out.len();
+        // rejection sampling: every character stays equally likely
+        let fair = 256 - 256 % A.len();
+        out.extend(buf.iter().filter(|b| (**b as usize) < fair).map(|b| A[*b as usize % A.len()] as char).take(need));
+    }
+    Ok(out)
+}
+
+/// "rahim.uddin@example.com" becomes "Rahim Uddin": a sensible name until the person sets their own.
+fn name_from_email(email: &str) -> String {
+    let local = email.trim().split('@').next().unwrap_or("").split('+').next().unwrap_or("");
+    let words: Vec<String> = local
+        .split(|c: char| matches!(c, '.' | '_' | '-') || c.is_whitespace())
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut cs = w.chars();
+            cs.next().map(|f| f.to_uppercase().chain(cs).collect()).unwrap_or_default()
+        })
+        .collect();
+    if words.is_empty() {
+        "New member".into()
+    } else {
+        words.join(" ")
+    }
 }
 
 #[derive(Deserialize)]
@@ -355,8 +458,16 @@ pub struct UpdateUser {
     is_admin: Option<bool>,
 }
 
-pub async fn admin_update_user(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>, Json(b): Json<UpdateUser>) -> ApiResult<Value> {
+pub async fn admin_update_user(State(st): S, AuthUser(u): AuthUser, headers: axum::http::HeaderMap, Path(id): Path<String>, Json(b): Json<UpdateUser>) -> ApiResult<Value> {
     need_admin(&u)?;
+    // everything is checked before anything is changed
+    if b.is_admin == Some(false) && id == u.id {
+        return Err(ApiError::bad("You can't remove your own admin rights."));
+    }
+    let name = match &b.name {
+        Some(n) => Some(clean_name(n, "Name")?),
+        None => None,
+    };
     let new_hash = match &b.password {
         Some(p) => {
             if p.chars().count() < 8 {
@@ -367,20 +478,28 @@ pub async fn admin_update_user(State(st): S, AuthUser(u): AuthUser, Path(id): Pa
         None => None,
     };
     let c = st.conn();
-    db::user_by_id(&c, &id)?.ok_or_else(ApiError::not_found)?;
-    if let Some(n) = &b.name {
-        c.execute("UPDATE users SET name=? WHERE id=?", [clean_name(n, "Name")?, id.clone()])?;
+    let tx = c.unchecked_transaction()?;
+    db::user_by_id(&tx, &id)?.ok_or_else(ApiError::not_found)?;
+    if let Some(n) = name {
+        tx.execute("UPDATE users SET name=? WHERE id=?", [n, id.clone()])?;
     }
     if let Some(h) = new_hash {
-        c.execute("UPDATE users SET pw_hash=? WHERE id=?", [h, id.clone()])?;
-        c.execute("DELETE FROM sessions WHERE user_id=?", [id.clone()])?;
+        // a password chosen by someone else is temporary: the person sets their own next
+        tx.execute("UPDATE users SET pw_hash=?1, must_change=?2 WHERE id=?3", rusqlite::params![h, (id != u.id) as i64, id])?;
+        if id == u.id {
+            // their own: as in Account, every other session ends and the one in use stays
+            let mine = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).map(hash_token).unwrap_or_default();
+            tx.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", [id.clone(), mine])?;
+        } else {
+            // a reset is also how a taken-over account is recovered: sessions and API tokens go
+            tx.execute("DELETE FROM sessions WHERE user_id=?", [id.clone()])?;
+            tx.execute("DELETE FROM api_tokens WHERE user_id=?", [id.clone()])?;
+        }
     }
     if let Some(a) = b.is_admin {
-        if !a && id == u.id {
-            return Err(ApiError::bad("You can't remove your own admin rights."));
-        }
-        c.execute("UPDATE users SET is_admin=? WHERE id=?", rusqlite::params![a as i64, id])?;
+        tx.execute("UPDATE users SET is_admin=? WHERE id=?", rusqlite::params![a as i64, id])?;
     }
+    tx.commit()?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -390,25 +509,52 @@ pub async fn admin_delete_user(State(st): S, AuthUser(u): AuthUser, Path(id): Pa
         return Err(ApiError::bad("You can't delete your own account."));
     }
     let c = st.conn();
+    db::user_by_id(&c, &id)?.ok_or_else(ApiError::not_found)?;
     let sole_owner: i64 = c.query_row(
-        "SELECT COUNT(*) FROM team_members m JOIN teams t ON t.id=m.team_id
-         WHERE m.user_id=?1 AND m.role='owner' AND t.personal=0
-           AND (SELECT COUNT(*) FROM team_members o WHERE o.team_id=m.team_id AND o.role='owner') = 1",
+        "SELECT COUNT(*) FROM team_members m
+         WHERE m.user_id=?1 AND m.role='owner'
+           AND (SELECT COUNT(*) FROM team_members o WHERE o.team_id=m.team_id AND o.role='owner') = 1
+           AND (SELECT COUNT(*) FROM team_members o WHERE o.team_id=m.team_id) > 1",
         [id.clone()],
         |r| r.get(0),
     )?;
     if sole_owner > 0 {
         return Err(ApiError::bad("This user is the only owner of a team. Make someone else owner of that team first."));
     }
-    // their personal workspace goes with them
-    c.execute(
-        "DELETE FROM teams WHERE personal=1 AND id IN (SELECT team_id FROM team_members WHERE user_id=?)",
+    let tx = c.unchecked_transaction()?;
+    // a team with nobody else in it, and their personal workspaces, go with them
+    tx.execute(
+        "DELETE FROM teams WHERE id IN (SELECT team_id FROM team_members WHERE user_id=?1)
+           AND (SELECT COUNT(*) FROM team_members o WHERE o.team_id=teams.id) = 1",
         [id.clone()],
     )?;
-    c.execute("DELETE FROM users WHERE id=?", [id.clone()])?;
+    tx.execute(
+        "DELETE FROM workspaces WHERE team_id IS NULL AND id IN (SELECT workspace_id FROM workspace_members WHERE user_id=?)",
+        [id.clone()],
+    )?;
+    tx.execute("DELETE FROM users WHERE id=?", [id.clone()])?;
+    tx.commit()?;
     drop(c);
     st.emit(Event::TeamsChanged { user_ids: vec![id] });
     Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------- server-wide switches ----------------
+
+#[derive(Deserialize)]
+pub struct ServerSettings {
+    notices: Option<bool>,
+}
+
+/// Admins only. Everyone connected hears about a change at once.
+pub async fn admin_update_settings(State(st): S, AuthUser(u): AuthUser, Json(b): Json<ServerSettings>) -> ApiResult<Value> {
+    need_admin(&u)?;
+    if let Some(on) = b.notices {
+        db::set_setting(&st.conn(), "notices", if on { "1" } else { "0" })?;
+        st.notices.store(on, Ordering::Relaxed);
+        st.emit(Event::ServerSettings { notices: on });
+    }
+    Ok(Json(json!({ "notices": st.notices_on() })))
 }
 
 // ---------------- teams ----------------
@@ -418,46 +564,50 @@ pub struct TeamName {
     name: String,
 }
 
-pub async fn create_team(State(st): S, AuthUser(u): AuthUser, Json(b): Json<TeamName>) -> ApiResult<TeamInfo> {
+/// A new team, with a first workspace open to everyone in it.
+pub async fn create_team(State(st): S, AuthUser(u): AuthUser, Json(b): Json<TeamName>) -> ApiResult<Value> {
     if !u.is_admin && !st.users_create_teams {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Only admins can create teams on this server."));
     }
     let name = clean_name(&b.name, "Team name")?;
-    let id = new_id();
-    {
+    let (tid, wid) = {
         let c = st.conn();
         let tx = c.unchecked_transaction()?;
-        tx.execute("INSERT INTO teams(id,name,personal,created_at) VALUES(?,?,0,?)", rusqlite::params![id, name, now()])?;
-        tx.execute("INSERT INTO team_members(team_id,user_id,role) VALUES(?,?,'owner')", [id.clone(), u.id.clone()])?;
+        let tid = new_id();
+        tx.execute("INSERT INTO teams(id,name,created_at) VALUES(?,?,?)", rusqlite::params![tid, name, now()])?;
+        tx.execute("INSERT INTO team_members(team_id,user_id,role) VALUES(?,?,'owner')", [tid.clone(), u.id.clone()])?;
+        let wid = db::create_workspace(&tx, &name, Some(&tid), false, None)?;
         tx.commit()?;
-    }
+        (tid, wid)
+    };
     st.emit(Event::TeamsChanged { user_ids: vec![u.id.clone()] });
-    Ok(Json(TeamInfo { id, name, role: Role::Owner, personal: false }))
+    Ok(Json(json!({
+        "team": TeamInfo { id: tid.clone(), name: name.clone(), role: Role::Owner },
+        "workspace": WorkspaceInfo { id: wid, name, role: Role::Owner, team_id: Some(tid), private: false },
+    })))
 }
 
 pub async fn rename_team(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>, Json(b): Json<TeamName>) -> ApiResult<Value> {
-    need_manage(&st, &tid, &u)?;
+    need_team_manage(&st, &tid, &u)?;
     let name = clean_name(&b.name, "Team name")?;
     let ids = {
         let c = st.conn();
         c.execute("UPDATE teams SET name=? WHERE id=?", [name, tid.clone()])?;
-        db::member_ids(&c, &tid)?
+        db::team_user_ids(&c, &tid)?
     };
     st.emit(Event::TeamsChanged { user_ids: ids });
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Deleting a team deletes its workspaces and everything in them.
 pub async fn delete_team(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>) -> ApiResult<Value> {
-    if !u.is_admin && role(&st, &tid, &u)? != Role::Owner {
+    if team_role(&st, &tid, &u)? != Role::Owner {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Only the team owner can delete a team."));
     }
     let ids = {
         let c = st.conn();
-        let personal: Option<i64> = c.query_row("SELECT personal FROM teams WHERE id=?", [tid.clone()], |r| r.get(0)).optional()?;
-        if personal.ok_or_else(ApiError::not_found)? == 1 {
-            return Err(ApiError::bad("Your personal workspace can't be deleted."));
-        }
-        let ids = db::member_ids(&c, &tid)?;
+        db::team_name(&c, &tid)?.ok_or_else(ApiError::not_found)?;
+        let ids = db::team_user_ids(&c, &tid)?;
         c.execute("DELETE FROM teams WHERE id=?", [tid.clone()])?;
         ids
     };
@@ -466,45 +616,79 @@ pub async fn delete_team(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<St
 }
 
 pub async fn team_members(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>) -> ApiResult<Vec<Member>> {
-    role(&st, &tid, &u)?;
-    Ok(Json(db::members(&st.conn(), &tid)?))
+    team_role(&st, &tid, &u)?;
+    Ok(Json(db::team_members(&st.conn(), &tid)?))
 }
 
 #[derive(Deserialize)]
 pub struct AddMember {
     email: String,
     role: Role,
+    /// For an email with no account yet (otherwise taken from the address).
+    #[serde(default)]
+    name: String,
 }
 
+/// Add someone by email. If the email has no account yet, one is created with a temporary
+/// password, returned once as `temp_password` for the admin to pass on.
 pub async fn add_member(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>, Json(b): Json<AddMember>) -> ApiResult<Value> {
-    let my = need_manage(&st, &tid, &u)?;
+    let my = need_team_manage(&st, &tid, &u)?;
     if b.role > my {
         return Err(ApiError::forbidden());
     }
-    let ids = {
-        let c = st.conn();
-        let personal: i64 = c.query_row("SELECT personal FROM teams WHERE id=?", [tid.clone()], |r| r.get(0))?;
-        if personal == 1 {
-            return Err(ApiError::bad("Create a team to share with others; your personal workspace is just for you."));
+    let email = b.email.trim().to_lowercase();
+    // No account for that email yet. A server admin may make one, with a temporary password
+    // to pass on. Everyone else sends an invite link, where the newcomer chooses their own:
+    // otherwise any team owner could make accounts for other people's addresses and keep
+    // the key to whatever those addresses are given later.
+    let newcomer = if db::user_by_email(&st.conn(), &email)?.is_some() {
+        None
+    } else {
+        if !u.is_admin {
+            return Err(ApiError::new(
+                StatusCode::NOT_FOUND,
+                "No account with that email yet. Send them an invite link (they choose their own password), or ask a server admin to create the account.",
+            ));
         }
-        let (target, _) = db::user_by_email(&c, b.email.trim())?
-            .ok_or_else(|| ApiError::bad("No user with that email. Ask an admin to create the account first."))?;
-        if let Some(cur) = db::role_in(&c, &tid, &target.id)? {
+        let temp = temp_password()?;
+        let name = if b.name.trim().is_empty() { name_from_email(&email) } else { b.name.clone() };
+        let (name, email) = validate_account(&name, &email, &temp)?;
+        // (slow, so before the lock)
+        let hash = hash_password_async(temp.clone()).await?;
+        Some((name, email, hash, temp))
+    };
+    // One step: the account is never left behind without its place in the team.
+    let (target, temp, ids) = {
+        let c = st.conn();
+        let tx = c.unchecked_transaction()?;
+        // read again: the hash took a moment, and this person's own role may have changed
+        let my = db::team_role(&tx, &tid, &u.id)?.filter(|r| r.can_manage() && b.role <= *r).ok_or_else(ApiError::forbidden)?;
+        let (target, temp) = match (db::user_by_email(&tx, &email)?, newcomer) {
+            (Some((t, _)), _) => (t, None),
+            (None, Some((name, email, hash, temp))) => (db::insert_user(&tx, &name, &email, &hash, false, true)?, Some(temp)),
+            (None, None) => return Err(ApiError::not_found()),
+        };
+        if let Some(cur) = db::team_role(&tx, &tid, &target.id)? {
             if cur > my {
                 return Err(ApiError::forbidden());
             }
-            if cur == Role::Owner && b.role != Role::Owner && owners(&c, &tid)? <= 1 {
+            if cur == Role::Owner && b.role != Role::Owner && owners(&tx, &tid)? <= 1 {
                 return Err(ApiError::bad("A team needs at least one owner."));
             }
         }
-        c.execute(
+        tx.execute(
             "INSERT INTO team_members(team_id,user_id,role) VALUES(?1,?2,?3) ON CONFLICT(team_id,user_id) DO UPDATE SET role=?3",
             [tid.clone(), target.id.clone(), b.role.as_str().into()],
         )?;
-        db::member_ids(&c, &tid)?
+        // an admin's own decision: whatever happened before, this person belongs again
+        db::forget_left(&tx, &tid, &target.id)?;
+        db::drop_invites_beyond(&tx, &tid, &target.id, Some(b.role))?;
+        let ids = db::team_user_ids(&tx, &tid)?;
+        tx.commit()?;
+        (target, temp, ids)
     };
     st.emit(Event::TeamsChanged { user_ids: ids });
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(json!({ "ok": true, "user": target, "created": temp.is_some(), "temp_password": temp })))
 }
 
 #[derive(Deserialize)]
@@ -522,52 +706,391 @@ pub async fn set_member_role(
     Path((tid, uid)): Path<(String, String)>,
     Json(b): Json<SetRole>,
 ) -> ApiResult<Value> {
-    let my = need_manage(&st, &tid, &u)?;
+    let my = need_team_manage(&st, &tid, &u)?;
     let ids = {
         let c = st.conn();
-        let cur = db::role_in(&c, &tid, &uid)?.ok_or_else(ApiError::not_found)?;
+        let cur = db::team_role(&c, &tid, &uid)?.ok_or_else(ApiError::not_found)?;
         if b.role > my || cur > my {
             return Err(ApiError::forbidden());
         }
         if cur == Role::Owner && b.role != Role::Owner && owners(&c, &tid)? <= 1 {
             return Err(ApiError::bad("A team needs at least one owner."));
         }
-        c.execute("UPDATE team_members SET role=? WHERE team_id=? AND user_id=?", [b.role.as_str().to_string(), tid.clone(), uid])?;
-        db::member_ids(&c, &tid)?
+        c.execute("UPDATE team_members SET role=? WHERE team_id=? AND user_id=?", [b.role.as_str().to_string(), tid.clone(), uid.clone()])?;
+        db::drop_invites_beyond(&c, &tid, &uid, Some(b.role))?;
+        db::team_user_ids(&c, &tid)?
     };
     st.emit(Event::TeamsChanged { user_ids: ids });
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Remove someone from the team, or leave it yourself. They lose its workspaces too.
 pub async fn remove_member(State(st): S, AuthUser(u): AuthUser, Path((tid, uid)): Path<(String, String)>) -> ApiResult<Value> {
     let leaving = uid == u.id;
-    let my = if leaving { role(&st, &tid, &u)? } else { need_manage(&st, &tid, &u)? };
+    let my = if leaving { team_role(&st, &tid, &u)? } else { need_team_manage(&st, &tid, &u)? };
     let mut ids = {
         let c = st.conn();
-        let cur = db::role_in(&c, &tid, &uid)?.ok_or_else(ApiError::not_found)?;
+        let cur = db::team_role(&c, &tid, &uid)?.ok_or_else(ApiError::not_found)?;
         if !leaving && cur > my {
             return Err(ApiError::forbidden());
         }
         if cur == Role::Owner && owners(&c, &tid)? <= 1 {
             return Err(ApiError::bad("A team needs at least one owner. Make someone else owner first."));
         }
-        let personal: i64 = c.query_row("SELECT personal FROM teams WHERE id=?", [tid.clone()], |r| r.get(0))?;
-        if personal == 1 {
-            return Err(ApiError::bad("You can't leave your personal workspace."));
-        }
-        c.execute("DELETE FROM team_members WHERE team_id=? AND user_id=?", [tid.clone(), uid.clone()])?;
-        db::member_ids(&c, &tid)?
+        let tx = c.unchecked_transaction()?;
+        tx.execute("DELETE FROM team_members WHERE team_id=? AND user_id=?", [tid.clone(), uid.clone()])?;
+        tx.execute(
+            "DELETE FROM workspace_members WHERE user_id=?1 AND workspace_id IN (SELECT id FROM workspaces WHERE team_id=?2)",
+            [uid.clone(), tid.clone()],
+        )?;
+        // Out means out: no invite link brings them back (an admin adds them again), and
+        // the links they made stop working.
+        db::mark_left(&tx, &tid, &uid)?;
+        db::drop_invites_beyond(&tx, &tid, &uid, None)?;
+        tx.commit()?;
+        db::team_user_ids(&c, &tid)?
     };
     ids.push(uid);
     st.emit(Event::TeamsChanged { user_ids: ids });
     Ok(Json(json!({ "ok": true })))
 }
 
+// ---------------- workspaces ----------------
+
+#[derive(Deserialize)]
+pub struct NewWorkspace {
+    name: String,
+    /// Left out: a personal workspace.
+    #[serde(default)]
+    team_id: Option<String>,
+    /// In a team: only for the people added to it.
+    #[serde(default)]
+    private: bool,
+}
+
+pub async fn create_workspace(State(st): S, AuthUser(u): AuthUser, Json(b): Json<NewWorkspace>) -> ApiResult<WorkspaceInfo> {
+    let name = clean_name(&b.name, "Workspace name")?;
+    let team_id = b.team_id.filter(|t| !t.is_empty());
+    if let Some(t) = &team_id {
+        if !team_role(&st, t, &u)?.can_edit() {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "Viewers can't create workspaces in this team."));
+        }
+    }
+    let private = b.private && team_id.is_some();
+    let (id, ids) = {
+        let c = st.conn();
+        let tx = c.unchecked_transaction()?;
+        let id = db::create_workspace(&tx, &name, team_id.as_deref(), private, Some(&u.id))?;
+        tx.commit()?;
+        let ids = db::access_ids(&c, &id)?;
+        (id, ids)
+    };
+    st.emit(Event::TeamsChanged { user_ids: ids });
+    Ok(Json(WorkspaceInfo { id, name, role: Role::Owner, team_id, private }))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateWorkspace {
+    name: Option<String>,
+    private: Option<bool>,
+    /// A team id moves the workspace into that team; null makes it personal.
+    #[serde(default, with = "double_option")]
+    team_id: Option<Option<String>>,
+}
+
+/// Rename a workspace, open or close it to its team, or move it: into a team (sharing a
+/// personal workspace with a team), to another team, or back to personal.
+pub async fn update_workspace(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Json(b): Json<UpdateWorkspace>) -> ApiResult<Value> {
+    let my = need_manage(&st, &wid, &u)?;
+    let name = b.name.as_deref().map(|n| clean_name(n, "Workspace name")).transpose()?;
+    let ids = {
+        let c = st.conn();
+        // everyone who could open it before or can after hears about the change
+        let mut ids = db::access_ids(&c, &wid)?;
+        let (cur_team, _) = db::workspace_place(&c, &wid)?.ok_or_else(ApiError::not_found)?;
+        let tx = c.unchecked_transaction()?;
+        if let Some(n) = name {
+            tx.execute("UPDATE workspaces SET name=? WHERE id=?", [n, wid.clone()])?;
+        }
+        let mut team = cur_team.clone();
+        if let Some(to) = b.team_id.map(|t| t.filter(|x| !x.is_empty())) {
+            if to != cur_team {
+                if my != Role::Owner {
+                    return Err(ApiError::new(StatusCode::FORBIDDEN, "Only the workspace owner can move it."));
+                }
+                match &to {
+                    Some(tid) => {
+                        if !db::team_role(&tx, tid, &u.id)?.ok_or_else(ApiError::not_found)?.can_edit() {
+                            return Err(ApiError::new(StatusCode::FORBIDDEN, "Viewers can't add workspaces to this team."));
+                        }
+                        // everyone keeps one personal workspace
+                        if cur_team.is_none() && db::personal_count(&tx, &u.id)? <= 1 {
+                            db::create_workspace(&tx, "My Workspace", None, false, Some(&u.id))?;
+                        }
+                        tx.execute(
+                            "DELETE FROM workspace_members WHERE workspace_id=?1 AND user_id NOT IN (SELECT user_id FROM team_members WHERE team_id=?2)",
+                            [wid.clone(), tid.clone()],
+                        )?;
+                    }
+                    None => {
+                        // personal: only the person who took it out of the team keeps it
+                        tx.execute("DELETE FROM workspace_members WHERE workspace_id=?1 AND user_id<>?2", [wid.clone(), u.id.clone()])?;
+                        tx.execute("UPDATE workspaces SET private=0 WHERE id=?", [wid.clone()])?;
+                    }
+                }
+                tx.execute(
+                    "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES(?1,?2,'owner')
+                     ON CONFLICT(workspace_id,user_id) DO UPDATE SET role='owner'",
+                    [wid.clone(), u.id.clone()],
+                )?;
+                tx.execute("UPDATE workspaces SET team_id=?1 WHERE id=?2", rusqlite::params![to, wid])?;
+                team = to;
+            }
+        }
+        if let Some(p) = b.private {
+            tx.execute("UPDATE workspaces SET private=?1 WHERE id=?2", rusqlite::params![(p && team.is_some()) as i64, wid])?;
+        }
+        tx.commit()?;
+        ids.extend(db::access_ids(&c, &wid)?);
+        ids.sort();
+        ids.dedup();
+        ids
+    };
+    st.emit(Event::TeamsChanged { user_ids: ids });
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn delete_workspace(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>) -> ApiResult<Value> {
+    if role(&st, &wid, &u)? != Role::Owner {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Only the workspace owner can delete it."));
+    }
+    let ids = {
+        let c = st.conn();
+        let (team, _) = db::workspace_place(&c, &wid)?.ok_or_else(ApiError::not_found)?;
+        if team.is_none() && db::personal_count(&c, &u.id)? <= 1 {
+            return Err(ApiError::bad("This is your only personal workspace, so it can't be deleted."));
+        }
+        let ids = db::access_ids(&c, &wid)?;
+        c.execute("DELETE FROM workspaces WHERE id=?", [wid.clone()])?;
+        ids
+    };
+    st.emit(Event::TeamsChanged { user_ids: ids });
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Everyone who can open the workspace. `via_team` marks access that comes from the team.
+pub async fn workspace_members(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>) -> ApiResult<Vec<Member>> {
+    role(&st, &wid, &u)?;
+    Ok(Json(db::workspace_members(&st.conn(), &wid)?))
+}
+
+#[derive(Deserialize)]
+pub struct AddWorkspaceMember {
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    user_id: String,
+    role: Role,
+}
+
+/// Give a teammate their own role in this workspace (needed for a private workspace;
+/// in an open one it can raise someone above their team role).
+pub async fn add_workspace_member(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Json(b): Json<AddWorkspaceMember>) -> ApiResult<Value> {
+    let my = need_manage(&st, &wid, &u)?;
+    if b.role > my {
+        return Err(ApiError::forbidden());
+    }
+    let ids = {
+        let c = st.conn();
+        let (team, _) = db::workspace_place(&c, &wid)?.ok_or_else(ApiError::not_found)?;
+        let Some(team) = team else {
+            return Err(ApiError::bad("A personal workspace is just for you. Move it to a team to share it."));
+        };
+        let target = if b.user_id.is_empty() {
+            db::user_by_email(&c, &b.email.trim().to_lowercase())?.map(|(t, _)| t)
+        } else {
+            db::user_by_id(&c, &b.user_id)?
+        };
+        let target = target.filter(|t| db::team_role(&c, &team, &t.id).ok().flatten().is_some());
+        let Some(target) = target else {
+            return Err(ApiError::bad("That person isn't in this team yet. Add them to the team first."));
+        };
+        if db::role_in(&c, &wid, &target.id)?.is_some_and(|cur| cur > my) {
+            return Err(ApiError::forbidden());
+        }
+        c.execute(
+            "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES(?1,?2,?3) ON CONFLICT(workspace_id,user_id) DO UPDATE SET role=?3",
+            [wid.clone(), target.id.clone(), b.role.as_str().into()],
+        )?;
+        let mut ids = db::access_ids(&c, &wid)?;
+        ids.push(target.id);
+        ids
+    };
+    st.emit(Event::TeamsChanged { user_ids: ids });
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn set_workspace_member(
+    st: S,
+    u: AuthUser,
+    Path((wid, uid)): Path<(String, String)>,
+    Json(b): Json<SetRole>,
+) -> ApiResult<Value> {
+    add_workspace_member(st, u, Path(wid), Json(AddWorkspaceMember { email: String::new(), user_id: uid, role: b.role })).await
+}
+
+/// Take away the role someone was given in this workspace (or step out yourself). In a
+/// workspace open to the team they keep their team role; in a private one they lose access.
+pub async fn remove_workspace_member(State(st): S, AuthUser(u): AuthUser, Path((wid, uid)): Path<(String, String)>) -> ApiResult<Value> {
+    let leaving = uid == u.id;
+    let my = if leaving { role(&st, &wid, &u)? } else { need_manage(&st, &wid, &u)? };
+    let mut ids = {
+        let c = st.conn();
+        let (team, _) = db::workspace_place(&c, &wid)?.ok_or_else(ApiError::not_found)?;
+        if team.is_none() {
+            return Err(ApiError::bad("You can't leave your personal workspace."));
+        }
+        let cur = db::own_role(&c, &wid, &uid)?.ok_or_else(ApiError::not_found)?;
+        if !leaving && cur > my {
+            return Err(ApiError::forbidden());
+        }
+        c.execute("DELETE FROM workspace_members WHERE workspace_id=? AND user_id=?", [wid.clone(), uid.clone()])?;
+        db::access_ids(&c, &wid)?
+    };
+    ids.push(uid);
+    st.emit(Event::TeamsChanged { user_ids: ids });
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------- team updates ----------------
+
+const NOTICE_MAX_CHARS: usize = 4000;
+/// A workspace's feed keeps its newest posts; older ones are dropped.
+const NOTICE_KEEP: i64 = 500;
+const NOTICE_PAGE: i64 = 50;
+/// Posts per person per minute.
+const NOTICE_RATE: u32 = 20;
+
+fn notices_on(st: &AppState) -> Result<(), ApiError> {
+    if st.notices_on() {
+        Ok(())
+    } else {
+        Err(ApiError::new(StatusCode::FORBIDDEN, "Team updates are switched off on this server. An admin can switch them on in Settings."))
+    }
+}
+
+fn posting_too_fast(st: &AppState, user_id: &str) -> bool {
+    let mut m = st.notice_posts.lock().unwrap_or_else(|e| e.into_inner());
+    let t = now();
+    if m.len() > 10_000 {
+        m.retain(|_, (_, start)| t - *start < 60);
+    }
+    let e = m.entry(user_id.to_string()).or_insert((0, t));
+    if t - e.1 >= 60 {
+        *e = (0, t);
+    }
+    e.0 += 1;
+    e.0 > NOTICE_RATE
+}
+
+#[derive(Deserialize)]
+pub struct NoticesQuery {
+    /// Posts older than this id ("Show earlier").
+    before: Option<i64>,
+}
+
+pub async fn list_notices(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Query(q): Query<NoticesQuery>) -> ApiResult<Value> {
+    notices_on(&st)?;
+    role(&st, &wid, &u)?;
+    let c = st.conn();
+    let list = db::notices(&c, &wid, q.before, NOTICE_PAGE)?;
+    Ok(Json(json!({ "more": list.len() as i64 == NOTICE_PAGE, "last_read": db::last_read(&c, &wid, &u.id)?, "notices": list })))
+}
+
+#[derive(Deserialize)]
+pub struct NewNotice {
+    #[serde(default)]
+    body: String,
+    /// The request this is about; teammates open it with a click.
+    #[serde(default)]
+    item_id: Option<String>,
+}
+
+/// Post to a workspace's Team updates. Anyone who can open the workspace may post.
+pub async fn post_notice(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Json(b): Json<NewNotice>) -> ApiResult<Notice> {
+    notices_on(&st)?;
+    role(&st, &wid, &u)?;
+    let body = b.body.trim();
+    let item_id = b.item_id.filter(|i| !i.is_empty());
+    if body.is_empty() && item_id.is_none() {
+        return Err(ApiError::bad("Write a message first."));
+    }
+    if body.chars().count() > NOTICE_MAX_CHARS {
+        return Err(ApiError::bad("That message is too long (4,000 characters at most)."));
+    }
+    if posting_too_fast(&st, &u.id) {
+        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "You're posting very fast. Wait a minute and try again."));
+    }
+    let notice = {
+        let c = st.conn();
+        let label = match &item_id {
+            Some(id) => {
+                let it = db::get_item(&c, id)?.ok_or_else(|| ApiError::bad("That request no longer exists."))?;
+                if db::get_collection(&c, &it.collection_id)?.is_none_or(|col| col.workspace_id != wid) {
+                    return Err(ApiError::bad("That request is in another workspace."));
+                }
+                let label = match &it.data {
+                    ItemData::Request(r) => format!("{} {}", r.method, it.name),
+                    ItemData::Folder(_) => it.name.clone(),
+                };
+                label.chars().take(200).collect()
+            }
+            None => String::new(),
+        };
+        db::add_notice(&c, &wid, &u, body, item_id.as_deref(), &label, NOTICE_KEEP)?
+    };
+    st.emit(Event::NoticePosted { workspace_id: wid, notice: notice.clone() });
+    Ok(Json(notice))
+}
+
+/// Your own post, or anyone's if you manage the workspace.
+pub async fn delete_notice(State(st): S, AuthUser(u): AuthUser, Path(id): Path<i64>) -> ApiResult<Value> {
+    notices_on(&st)?;
+    let (wid, author) = db::notice_owner(&st.conn(), id)?.ok_or_else(ApiError::not_found)?;
+    let my = role(&st, &wid, &u)?;
+    if author != u.id && !my.can_manage() {
+        return Err(ApiError::forbidden());
+    }
+    st.conn().execute("DELETE FROM notices WHERE id=?", [id])?;
+    st.emit(Event::NoticeDeleted { workspace_id: wid, id });
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct ReadUpTo {
+    last_id: i64,
+}
+
+pub async fn read_notices(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Json(b): Json<ReadUpTo>) -> ApiResult<Value> {
+    notices_on(&st)?;
+    role(&st, &wid, &u)?;
+    db::mark_read(&st.conn(), &wid, &u.id, b.last_id)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Unread posts per workspace: `{ "<workspace id>": 3 }`. Empty while the feature is off.
+pub async fn unread_notices(State(st): S, AuthUser(u): AuthUser) -> ApiResult<Value> {
+    if !st.notices_on() {
+        return Ok(Json(json!({})));
+    }
+    Ok(Json(json!(db::unread_counts(&st.conn(), &u.id)?)))
+}
+
 // ---------------- workspace data ----------------
 
-pub async fn snapshot(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>) -> ApiResult<Snapshot> {
-    role(&st, &tid, &u)?;
-    Ok(Json(db::snapshot(&st.conn(), &tid)?))
+pub async fn snapshot(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>) -> ApiResult<Snapshot> {
+    role(&st, &wid, &u)?;
+    Ok(Json(db::snapshot(&st.conn(), &wid)?))
 }
 
 #[derive(Deserialize)]
@@ -575,11 +1098,11 @@ pub struct NewCollection {
     name: String,
 }
 
-pub async fn create_collection(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>, Json(b): Json<NewCollection>) -> ApiResult<Collection> {
-    need_edit(&st, &tid, &u)?;
+pub async fn create_collection(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Json(b): Json<NewCollection>) -> ApiResult<Collection> {
+    need_edit(&st, &wid, &u)?;
     let col = Collection {
         id: new_id(),
-        team_id: tid.clone(),
+        workspace_id: wid.clone(),
         name: clean_name(&b.name, "Collection name")?,
         description: String::new(),
         auth: Auth::None,
@@ -589,7 +1112,7 @@ pub async fn create_collection(State(st): S, AuthUser(u): AuthUser, Path(tid): P
         updated_at: now(),
     };
     db::save_collection(&st.conn(), &col)?;
-    st.emit(Event::CollectionUpserted { team_id: tid, collection: col.clone() });
+    st.emit(Event::CollectionUpserted { workspace_id: wid, collection: col.clone() });
     Ok(Json(col))
 }
 
@@ -606,7 +1129,7 @@ pub struct UpdateCollection {
 
 pub async fn update_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>, Json(b): Json<UpdateCollection>) -> ApiResult<Collection> {
     let cur = db::get_collection(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    need_edit(&st, &cur.team_id, &u)?;
+    need_edit(&st, &cur.workspace_id, &u)?;
     let col = {
         let c = st.conn();
         let cur = db::get_collection(&c, &id)?.ok_or_else(ApiError::not_found)?;
@@ -626,15 +1149,15 @@ pub async fn update_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Pa
         db::save_collection(&c, &col)?;
         col
     };
-    st.emit(Event::CollectionUpserted { team_id: col.team_id.clone(), collection: col.clone() });
+    st.emit(Event::CollectionUpserted { workspace_id: col.workspace_id.clone(), collection: col.clone() });
     Ok(Json(col))
 }
 
 pub async fn delete_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let cur = db::get_collection(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    need_edit(&st, &cur.team_id, &u)?;
+    need_edit(&st, &cur.workspace_id, &u)?;
     st.conn().execute("DELETE FROM collections WHERE id=?", [id.clone()])?;
-    st.emit(Event::CollectionDeleted { team_id: cur.team_id, id });
+    st.emit(Event::CollectionDeleted { workspace_id: cur.workspace_id, id });
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -645,7 +1168,7 @@ pub async fn duplicate_collection(State(st): S, AuthUser(u): AuthUser, Path(id):
         let items = db::collection_items(&c, &id)?;
         (cur, items)
     };
-    need_edit(&st, &cur.team_id, &u)?;
+    need_edit(&st, &cur.workspace_id, &u)?;
     let mut map = std::collections::HashMap::new();
     for it in &items {
         map.insert(it.id.clone(), new_id());
@@ -672,7 +1195,7 @@ pub async fn duplicate_collection(State(st): S, AuthUser(u): AuthUser, Path(id):
         }
         tx.commit()?;
     }
-    st.emit(Event::CollectionImported { team_id: col.team_id.clone(), collection: col.clone(), items: new_items });
+    st.emit(Event::CollectionImported { workspace_id: col.workspace_id.clone(), collection: col.clone(), items: new_items });
     Ok(Json(col))
 }
 
@@ -684,14 +1207,14 @@ pub struct NewItem {
     sort: Option<f64>,
 }
 
-fn team_of_collection(st: &AppState, collection_id: &str) -> Result<String, ApiError> {
+fn workspace_of_collection(st: &AppState, collection_id: &str) -> Result<String, ApiError> {
     let c = st.conn();
-    Ok(db::get_collection(&c, collection_id)?.ok_or_else(ApiError::not_found)?.team_id)
+    Ok(db::get_collection(&c, collection_id)?.ok_or_else(ApiError::not_found)?.workspace_id)
 }
 
 pub async fn create_item(State(st): S, AuthUser(u): AuthUser, Path(cid): Path<String>, Json(b): Json<NewItem>) -> ApiResult<Item> {
-    let team_id = team_of_collection(&st, &cid)?;
-    need_edit(&st, &team_id, &u)?;
+    let workspace_id = workspace_of_collection(&st, &cid)?;
+    need_edit(&st, &workspace_id, &u)?;
     let item = {
         let c = st.conn();
         if let Some(p) = &b.parent_id {
@@ -725,7 +1248,7 @@ pub async fn create_item(State(st): S, AuthUser(u): AuthUser, Path(cid): Path<St
         db::save_item(&c, &item)?;
         item
     };
-    st.emit(Event::ItemUpserted { team_id, item: item.clone() });
+    st.emit(Event::ItemUpserted { workspace_id, item: item.clone() });
     Ok(Json(item))
 }
 
@@ -751,8 +1274,8 @@ mod double_option {
 
 pub async fn update_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>, Json(b): Json<UpdateItem>) -> ApiResult<Item> {
     let cur = db::get_item(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    let team_id = team_of_collection(&st, &cur.collection_id)?;
-    need_edit(&st, &team_id, &u)?;
+    let workspace_id = workspace_of_collection(&st, &cur.collection_id)?;
+    need_edit(&st, &workspace_id, &u)?;
     let item = {
         let c = st.conn();
         let cur = db::get_item(&c, &id)?.ok_or_else(ApiError::not_found)?;
@@ -788,14 +1311,14 @@ pub async fn update_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Str
         db::save_item(&c, &next)?;
         next
     };
-    st.emit(Event::ItemUpserted { team_id, item: item.clone() });
+    st.emit(Event::ItemUpserted { workspace_id, item: item.clone() });
     Ok(Json(item))
 }
 
 pub async fn delete_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let cur = db::get_item(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    let team_id = team_of_collection(&st, &cur.collection_id)?;
-    need_edit(&st, &team_id, &u)?;
+    let workspace_id = workspace_of_collection(&st, &cur.collection_id)?;
+    need_edit(&st, &workspace_id, &u)?;
     let ids = {
         let c = st.conn();
         let all = db::collection_items(&c, &cur.collection_id)?;
@@ -807,14 +1330,14 @@ pub async fn delete_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Str
         tx.commit()?;
         ids
     };
-    st.emit(Event::ItemsDeleted { team_id, ids });
+    st.emit(Event::ItemsDeleted { workspace_id, ids });
     Ok(Json(json!({ "ok": true })))
 }
 
 pub async fn duplicate_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Vec<Item>> {
     let cur = db::get_item(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    let team_id = team_of_collection(&st, &cur.collection_id)?;
-    need_edit(&st, &team_id, &u)?;
+    let workspace_id = workspace_of_collection(&st, &cur.collection_id)?;
+    need_edit(&st, &workspace_id, &u)?;
     let created = {
         let c = st.conn();
         let all = db::collection_items(&c, &cur.collection_id)?;
@@ -854,7 +1377,7 @@ pub async fn duplicate_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<
         tx.commit()?;
         created
     };
-    st.emit(Event::ItemsUpserted { team_id, items: created.clone() });
+    st.emit(Event::ItemsUpserted { workspace_id, items: created.clone() });
     Ok(Json(created))
 }
 
@@ -869,11 +1392,11 @@ pub struct EnvBody {
     force: bool,
 }
 
-pub async fn create_env(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>, Json(b): Json<EnvBody>) -> ApiResult<Environment> {
-    need_edit(&st, &tid, &u)?;
+pub async fn create_env(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Json(b): Json<EnvBody>) -> ApiResult<Environment> {
+    need_edit(&st, &wid, &u)?;
     let env = Environment {
         id: new_id(),
-        team_id: tid.clone(),
+        workspace_id: wid.clone(),
         name: clean_name(b.name.as_deref().unwrap_or("New Environment"), "Environment name")?,
         variables: b.variables.unwrap_or_default().into_iter().filter(|v| !v.is_blank()).collect(),
         rev: 1,
@@ -881,13 +1404,13 @@ pub async fn create_env(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<Str
         updated_at: now(),
     };
     db::save_env(&st.conn(), &env)?;
-    st.emit(Event::EnvironmentUpserted { team_id: tid, environment: env.clone() });
+    st.emit(Event::EnvironmentUpserted { workspace_id: wid, environment: env.clone() });
     Ok(Json(env))
 }
 
 pub async fn update_env(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>, Json(b): Json<EnvBody>) -> ApiResult<Environment> {
     let cur = db::get_env(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    need_edit(&st, &cur.team_id, &u)?;
+    need_edit(&st, &cur.workspace_id, &u)?;
     let env = {
         let c = st.conn();
         let cur = db::get_env(&c, &id)?.ok_or_else(ApiError::not_found)?;
@@ -905,15 +1428,15 @@ pub async fn update_env(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Stri
         db::save_env(&c, &env)?;
         env
     };
-    st.emit(Event::EnvironmentUpserted { team_id: env.team_id.clone(), environment: env.clone() });
+    st.emit(Event::EnvironmentUpserted { workspace_id: env.workspace_id.clone(), environment: env.clone() });
     Ok(Json(env))
 }
 
 pub async fn delete_env(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let cur = db::get_env(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    need_edit(&st, &cur.team_id, &u)?;
+    need_edit(&st, &cur.workspace_id, &u)?;
     st.conn().execute("DELETE FROM environments WHERE id=?", [id.clone()])?;
-    st.emit(Event::EnvironmentDeleted { team_id: cur.team_id, id });
+    st.emit(Event::EnvironmentDeleted { workspace_id: cur.workspace_id, id });
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -924,10 +1447,10 @@ pub struct ImportBody {
     text: String,
 }
 
-pub async fn import(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>, Json(b): Json<ImportBody>) -> ApiResult<Value> {
-    need_edit(&st, &tid, &u)?;
+pub async fn import(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Json(b): Json<ImportBody>) -> ApiResult<Value> {
+    need_edit(&st, &wid, &u)?;
     let result = apiferry_core::import::import_any(&b.text).map_err(ApiError::bad)?;
-    let summary = store_import(&st, &tid, &u, &result)?;
+    let summary = store_import(&st, &wid, &u, &result)?;
     Ok(Json(json!({ "format": result.format, "imported": summary, "warnings": result.warnings })))
 }
 
@@ -939,24 +1462,26 @@ pub struct ImportUrlBody {
 }
 
 /// Import from a link: a spec / export URL or a Swagger UI / ReDoc docs page.
-pub async fn import_url(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>, Json(b): Json<ImportUrlBody>) -> ApiResult<Value> {
-    need_edit(&st, &tid, &u)?;
+pub async fn import_url(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Json(b): Json<ImportUrlBody>) -> ApiResult<Value> {
+    need_edit(&st, &wid, &u)?;
     let r = apiferry_core::import::remote::import_url(&b.url, b.insecure).await.map_err(ApiError::bad)?;
-    let summary = store_import(&st, &tid, &u, &r.result)?;
+    // the fetch can take a while: this person may have lost the workspace meanwhile
+    need_edit(&st, &wid, &u)?;
+    let summary = store_import(&st, &wid, &u, &r.result)?;
     Ok(Json(json!({ "format": r.result.format, "imported": summary, "sources": r.sources, "warnings": r.result.warnings })))
 }
 
-fn store_import(st: &AppState, tid: &str, u: &User, result: &apiferry_core::import::ImportResult) -> Result<Vec<Value>, ApiError> {
+fn store_import(st: &AppState, wid: &str, u: &User, result: &apiferry_core::import::ImportResult) -> Result<Vec<Value>, ApiError> {
     let mut summary = vec![];
     for imp in &result.collections {
-        let (col, items) = db::insert_imported(&st.conn(), tid, imp, &u.name)?;
+        let (col, items) = db::insert_imported(&st.conn(), wid, imp, &u.name)?;
         summary.push(json!({ "kind": "collection", "name": col.name, "requests": imp.request_count() }));
-        st.emit(Event::CollectionImported { team_id: tid.to_string(), collection: col, items });
+        st.emit(Event::CollectionImported { workspace_id: wid.to_string(), collection: col, items });
     }
     for e in &result.environments {
         let env = Environment {
             id: new_id(),
-            team_id: tid.to_string(),
+            workspace_id: wid.to_string(),
             name: if e.name.trim().is_empty() { "Imported environment".into() } else { e.name.clone() },
             variables: e.variables.clone(),
             rev: 1,
@@ -965,7 +1490,7 @@ fn store_import(st: &AppState, tid: &str, u: &User, result: &apiferry_core::impo
         };
         db::save_env(&st.conn(), &env)?;
         summary.push(json!({ "kind": "environment", "name": env.name }));
-        st.emit(Event::EnvironmentUpserted { team_id: tid.to_string(), environment: env });
+        st.emit(Event::EnvironmentUpserted { workspace_id: wid.to_string(), environment: env });
     }
     Ok(summary)
 }
@@ -977,13 +1502,13 @@ pub async fn export_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Pa
         let items = db::collection_items(&c, &id)?;
         (col, items)
     };
-    role(&st, &col.team_id, &u)?;
+    role(&st, &col.workspace_id, &u)?;
     Ok(Json(apiferry_core::import::postman::export_collection(&col, &items)))
 }
 
 pub async fn export_env(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let env = db::get_env(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    role(&st, &env.team_id, &u)?;
+    role(&st, &env.workspace_id, &u)?;
     Ok(Json(apiferry_core::import::postman::export_environment(&env)))
 }
 
@@ -1023,6 +1548,11 @@ pub struct NewToken {
 /// The token is shown once; only its hash is stored.
 pub async fn create_token(State(st): S, AuthUser(u): AuthUser, Json(b): Json<NewToken>) -> ApiResult<Value> {
     let name = clean_name(&b.name, "Token name")?;
+    // A token outlives sessions. With a password someone else still knows, it would let
+    // them keep acting as this person afterwards.
+    if db::must_change(&st.conn(), &u.id)? {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Choose your own password first (user menu → Account)."));
+    }
     let token = format!("af_{}", random_hex(24)?);
     let id = new_id();
     st.conn().execute(
@@ -1052,7 +1582,7 @@ pub struct NewInvite {
 }
 
 pub async fn create_invite(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>, Json(b): Json<NewInvite>) -> ApiResult<Value> {
-    let my = need_manage(&st, &tid, &u)?;
+    let my = need_team_manage(&st, &tid, &u)?;
     if b.role > my || b.role == Role::Owner {
         return Err(ApiError::bad("Invite links can give at most the Admin role, and not more than your own."));
     }
@@ -1060,22 +1590,15 @@ pub async fn create_invite(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<
     let max_uses = b.max_uses.unwrap_or(25).clamp(1, 500);
     let token = random_hex(18)?;
     let id = new_id();
-    {
-        let c = st.conn();
-        let personal: i64 = c.query_row("SELECT personal FROM teams WHERE id=?", [tid.clone()], |r| r.get(0))?;
-        if personal == 1 {
-            return Err(ApiError::bad("Create a team to invite people; your personal workspace is just for you."));
-        }
-        c.execute(
-            "INSERT INTO invites(id,token_hash,team_id,role,created_by,created_at,expires_at,max_uses) VALUES(?,?,?,?,?,?,?,?)",
-            rusqlite::params![id, hash_token(&token), tid, b.role.as_str(), u.name, now(), now() + days * 86400, max_uses],
-        )?;
-    }
+    st.conn().execute(
+        "INSERT INTO invites(id,token_hash,team_id,role,created_by,created_at,expires_at,max_uses,created_by_id) VALUES(?,?,?,?,?,?,?,?,?)",
+        rusqlite::params![id, hash_token(&token), tid, b.role.as_str(), u.name, now(), now() + days * 86400, max_uses, u.id],
+    )?;
     Ok(Json(json!({ "id": id, "token": token, "role": b.role, "expires_at": now() + days * 86400, "max_uses": max_uses })))
 }
 
 pub async fn list_invites(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<String>) -> ApiResult<Value> {
-    need_manage(&st, &tid, &u)?;
+    need_team_manage(&st, &tid, &u)?;
     let c = st.conn();
     let mut q = c.prepare("SELECT id,role,created_by,created_at,expires_at,max_uses,uses FROM invites WHERE team_id=? AND expires_at > ? AND uses < max_uses ORDER BY created_at DESC")?;
     let rows: Vec<Value> = q
@@ -1090,28 +1613,36 @@ pub async fn list_invites(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<S
 pub async fn delete_invite(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let tid: Option<String> = st.conn().query_row("SELECT team_id FROM invites WHERE id=?", [id.clone()], |r| r.get(0)).optional()?;
     let tid = tid.ok_or_else(ApiError::not_found)?;
-    need_manage(&st, &tid, &u)?;
+    need_team_manage(&st, &tid, &u)?;
     st.conn().execute("DELETE FROM invites WHERE id=?", [id])?;
     Ok(Json(json!({ "ok": true })))
 }
 
-/// (invite id, team id, team name, role) of a usable invite.
-fn find_invite(st: &AppState, token: &str) -> Result<(String, String, String, Role), ApiError> {
-    let c = st.conn();
-    let row: Option<(String, String, String, String)> = c
+/// (invite id, team id, team name, role) of a usable invite. A link is only as good as its
+/// maker's place in the team: once they can no longer give that role, it stops working.
+fn find_invite(c: &rusqlite::Connection, token: &str) -> Result<(String, String, String, Role), ApiError> {
+    let gone = || ApiError::new(StatusCode::NOT_FOUND, "This invite link is invalid, used up or expired. Ask for a new one.");
+    let row: Option<(String, String, String, String, Option<String>)> = c
         .query_row(
-            "SELECT i.id,i.team_id,t.name,i.role FROM invites i JOIN teams t ON t.id=i.team_id WHERE i.token_hash=? AND i.expires_at > ? AND i.uses < i.max_uses",
+            "SELECT i.id,i.team_id,t.name,i.role,i.created_by_id FROM invites i JOIN teams t ON t.id=i.team_id WHERE i.token_hash=? AND i.expires_at > ? AND i.uses < i.max_uses",
             rusqlite::params![hash_token(token), now()],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .optional()?;
-    let (id, tid, name, role) = row.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "This invite link is invalid, used up or expired. Ask for a new one."))?;
-    Ok((id, tid, name, Role::parse(&role).unwrap_or(Role::Viewer)))
+    let (id, tid, name, role, maker) = row.ok_or_else(gone)?;
+    let role = Role::parse(&role).unwrap_or(Role::Viewer);
+    // (links from before makers were recorded have none: they run until they expire)
+    if let Some(maker) = maker {
+        if !db::team_role(c, &tid, &maker)?.is_some_and(|r| r.can_manage() && r >= role) {
+            return Err(gone());
+        }
+    }
+    Ok((id, tid, name, role))
 }
 
 /// Public: what an invite link is for (shown before joining).
 pub async fn invite_info(State(st): S, Path(token): Path<String>) -> ApiResult<Value> {
-    let (_, _, team, role) = find_invite(&st, &token)?;
+    let (_, _, team, role) = find_invite(&st.conn(), &token)?;
     Ok(Json(json!({ "team": team, "role": role })))
 }
 
@@ -1124,15 +1655,21 @@ pub struct AcceptInvite {
 }
 
 /// Join with an invite link: signed in → join; otherwise create the account and join.
+/// A link adds people to a team. It never changes the role of someone already in it, and it
+/// does not bring back someone who left or was removed (a team admin adds them again).
 pub async fn accept_invite(State(st): S, headers: axum::http::HeaderMap, Path(token): Path<String>, Json(b): Json<AcceptInvite>) -> ApiResult<Value> {
-    let (invite_id, tid, team, role) = find_invite(&st, &token)?;
+    // (looked up first so a dead link says so before anyone fills in a form; what counts is
+    // the second look below, under the lock)
+    find_invite(&st.conn(), &token)?;
     let signed_in = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .and_then(|t| user_for_token(&st, t));
-    let (user, session) = match signed_in {
-        Some(u) => (u, None),
+    // someone without an account: everything is checked, and the (slow) password hash made,
+    // before the link is used
+    let newcomer = match &signed_in {
+        Some(_) => None,
         None => {
             let (Some(name), Some(email), Some(password)) = (b.name, b.email, b.password) else {
                 return Err(ApiError::bad("Enter your name, email and a password to join."));
@@ -1141,33 +1678,56 @@ pub async fn accept_invite(State(st): S, headers: axum::http::HeaderMap, Path(to
             if db::user_by_email(&st.conn(), &email)?.is_some() {
                 return Err(ApiError::new(StatusCode::CONFLICT, "That email already has an account. Sign in first, then open the invite link again."));
             }
-            let hash = hash_password_async(password).await?;
-            let user = db::create_user(&st.conn(), &name, &email, &hash, false)?;
-            let s = new_session(&st, &user)?;
-            (user, Some(s))
+            Some((name, email, hash_password_async(password).await?))
         }
     };
-    let ids = {
+    let created = newcomer.is_some();
+    let (user, ids, workspace_id, role, tid, team) = {
         let c = st.conn();
         let tx = c.unchecked_transaction()?;
-        // Use the invite atomically (two people racing for the last use: one wins).
+        let (invite_id, tid, team, role) = find_invite(&tx, &token)?;
+        // where to land: the team's first workspace that is open to everyone
+        let first = |c: &rusqlite::Connection| -> rusqlite::Result<Option<String>> {
+            c.query_row("SELECT id FROM workspaces WHERE team_id=? AND private=0 ORDER BY created_at LIMIT 1", [tid.clone()], |r| r.get(0)).optional()
+        };
+        if let Some(u) = &signed_in {
+            if let Some(cur) = db::team_role(&tx, &tid, &u.id)? {
+                // already in: nothing to do, and the link keeps its use for someone else
+                let workspace_id = first(&tx)?;
+                return Ok(Json(json!({ "team_id": tid, "team": team, "workspace_id": workspace_id, "role": cur, "token": Value::Null, "user": u, "already": true })));
+            }
+            if db::has_left(&tx, &tid, &u.id)? {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "You left this team or were removed from it. Ask one of its admins to add you again."));
+            }
+        }
+        // Use the invite atomically (two people racing for the last use: one wins), and
+        // before any account is made: a link never yields more accounts than it has uses.
         let n = tx.execute("UPDATE invites SET uses=uses+1 WHERE id=? AND uses < max_uses AND expires_at > ?", rusqlite::params![invite_id, now()])?;
         if n == 0 {
             return Err(ApiError::new(StatusCode::GONE, "This invite link was just used up. Ask for a new one."));
         }
-        // Never lower an existing role through an invite.
-        let cur = db::role_in(&tx, &tid, &user.id)?;
-        if cur.is_none_or(|r| r < role) {
-            tx.execute(
-                "INSERT INTO team_members(team_id,user_id,role) VALUES(?1,?2,?3) ON CONFLICT(team_id,user_id) DO UPDATE SET role=?3",
-                [tid.clone(), user.id.clone(), role.as_str().into()],
-            )?;
-        }
+        let user = match (signed_in, newcomer) {
+            (Some(u), _) => u,
+            (None, Some((name, email, hash))) => {
+                // (the email was free a moment ago; the UNIQUE column settles a race, and
+                // dropping the transaction gives the link its use back)
+                if db::user_by_email(&tx, &email)?.is_some() {
+                    return Err(ApiError::new(StatusCode::CONFLICT, "That email already has an account. Sign in first, then open the invite link again."));
+                }
+                db::insert_user(&tx, &name, &email, &hash, false, false)?
+            }
+            (None, None) => return Err(ApiError::bad("Enter your name, email and a password to join.")),
+        };
+        tx.execute("INSERT INTO team_members(team_id,user_id,role) VALUES(?1,?2,?3)", [tid.clone(), user.id.clone(), role.as_str().into()])?;
+        let workspace_id = first(&tx)?;
+        let ids = db::team_user_ids(&tx, &tid)?;
         tx.commit()?;
-        db::member_ids(&c, &tid)?
+        (user, ids, workspace_id, role, tid, team)
     };
+    // a session only for an account made just now (someone signed in keeps their own)
+    let session = if created { Some(new_session(&st, &user)?) } else { None };
     st.emit(Event::TeamsChanged { user_ids: ids });
-    Ok(Json(json!({ "team_id": tid, "team": team, "role": role, "token": session, "user": user })))
+    Ok(Json(json!({ "team_id": tid, "team": team, "workspace_id": workspace_id, "role": role, "token": session, "user": user })))
 }
 
 // ---------------- move between collections ----------------
@@ -1183,10 +1743,10 @@ pub struct MoveItem {
 /// another workspace where the user can also edit.
 pub async fn move_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>, Json(b): Json<MoveItem>) -> ApiResult<Vec<Item>> {
     let cur = db::get_item(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    let from_team = team_of_collection(&st, &cur.collection_id)?;
-    let to_team = team_of_collection(&st, &b.collection_id)?;
-    need_edit(&st, &from_team, &u)?;
-    need_edit(&st, &to_team, &u)?;
+    let from_ws = workspace_of_collection(&st, &cur.collection_id)?;
+    let to_ws = workspace_of_collection(&st, &b.collection_id)?;
+    need_edit(&st, &from_ws, &u)?;
+    need_edit(&st, &to_ws, &u)?;
     let (moved, removed) = {
         let c = st.conn();
         let all = db::collection_items(&c, &cur.collection_id)?;
@@ -1218,9 +1778,9 @@ pub async fn move_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Strin
         tx.commit()?;
         (moved, ids)
     };
-    if from_team != to_team {
-        st.emit(Event::ItemsDeleted { team_id: from_team, ids: removed });
+    if from_ws != to_ws {
+        st.emit(Event::ItemsDeleted { workspace_id: from_ws, ids: removed });
     }
-    st.emit(Event::ItemsUpserted { team_id: to_team, items: moved.clone() });
+    st.emit(Event::ItemsUpserted { workspace_id: to_ws, items: moved.clone() });
     Ok(Json(moved))
 }

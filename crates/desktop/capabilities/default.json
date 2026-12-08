@@ -1,0 +1,10 @@
+{
+  "identifier": "default",
+  "description": "What the app window may ask the system for: a notification when a teammate posts a team update, and the unread count in the window title. Sending requests is the app's own command and needs no entry here.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-title",
+    "notification:default"
+  ]
+}

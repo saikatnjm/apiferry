@@ -6,50 +6,57 @@
 <title>Apiferry benchmarks — measured against Postman and Insomnia</title>
 <meta name="description" content="Startup, memory, idle CPU and install size of Apiferry, Postman and Insomnia, measured on the same PC.">
 <link rel="canonical" href="https://saikatnjm.github.io/apiferry/benchmarks.html">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/site.css">
+<script src="assets/data.js" defer blocking="render"></script>
+<script src="assets/site.js" defer blocking="render"></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="sky" aria-hidden="true"></div>
-<nav class="top">
+<nav class="top" aria-label="Main">
   <div class="wrap">
-    <a href="index.html" style="display:flex;gap:10px;align-items:center;color:var(--text)"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
-    <div class="links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
+    <a class="brand" href="index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="benchmarks.html" aria-current="page">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
   </div>
 </nav>
+<main class="wrap num" id="main">
 
-<main class="wrap">
   <header class="page-hero">
-    <div class="eyebrow rv">Benchmarks</div>
-    <h1 class="rv">Measured, not <span class="grad">marketed.</span></h1>
-    <p class="lead rv">Same machine, same day, fresh profiles, nothing else open. Every number comes from <a href="https://github.com/saikatnjm/apiferry/blob/main/scripts/bench-desktop.py">a script in the repository</a> that you can run yourself.</p>
-    <p class="small rv" data-machine></p>
+    <p class="eyebrow">benchmarks</p>
+    <h1>Measured, not <span class="grad">marketed.</span></h1>
+    <p class="lead">Same machine, same day, fresh profiles, nothing else open. Every number comes from <a href="https://github.com/saikatnjm/apiferry/blob/main/scripts/bench-desktop.py">a script in the repository</a> that you can run yourself.</p>
+    <p class="small machine" data-machine>—</p>
   </header>
-  <section style="padding-top:40px">
-    <div class="charts" data-metrics="disk,download,idle,peak,cpu,ready,procs"></div>
+  <section class="first">
+    <div class="sh rv"><p class="eyebrow">every metric, same PC</p></div>
+    <div class="charts"><div class="card chart hud rv" data-k="disk"><h3>Installed size</h3><p class="hint">MB on disk</p><div class="bar us"><span class="n">Apiferry</span><span class="rail"><i class="b" data-w="disk:Apiferry"></i></span><span class="v" data-v="disk:Apiferry:0">—</span></div><div class="bar"><span class="n">Postman</span><span class="rail"><i class="b" data-w="disk:Postman"></i></span><span class="v" data-v="disk:Postman:0">—</span></div><div class="bar"><span class="n">Insomnia</span><span class="rail"><i class="b" data-w="disk:Insomnia"></i></span><span class="v" data-v="disk:Insomnia:0">—</span></div><p class="x">Apiferry: <b class="grad" data-x="disk">—×</b> less than the next best</p></div><div class="card chart hud rv" data-k="download"><h3>Download size</h3><p class="hint">MB</p><div class="bar us"><span class="n">Apiferry</span><span class="rail"><i class="b" data-w="download:Apiferry"></i></span><span class="v" data-v="download:Apiferry:0">—</span></div><div class="bar"><span class="n">Postman</span><span class="rail"><i class="b" data-w="download:Postman"></i></span><span class="v" data-v="download:Postman:0">—</span></div><div class="bar"><span class="n">Insomnia</span><span class="rail"><i class="b" data-w="download:Insomnia"></i></span><span class="v" data-v="download:Insomnia:0">—</span></div><p class="x">Apiferry: <b class="grad" data-x="download">—×</b> less than the next best</p></div><div class="card chart hud rv" data-k="idle"><h3>Memory at idle</h3><p class="hint">MB (PSS, whole process tree, after 30 s)</p><div class="bar us"><span class="n">Apiferry</span><span class="rail"><i class="b" data-w="idle:Apiferry"></i></span><span class="v" data-v="idle:Apiferry:0">—</span></div><div class="bar"><span class="n">Postman</span><span class="rail"><i class="b" data-w="idle:Postman"></i></span><span class="v" data-v="idle:Postman:0">—</span></div><div class="bar"><span class="n">Insomnia</span><span class="rail"><i class="b" data-w="idle:Insomnia"></i></span><span class="v" data-v="idle:Insomnia:0">—</span></div><p class="x">Apiferry: <b class="grad" data-x="idle">—×</b> less than the next best</p></div><div class="card chart hud rv" data-k="peak"><h3>Peak memory while starting</h3><p class="hint">MB (summed RSS, an upper bound)</p><div class="bar us"><span class="n">Apiferry</span><span class="rail"><i class="b" data-w="peak:Apiferry"></i></span><span class="v" data-v="peak:Apiferry:0">—</span></div><div class="bar"><span class="n">Postman</span><span class="rail"><i class="b" data-w="peak:Postman"></i></span><span class="v" data-v="peak:Postman:0">—</span></div><div class="bar"><span class="n">Insomnia</span><span class="rail"><i class="b" data-w="peak:Insomnia"></i></span><span class="v" data-v="peak:Insomnia:0">—</span></div><p class="x">Apiferry: <b class="grad" data-x="peak">—×</b> less than the next best</p></div><div class="card chart hud rv" data-k="cpu"><h3>CPU while idle</h3><p class="hint">% of one core, window open, untouched</p><div class="bar us"><span class="n">Apiferry</span><span class="rail"><i class="b" data-w="cpu:Apiferry"></i></span><span class="v" data-v="cpu:Apiferry:1">—</span></div><div class="bar"><span class="n">Postman</span><span class="rail"><i class="b" data-w="cpu:Postman"></i></span><span class="v" data-v="cpu:Postman:1">—</span></div><div class="bar"><span class="n">Insomnia</span><span class="rail"><i class="b" data-w="cpu:Insomnia"></i></span><span class="v" data-v="cpu:Insomnia:1">—</span></div><p class="x">Apiferry: <b class="grad" data-x="cpu">—×</b> less than the next best</p></div><div class="card chart hud rv" data-k="ready"><h3>Time to ready</h3><p class="hint">seconds, launch → window up and settled</p><div class="bar us"><span class="n">Apiferry</span><span class="rail"><i class="b" data-w="ready:Apiferry"></i></span><span class="v" data-v="ready:Apiferry:1">—</span></div><div class="bar"><span class="n">Postman</span><span class="rail"><i class="b" data-w="ready:Postman"></i></span><span class="v" data-v="ready:Postman:1">—</span></div><div class="bar"><span class="n">Insomnia</span><span class="rail"><i class="b" data-w="ready:Insomnia"></i></span><span class="v" data-v="ready:Insomnia:1">—</span></div><p class="x">Apiferry: <b class="grad" data-x="ready">—×</b> faster than the next best</p></div><div class="card chart hud rv" data-k="procs"><h3>Processes</h3><p class="hint">running while idle</p><div class="bar us"><span class="n">Apiferry</span><span class="rail"><i class="b" data-w="procs:Apiferry"></i></span><span class="v" data-v="procs:Apiferry:0">—</span></div><div class="bar"><span class="n">Postman</span><span class="rail"><i class="b" data-w="procs:Postman"></i></span><span class="v" data-v="procs:Postman:0">—</span></div><div class="bar"><span class="n">Insomnia</span><span class="rail"><i class="b" data-w="procs:Insomnia"></i></span><span class="v" data-v="procs:Insomnia:0">—</span></div><p class="x">Apiferry: <b class="grad" data-x="procs">—×</b> less than the next best</p></div></div>
   </section>
   <section id="race">
-    <h2 class="rv">Cold start, <span class="grad">replayed.</span></h2>
-    <div class="card rv"><div class="race-head"><button class="replay" id="replay">↻ Replay</button><span class="small">launch → ready</span><span class="clock" id="clock">0.00 s</span></div><div id="lanes"></div></div>
+    <div class="sh rv"><p class="eyebrow">cold start</p><h2>Cold start, <span class="grad">replayed.</span></h2></div>
+    <div class="term race hud rv"><div class="tbar"><i class="led"></i><b>bench/results.jsonl</b><button class="replay" id="replay" type="button">↻ replay</button><span class="clock" id="clock">0.00 s</span></div><div id="lanes"><div class="lane us"><div class="n"><span data-f="n">Apiferry</span><small data-f="ver">—</small></div><div class="track"><i class="fill"></i><span class="flag">READY</span></div><div class="t" data-f="t">—</div></div><div class="lane"><div class="n"><span data-f="n">Postman</span><small data-f="ver">—</small></div><div class="track"><i class="fill"></i><span class="flag">READY</span></div><div class="t" data-f="t">—</div></div><div class="lane"><div class="n"><span data-f="n">Insomnia</span><small data-f="ver">—</small></div><div class="track"><i class="fill"></i><span class="flag">READY</span></div><div class="t" data-f="t">—</div></div></div><p class="small cap">launch → ready</p></div>
   </section>
   <section>
-    <h2 class="rv">All results</h2>
-    <div class="rv" id="method-table"></div>
+    <div class="sh rv"><p class="eyebrow">raw table</p><h2>All results</h2></div>
+    <div class="scroll rv" tabindex="0" role="region" aria-label="All results"><table class="cmp num"><tr><td></td><th scope="col">Version</th><th scope="col">First window (s)</th><th scope="col">Ready (s)</th><th scope="col">Idle memory (MB)</th><th scope="col">Peak (MB)</th><th scope="col">Idle CPU (%)</th><th scope="col">Processes</th><th scope="col">On disk (MB)</th><th scope="col">Download (MB)</th></tr><tr class="us"><th scope="row">Apiferry</th><td data-v="version:Apiferry:s">—</td><td data-v="window:Apiferry:2">—</td><td data-v="ready:Apiferry:1">—</td><td data-v="idle:Apiferry:0">—</td><td data-v="peak:Apiferry:0">—</td><td data-v="cpu:Apiferry:1">—</td><td data-v="procs:Apiferry:0">—</td><td data-v="disk:Apiferry:0">—</td><td data-v="download:Apiferry:0">—</td></tr><tr class="them"><th scope="row">Postman</th><td data-v="version:Postman:s">—</td><td data-v="window:Postman:2">—</td><td data-v="ready:Postman:1">—</td><td data-v="idle:Postman:0">—</td><td data-v="peak:Postman:0">—</td><td data-v="cpu:Postman:1">—</td><td data-v="procs:Postman:0">—</td><td data-v="disk:Postman:0">—</td><td data-v="download:Postman:0">—</td></tr><tr class="them"><th scope="row">Insomnia</th><td data-v="version:Insomnia:s">—</td><td data-v="window:Insomnia:2">—</td><td data-v="ready:Insomnia:1">—</td><td data-v="idle:Insomnia:0">—</td><td data-v="peak:Insomnia:0">—</td><td data-v="cpu:Insomnia:1">—</td><td data-v="procs:Insomnia:0">—</td><td data-v="disk:Insomnia:0">—</td><td data-v="download:Insomnia:0">—</td></tr></table></div>
   </section>
   <section>
-    <h2 class="rv">Where Apiferry's memory <span class="grad">actually goes</span></h2>
-    <p class="sub rv">The desktop app couldn't be compiled on the test PC, so we measured the exact same pieces: the Apiferry server plus a WebKitGTK window, the engine Tauri uses on Linux. That test window is a Python script, which costs more than Tauri's small Rust shell will. We counted it anyway.</p>
-    <div class="card rv" id="breakdown"></div>
+    <div class="sh rv"><p class="eyebrow">memory breakdown</p><h2>Where Apiferry's memory <span class="grad">actually goes</span></h2><p class="sub">The desktop app couldn't be compiled on the test PC, so we measured the exact same pieces: the Apiferry server plus a WebKitGTK window, the engine Tauri uses on Linux. That test window is a Python script, which costs more than Tauri's small Rust shell will. We counted it anyway.</p></div>
+    <div class="card hud rv" id="breakdown"><div class="bd"><span class="n" data-f="k">System web engine (WebKitGTK, shared with Tauri)</span><span class="rail"><i class="b"></i></span><span class="v"><span data-f="v">—</span> MB</span></div><div class="bd"><span class="n" data-f="k">Web engine network process</span><span class="rail"><i class="b"></i></span><span class="v"><span data-f="v">—</span> MB</span></div><div class="bd"><span class="n" data-f="k">Python test window (stand-in for the Tauri shell)</span><span class="rail"><i class="b"></i></span><span class="v"><span data-f="v">—</span> MB</span></div><div class="bd us"><span class="n" data-f="k">Apiferry server (Rust)</span><span class="rail"><i class="b"></i></span><span class="v"><span data-f="v">—</span> MB</span></div></div>
   </section>
   <section>
-    <h2 class="rv">The team server</h2>
-    <p class="sub rv">Measured with <code>scripts/bench.py</code>.</p>
-    <div class="stats" id="stats"></div>
+    <div class="sh rv"><p class="eyebrow">scripts/bench.py</p><h2>The team server</h2><p class="sub">Measured with <code>scripts/bench.py</code>.</p></div>
+    <div class="stats" id="stats"><div class="stat hud rv"><div class="v"><span data-f="v" data-cu>—</span><small data-f="u">ms</small></div><p class="k" data-f="k">server startup</p></div><div class="stat hud rv"><div class="v"><span data-f="v" data-cu>—</span><small data-f="u">MB</small></div><p class="k" data-f="k">server memory at idle</p></div><div class="stat hud rv"><div class="v"><span data-f="v" data-cu>—</span><small data-f="u">MB</small></div><p class="k" data-f="k">with a 5,000-request workspace</p></div><div class="stat hud rv"><div class="v"><span data-f="v" data-cu>—</span><small data-f="u">ms</small></div><p class="k" data-f="k">save → teammate's screen (p50)</p></div><div class="stat hud rv"><div class="v"><span data-f="v" data-cu>—</span><small data-f="u">ms</small></div><p class="k" data-f="k">import 5,000 requests</p></div><div class="stat hud rv"><div class="v"><span data-f="v" data-cu>—</span><small data-f="u">MB</small></div><p class="k" data-f="k">the whole server + web app, one file</p></div></div>
   </section>
   <section>
-    <h2 class="rv">Method</h2>
+    <div class="sh rv"><p class="eyebrow">method</p><h2>Method</h2></div>
     <div class="card rv">
-      <ul>
+      <ul class="pts">
         <li><b>Ready</b>: launch until a window exists and the app's whole process tree has settled (under 10% of one core, averaged over 1.5 s). Electron apps never go fully silent, so "settled" is the fair bar.</li>
         <li><b>Idle memory</b>: PSS of every process in the app's tree after 30 s idle. PSS splits shared pages fairly, so shared libraries aren't double-counted.</li>
         <li><b>Idle CPU</b>: CPU time used by the whole tree over 15 s with the window open and untouched.</li>
@@ -57,32 +64,25 @@
         <li><b>Install size</b>: the unpacked app folder (Postman snap, Insomnia AppImage unpacked, Apiferry binary). Apiferry uses the web engine that ships with the OS.</li>
         <li>Fresh profiles, signed out. Postman and Insomnia ran straight from their install folders with <code>--no-sandbox --ozone-platform=x11</code> so the script could see their windows.</li>
       </ul>
-      <pre class="code">python3 scripts/bench-desktop.py Postman  /snap/postman/current/usr/share/postman/postman --no-sandbox --ozone-platform=x11
+      <pre class="code" tabindex="0">python3 scripts/bench-desktop.py Postman  /snap/postman/current/usr/share/postman/postman --no-sandbox --ozone-platform=x11
 python3 scripts/bench-desktop.py Insomnia ./squashfs-root/insomnia --no-sandbox --ozone-platform=x11
 python3 scripts/bench-desktop.py Apiferry python3 scripts/webview-shell.py</pre>
     </div>
   </section>
 
   <section>
-    <div class="eyebrow rv">Go deeper</div>
-    <h2 class="rv">Compare it <span class="grad">yourself.</span></h2>
+    <div class="sh rv"><p class="eyebrow">go deeper</p><h2>Compare it <span class="grad">yourself.</span></h2></div>
     <div class="morelinks">
-      <a class="rv" href="benchmarks.html"><b>📊 Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
-      <a class="rv" href="vs-postman.html"><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
-      <a class="rv" href="vs-insomnia.html"><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
-      <a class="rv" href="why-rust.html"><b>🦀 Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
+      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
+      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
+      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
     </div>
   </section>
 </main>
-<div class="wrap">
-  <footer>
-    <span><a href="https://github.com/saikatnjm/apiferry">GitHub</a> · <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a> · <a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a></span>
-    <span>🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</span>
-    <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a>
-  </footer>
-</div>
-<script src="assets/data.js"></script>
-<script src="assets/site.js"></script>
-
+<footer class="wrap">
+  <p class="sbar"><b>NORMAL</b><span>benchmarks.html</span><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a></p>
+  <p class="legal">🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+</footer>
 </body>
 </html>

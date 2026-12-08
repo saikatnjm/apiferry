@@ -23,6 +23,7 @@ fn main() {
     #[cfg(target_os = "linux")]
     lighter_webview();
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![send_request])
         .run(tauri::generate_context!())
         .expect("error while running Apiferry");

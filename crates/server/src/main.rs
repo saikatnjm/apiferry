@@ -36,6 +36,10 @@ pub struct AppState {
     /// The address teammates use (`team:` line), so links made on the server PC
     /// itself (opened as localhost) still work for everyone else.
     pub team_url: Option<String>,
+    /// Team updates (the feed and its notifications). Off until an admin switches them on.
+    pub notices: std::sync::atomic::AtomicBool,
+    /// Posts per person in the current minute: (count, window start).
+    pub notice_posts: std::sync::Mutex<std::collections::HashMap<String, (u32, i64)>>,
 }
 
 impl AppState {
@@ -48,6 +52,10 @@ impl AppState {
     /// lock is recovered (SQLite itself stays consistent: transactions roll back).
     pub fn conn(&self) -> std::sync::MutexGuard<'_, rusqlite::Connection> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn notices_on(&self) -> bool {
+        self.notices.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -193,6 +201,7 @@ async fn main() {
     let db_path = cfg.data.join("apiferry.db");
     let conn = db::open(&db_path.to_string_lossy()).unwrap_or_else(|e| die(&format!("can't open database {}: {e}", db_path.display())));
     let first_run = db::user_count(&conn).unwrap_or(0) == 0;
+    let notices = db::setting(&conn, "notices").ok().flatten().as_deref() == Some("1");
     let (events, _) = broadcast::channel(1024);
     let state = Arc::new(AppState {
         db: std::sync::Mutex::new(conn),
@@ -202,6 +211,8 @@ async fn main() {
         failed_logins: Default::default(),
         setup_code: std::sync::Mutex::new(first_run.then(api::setup_code)),
         team_url: if is_loopback_host(&cfg.host) { None } else { lan_ip().map(|ip| format!("http://{ip}:{}", cfg.port)) },
+        notices: notices.into(),
+        notice_posts: Default::default(),
     });
     let setup_code = state.setup_code.lock().ok().and_then(|c| c.clone());
     let team_url = state.team_url.clone();
@@ -217,18 +228,27 @@ async fn main() {
     let api = Router::new()
         .merge(auth)
         .route("/info", get(api::server_info))
-        .route("/me", get(api::me))
+        .route("/me", get(api::me).put(api::update_me))
         .route("/admin/users", get(api::admin_users).post(api::admin_create_user))
         .route("/admin/users/{id}", put(api::admin_update_user).delete(api::admin_delete_user))
+        .route("/admin/settings", put(api::admin_update_settings))
         .route("/teams", post(api::create_team))
         .route("/teams/{tid}", put(api::rename_team).delete(api::delete_team))
         .route("/teams/{tid}/members", get(api::team_members).post(api::add_member))
         .route("/teams/{tid}/members/{uid}", put(api::set_member_role).delete(api::remove_member))
-        .route("/teams/{tid}/snapshot", get(api::snapshot))
-        .route("/teams/{tid}/collections", post(api::create_collection))
-        .route("/teams/{tid}/environments", post(api::create_env))
-        .route("/teams/{tid}/import", post(api::import))
-        .route("/teams/{tid}/import-url", post(api::import_url))
+        .route("/workspaces", post(api::create_workspace))
+        .route("/workspaces/{wid}", put(api::update_workspace).delete(api::delete_workspace))
+        .route("/workspaces/{wid}/members", get(api::workspace_members).post(api::add_workspace_member))
+        .route("/workspaces/{wid}/members/{uid}", put(api::set_workspace_member).delete(api::remove_workspace_member))
+        .route("/workspaces/{wid}/snapshot", get(api::snapshot))
+        .route("/workspaces/{wid}/collections", post(api::create_collection))
+        .route("/workspaces/{wid}/environments", post(api::create_env))
+        .route("/workspaces/{wid}/import", post(api::import))
+        .route("/workspaces/{wid}/import-url", post(api::import_url))
+        .route("/workspaces/{wid}/notices", get(api::list_notices).post(api::post_notice))
+        .route("/workspaces/{wid}/notices/read", post(api::read_notices))
+        .route("/notices/unread", get(api::unread_notices))
+        .route("/notices/{id}", axum::routing::delete(api::delete_notice))
         .route("/collections/{id}", put(api::update_collection).delete(api::delete_collection))
         .route("/collections/{id}/duplicate", post(api::duplicate_collection))
         .route("/collections/{id}/export", get(api::export_collection))

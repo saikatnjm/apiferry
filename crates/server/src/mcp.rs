@@ -95,7 +95,7 @@ async fn one(st: &Arc<AppState>, user: &User, msg: Value) -> Option<Value> {
 
 const INSTRUCTIONS: &str = "Apiferry is a team API client (like Postman): workspaces contain collections; collections contain folders and requests, nested like Postman. \
 Start with list_workspaces, then list_collections / get_collection. Use {{variable}} syntax for values that differ per environment (base URLs, tokens) and keep secrets in environments, not in requests. \
-Requests inherit auth from their folder / collection when auth is {\"type\":\"inherit\"}. Changes you make are saved and appear live for the whole team. \
+Requests inherit auth from their folder / collection when auth is {\"type\":\"inherit\"}. Changes you make are saved and appear live for the whole team. After changing an API that teammates use, tell them with notify_team (if the admin has switched Team updates on). \
 To build a collection from an API's docs, prefer import (a spec link, a Swagger UI / ReDoc page link, or pasted OpenAPI / Postman / Insomnia / HAR text), then refine names, descriptions and examples.";
 
 fn tools() -> Value {
@@ -116,7 +116,7 @@ fn tools() -> Value {
     let mut update_req = request_props;
     update_req["id"] = json!({ "type": "string", "description": "Request id" });
     json!([
-        { "name": "list_workspaces", "description": "List the workspaces (teams) you can access, with your role in each.", "inputSchema": { "type": "object", "properties": {} } },
+        { "name": "list_workspaces", "description": "List the workspaces you can open, with your role in each. team_id is set for a team's workspace and missing for a personal one.", "inputSchema": { "type": "object", "properties": {} } },
         { "name": "list_collections", "description": "List collections and environments in a workspace.", "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" } }, "required": ["workspace_id"] } },
         { "name": "get_collection", "description": "A collection as a tree of folders and requests (ids, methods, URLs), plus its variables and auth.", "inputSchema": { "type": "object", "properties": { "collection_id": { "type": "string" } }, "required": ["collection_id"] } },
         { "name": "get_item", "description": "Full details of one request or folder: method, URL, params, headers, auth, body, description.", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } },
@@ -133,6 +133,7 @@ fn tools() -> Value {
         { "name": "create_environment", "description": "Create an environment, e.g. {\"baseUrl\": \"https://staging.example.com\"}.", "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "name": { "type": "string" }, "variables": kv }, "required": ["workspace_id", "name"] } },
         { "name": "set_environment_variables", "description": "Add or change variables in an environment (others are kept).", "inputSchema": { "type": "object", "properties": { "environment_id": { "type": "string" }, "variables": kv }, "required": ["environment_id", "variables"] } },
         { "name": "send_request", "description": "Send a saved request (by id) or an ad-hoc one, resolving {{variables}} from the chosen environment and the collection, with inherited auth. Returns status, time, headers and body.", "inputSchema": { "type": "object", "properties": { "id": { "type": "string", "description": "Saved request id" }, "environment_id": { "type": "string" }, "method": { "type": "string" }, "url": { "type": "string" }, "headers": kv, "body": body, "body_json": {}, "timeout_ms": { "type": "integer" } } } },
+        { "name": "notify_team", "description": "Post a short note to a workspace's Team updates, so teammates are told (for example after you changed an API). Pass request_id to link the request it is about. Fails with a clear message if the server's admin has not switched Team updates on.", "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "message": { "type": "string" }, "request_id": { "type": "string" } }, "required": ["workspace_id", "message"] } },
     ])
 }
 
@@ -201,7 +202,7 @@ fn apply_request(r: &mut RequestData, a: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The collection of an item / collection id, after checking the user can read its team.
+/// The collection of an item / collection id, after checking the user can open its workspace.
 async fn read_collection(st: &Arc<AppState>, user: &User, cid: &str) -> Result<(Collection, Vec<Item>), String> {
     let (col, items) = {
         let c = st.conn();
@@ -209,7 +210,7 @@ async fn read_collection(st: &Arc<AppState>, user: &User, cid: &str) -> Result<(
         let items = crate::db::collection_items(&c, cid).map_err(|e| e.to_string())?;
         (col, items)
     };
-    api::role(st, &col.team_id, user).map_err(err)?; // must be a member of its team
+    api::role(st, &col.workspace_id, user).map_err(err)?; // must be able to open its workspace
     Ok((col, items))
 }
 
@@ -236,7 +237,7 @@ async fn call(st: &Arc<AppState>, user: &User, name: &str, a: Value) -> Result<V
     match name {
         "list_workspaces" => {
             let me = val(api::me(sx(), ux()).await)?;
-            Ok(me.get("teams").cloned().unwrap_or(json!([])))
+            Ok(me.get("workspaces").cloned().unwrap_or(json!([])))
         }
         "list_collections" => {
             let snap = val(api::snapshot(sx(), ux(), Path(s(&a, "workspace_id")?.into())).await)?;
@@ -370,6 +371,10 @@ async fn call(st: &Arc<AppState>, user: &User, name: &str, a: Value) -> Result<V
             val(api::update_env(sx(), ux(), Path(id), body(json!({ "variables": vars, "base_rev": env.rev }))?).await)
         }
         "send_request" => send(st, user, &a).await,
+        "notify_team" => {
+            let b = json!({ "body": s(&a, "message")?, "item_id": a.get("request_id").cloned().unwrap_or(Value::Null) });
+            val(api::post_notice(sx(), ux(), Path(s(&a, "workspace_id")?.into()), body(b)?).await)
+        }
         _ => Err(format!("Unknown tool: {name}")),
     }
 }
@@ -378,7 +383,7 @@ async fn send(st: &Arc<AppState>, user: &User, a: &Value) -> Result<Value, Strin
     let env_vars: Option<Vec<KV>> = match a.get("environment_id").and_then(|v| v.as_str()).filter(|v| !v.is_empty()) {
         Some(eid) => {
             let env = crate::db::get_env(&st.conn(), eid).map_err(|e| e.to_string())?.ok_or("Environment not found")?;
-            api::role(st, &env.team_id, user).map_err(err)?;
+            api::role(st, &env.workspace_id, user).map_err(err)?;
             Some(env.variables)
         }
         None => None,

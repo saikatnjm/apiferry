@@ -32,6 +32,8 @@ jobs:
           tar xzf /tmp/binaryen.tar.gz -C /tmp
           echo "/tmp/binaryen-$V/bin" >> "$GITHUB_PATH"
       - run: cargo test -p apiferry-core
+      # storage, roles and the migration of early databases
+      - run: cargo test -p apiferry-server
       - run: ./scripts/build-web.sh
         env:
           REQUIRE_WASM_OPT: "1"   # a release must never ship the unoptimised bundle by accident

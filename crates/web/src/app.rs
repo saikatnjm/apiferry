@@ -90,10 +90,22 @@ fn AuthScreen() -> impl IntoView {
         spawn_local(async move {
             match api::get::<serde_json::Value>("/info").await {
                 Ok(v) => {
-                    if v.get("needs_setup").and_then(|x| x.as_bool()).unwrap_or(false) && mode.get_untracked() != "join" {
-                        mode.set("setup");
+                    // A server from another release speaks a different API: say so plainly.
+                    let level = v.get("api").and_then(|x| x.as_u64()).unwrap_or(1);
+                    if level != api::API_LEVEL {
+                        info.set(None);
+                        err.set(format!(
+                            "This server runs Apiferry {}, and this app is {}. They need to be the same release: update {}.",
+                            v.get("version").and_then(|x| x.as_str()).unwrap_or("an older version"),
+                            env!("CARGO_PKG_VERSION"),
+                            if level < api::API_LEVEL { "the server" } else { "this app" }
+                        ));
+                    } else {
+                        if v.get("needs_setup").and_then(|x| x.as_bool()).unwrap_or(false) && mode.get_untracked() != "join" {
+                            mode.set("setup");
+                        }
+                        info.set(Some(v));
                     }
-                    info.set(Some(v));
                 }
                 Err(e) => {
                     info.set(None);
@@ -247,7 +259,9 @@ fn Workspace() -> impl IntoView {
             }
         }
         if key == "escape" {
-            s.modal.set(None);
+            if !s.must_change() {
+                s.modal.set(None);
+            }
             menu.set(None);
             return;
         }
@@ -348,16 +362,51 @@ fn Workspace() -> impl IntoView {
             }
         }
     });
-    // Unsaved edits survive a crash or power cut: save open tabs every few seconds.
-    let autosave = set_interval_with_handle(move || s.persist_tabs(), std::time::Duration::from_secs(4)).ok();
-    on_cleanup(move || {
-        if let Some(h) = autosave {
-            h.clear();
+    // Open tabs (and unsaved edits) are remembered in this browser after each change, so a
+    // crash or power cut loses nothing; no timer runs while nothing changes.
+    Effect::new(move |seen: Option<()>| {
+        s.active.track();
+        if seen.is_some() {
+            s.persist_soon();
         }
+    });
+    // An account someone else made still has the password they chose: set your own first.
+    Effect::new(move |_| {
+        if s.me.with(|m| m.as_ref().is_some_and(|m| m.must_change)) && s.modal.with(|m| *m != Some(Modal::Account)) {
+            s.modal.set(Some(Modal::Account));
+        }
+    });
+    // Unread team updates show in the window title (the browser tab, the taskbar).
+    Effect::new(move |_| {
+        let n = s.unread_total();
+        let title = if n > 0 { format!("({n}) Apiferry") } else { "Apiferry".to_string() };
+        // skip the first run when there is nothing to show: the title is already right
+        if n > 0 || document().title() != title {
+            crate::api::js_call("afTitle", &[&title]);
+        }
+    });
+    // Coming back to the window with the updates panel open: they are read now.
+    let fo = window_event_listener(leptos::ev::focus, move |_| {
+        if s.dock.get_untracked() && s.notices_on_untracked() {
+            s.mark_read();
+        }
+    });
+    // A system notification was clicked (index.html relays it).
+    let nc = window_event_listener_untyped("af-open-notice", move |ev| {
+        let detail = js_sys::Reflect::get(&ev, &wasm_bindgen::JsValue::from_str("detail")).ok().and_then(|d| d.as_string()).unwrap_or_default();
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&detail) else { return };
+        if let Some(w) = v.get("w").and_then(|w| w.as_str()) {
+            s.open_notice_target(w.to_string(), v.get("i").and_then(|i| i.as_str()).map(|i| i.to_string()));
+        }
+    });
+    on_cleanup(move || {
         k.remove();
         b.remove();
         dov.remove();
         dr.remove();
+        fo.remove();
+        nc.remove();
+        crate::api::js_call("afTitle", &["Apiferry"]);
     });
     // Rebuild the editor only when the active tab changes, not on every tab-list change.
     let active = Memo::new(move |_| s.active.get());
@@ -374,6 +423,7 @@ fn Workspace() -> impl IntoView {
                         None => view! { <Landing /> }.into_any(),
                     }}
                 </section>
+                <Show when=move || s.dock.get() && s.notices_on()><crate::updates::UpdatesDock /></Show>
             </div>
             <StatusBar />
             <Modals />
@@ -387,43 +437,93 @@ fn Header() -> impl IntoView {
     let s = store();
     let ws_open = RwSignal::new(false);
     let user_open = RwSignal::new(false);
-    let current = move || {
-        let tid = s.team_id.get();
-        s.me.with(|m| m.as_ref().and_then(|m| m.teams.iter().find(|t| Some(&t.id) == tid.as_ref()).cloned()))
-    };
+    let current = move || s.workspace();
     let theme = expect_context::<RwSignal<String>>();
+    let open = move |m: Modal| {
+        ws_open.set(false);
+        s.modal.set(Some(m));
+    };
+    // unread team updates somewhere other than the open workspace
+    let elsewhere = move || {
+        let cur = s.workspace_id.get();
+        s.notices_on() && s.unread.with(|u| u.iter().any(|(k, n)| *n > 0 && Some(k) != cur.as_ref()))
+    };
     view! {
         <header class="header">
             <div class="brand"><Logo /><span>"Apiferry"</span></div>
             <div class="dropdown">
-                <button class="btn ghost" on:click=move |_| ws_open.update(|o| *o = !*o)>
-                    "Workspaces: " <b>{move || current().map(|t| t.name).unwrap_or_default()}</b> " ▾"
+                <button class="btn ghost ws-btn" on:click=move |_| ws_open.update(|o| *o = !*o)>
+                    "Workspaces: " <b>{move || current().map(|w| w.name).unwrap_or_default()}</b> " ▾"
+                    <Show when=elsewhere><span class="dot-new" title="Unread team updates in another workspace"></span></Show>
                 </button>
                 <Show when=move || ws_open.get()>
                     <div class="menu-backdrop" on:click=move |_| ws_open.set(false)></div>
-                    <div class="dropdown-menu">
-                        <div class="menu-title">"Your workspaces"</div>
-                        {move || s.me.with(|m| m.as_ref().map(|m| m.teams.clone()).unwrap_or_default()).into_iter().map(|t| {
-                            let id = t.id.clone();
-                            let active = Some(t.id.clone()) == s.team_id.get();
+                    <div class="dropdown-menu ws-menu">
+                        {move || {
+                            let (workspaces, teams) = s.me.with(|m| m.as_ref().map(|m| (m.workspaces.clone(), m.teams.clone())).unwrap_or_default());
+                            let cur = s.workspace_id.get();
+                            let badges = s.notices_on();
+                            // one workspace row: what kind it is, unread updates, your role
+                            let row = |w: &WorkspaceInfo| {
+                                let id = w.id.clone();
+                                let n = if badges { s.unread_in(&w.id) } else { 0 };
+                                view! {
+                                    <button class="menu-item" class:active=Some(&w.id) == cur.as_ref()
+                                        on:click=move |_| { ws_open.set(false); s.switch_workspace(id.clone()) }>
+                                        <span>{if w.personal() { "👤 " } else if w.private { "🔒 " } else { "👥 " }}{w.name.clone()}</span>
+                                        <span class="role">{(n > 0).then(|| view! { <span class="badge">{n}</span> })}{w.role.as_str()}</span>
+                                    </button>
+                                }
+                            };
                             view! {
-                                <button class="menu-item" class:active=active on:click=move |_| { ws_open.set(false); s.switch_team(id.clone()) }>
-                                    <span>{if t.personal { "👤 " } else { "👥 " }}{t.name.clone()}</span>
-                                    <span class="role">{t.role.as_str()}</span>
-                                </button>
+                                <div class="menu-title">"Personal · only you"</div>
+                                {workspaces.iter().filter(|w| w.personal()).map(&row).collect_view()}
+                                <button class="menu-item add" on:click=move |_| open(Modal::NewWorkspace { team: None })>"+ New workspace"</button>
+                                {teams.iter().map(|t| {
+                                    let (tid, tid2) = (t.id.clone(), t.id.clone());
+                                    view! {
+                                        <div class="menu-sep"></div>
+                                        <div class="menu-title team">
+                                            <span>{format!("Team · {}", t.name)}</span>
+                                            <button class="link small" on:click=move |_| open(Modal::Team { id: tid.clone() })>
+                                                {if t.role.can_manage() { "Members & invites" } else { "Members" }}
+                                            </button>
+                                        </div>
+                                        {workspaces.iter().filter(|w| w.team_id.as_deref() == Some(t.id.as_str())).map(&row).collect_view()}
+                                        {t.role.can_edit().then(|| view! {
+                                            <button class="menu-item add" on:click=move |_| open(Modal::NewWorkspace { team: Some(tid2.clone()) })>"+ New workspace"</button>
+                                        })}
+                                    }
+                                }).collect_view()}
+                                <div class="menu-sep"></div>
+                                <button class="menu-item" on:click=move |_| open(Modal::NewTeam)>"+ Create team"</button>
+                                <button class="menu-item" on:click=move |_| if let Some(w) = s.workspace_untracked() { open(Modal::Workspace { id: w.id }) }>"Workspace settings…"</button>
                             }
-                        }).collect_view()}
-                        <div class="menu-sep"></div>
-                        <button class="menu-item" on:click=move |_| { ws_open.set(false); s.modal.set(Some(Modal::NewTeam)) }>"+ Create team workspace"</button>
-                        <Show when=move || current().is_some_and(|t| !t.personal)>
-                            <button class="menu-item" on:click=move |_| { ws_open.set(false); s.modal.set(Some(Modal::Team)) }>"Manage members…"</button>
-                        </Show>
+                        }}
                     </div>
                 </Show>
             </div>
             <span class="spacer"></span>
-            <Show when=move || current().is_some_and(|t| !t.personal)>
-                <button class="btn ghost" on:click=move |_| s.modal.set(Some(Modal::Team))>"👥 Invite"</button>
+            {move || current().map(|w| {
+                let wid = w.id.clone();
+                match w.team_id {
+                    Some(tid) => view! {
+                        <button class="btn ghost" on:click=move |_| s.modal.set(Some(Modal::Team { id: tid.clone() }))>"👥 Invite"</button>
+                    }.into_any(),
+                    None => view! {
+                        <button class="btn ghost" title="Move this workspace into a team to share it" on:click=move |_| s.modal.set(Some(Modal::Workspace { id: wid.clone() }))>"👥 Share"</button>
+                    }.into_any(),
+                }
+            })}
+            <Show when=move || s.notices_on()>
+                <button class="icon-btn bell" class:on=move || s.dock.get() title="Team updates"
+                    on:click=move |_| if s.dock.get_untracked() { s.close_dock() } else { s.open_dock() }>
+                    "🔔"
+                    {move || {
+                        let n = s.unread_total();
+                        (n > 0).then(|| view! { <span class="badge">{if n > 99 { "99+".to_string() } else { n.to_string() }}</span> })
+                    }}
+                </button>
             </Show>
             <button class="icon-btn" title="Toggle theme" on:click=move |_| {
                 // quick switch between the light and dark families; Settings has every theme
@@ -440,6 +540,7 @@ fn Header() -> impl IntoView {
                     <div class="menu-backdrop" on:click=move |_| user_open.set(false)></div>
                     <div class="dropdown-menu right">
                         <div class="menu-title">{move || s.me.with(|m| m.as_ref().map(|m| format!("{} · {}", m.user.name, m.user.email)).unwrap_or_default())}</div>
+                        <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Account)) }>"Account (name, password)"</button>
                         <Show when=move || s.me.with(|m| m.as_ref().is_some_and(|m| m.user.is_admin))>
                             <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Users)) }>"Users (admin)"</button>
                         </Show>

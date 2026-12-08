@@ -45,16 +45,25 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [x] Chained requests: `pm.environment.set` from a response (common lines), click-to-capture, Capture tab
 
 ## v0.5 — team features
+- [x] Teams and workspaces like Postman: a team has many workspaces, open to the team or private
+      to chosen people with their own roles; personal workspaces; move a workspace in or out of a team
+- [x] Add people by email (for the server's admin, an account with a one-time temporary password
+      is made when needed);
+      everyone can change their own name and password
+- [x] Team updates: a per-workspace "what I changed" feed with a **Notify team** button on each
+      request, unread counts, system notification and sound; off until an admin switches it on
+- [x] Autosave with a delay you choose (never overwrites a teammate's newer version)
 - [ ] Activity feed (who changed what), version history per request with restore
 - [ ] Comments on requests
 - [ ] Fork / merge a collection, share a read-only link
-- [ ] Workspace-level roles per collection
+- [ ] Roles per collection
 - [ ] Audit log for admins
 
 ## Authentication plan
 1. **Email + password (now).** Works on an office LAN with no internet, no third party.
    Argon2 hashing, 30-day idle session expiry, admin-created accounts.
-2. **Invite links (v0.2).** Admin sends a one-time link; the person sets their own password.
+2. **Invite links and add-by-email (done).** A link with a role, expiry and use count, or an
+   account made from an email with a temporary password the person must replace at first sign-in.
 3. **Single sign-on via OpenID Connect (v0.3).** One generic OIDC integration covers Google
    Workspace, Microsoft Entra ID / Office 365, Keycloak, Authentik, Okta. Restrict to your
    company domain (e.g. only `@company.com`). Note: Google and Microsoft require the server to be

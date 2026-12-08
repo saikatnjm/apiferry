@@ -14,12 +14,14 @@ and every save syncs to your whole team instantly.
 - **Server:** one binary with the web app built in. SQLite storage, no other services needed.
 - **Web app:** Rust compiled to WebAssembly (Leptos). Open the server's address in any browser.
 - **Desktop app:** the same UI in the system WebView (Tauri, no bundled Chromium), for Windows, Linux and macOS. Requests go straight from your PC, so `localhost` and office-LAN APIs work.
-- **Teams:** unlimited users and teams, with Owner / Admin / Editor / Viewer roles. Each person also has a private "My Workspace".
+- **Teams and workspaces, like Postman:** anyone can create a team; a team has as many workspaces as it needs, open to the whole team or private to chosen people; everyone keeps personal workspaces of their own. Owner / Admin / Editor / Viewer roles, unlimited users. Add a teammate by typing their email. See [docs/teams.md](docs/teams.md).
+- **Team updates (optional):** changed an API? Click **Notify team** on the request, or write a line in the workspace's updates. Teammates get a notification and open the request in one click, so the "I changed /login" message no longer lives in a separate chat channel. Off until an admin switches it on.
+- **Autosave (optional):** switch it on in Settings and pick the delay. It never overwrites a teammate's newer version.
 - **Import anything:** drop a file, paste text or paste a link to any API docs page (Swagger UI, Redoc, springdoc, a raw spec). Postman v2.0 / v2.1 collections, environments and dumps, Insomnia v4 and v5, Hoppscotch, OpenAPI 3.x / Swagger 2 in JSON or YAML, HAR files and cURL commands. Imports from a link also get a quick security check (plain HTTP, missing auth, secrets in query strings…). **Export:** Postman v2.1.
 - **Postman habits just work:** same layout, tabs and shortcuts; `pm.environment.set("token", pm.response.json().token)` in Post-response runs as-is; `{{$randomFirstName}}`, `{{$guid}}` and the other random-data variables. No-code extras: click any value in a JSON response to save it as a variable, kept fresh on every send.
 - **AI ready:** built-in MCP server, so Claude and other assistants can read, document, import and send your requests. See [docs/mcp.md](docs/mcp.md).
 
-**Docs:** [Self-hosting & HTTPS](docs/self-hosting.md) · [Using it alone](docs/single-user.md) · [AI / MCP](docs/mcp.md) · [Why it's light](docs/why-rust.md)
+**Docs:** [Self-hosting & HTTPS](docs/self-hosting.md) · [Teams, workspaces, updates](docs/teams.md) · [Using it alone](docs/single-user.md) · [AI / MCP](docs/mcp.md) · [Why it's light](docs/why-rust.md)
 
 ## Run the server (2 minutes)
 
@@ -49,9 +51,10 @@ Or download `apiferry-server` for your OS from [Releases](https://github.com/sai
      data:   /home/you/.local/share/apiferry
      local:  http://localhost:8080
      team:   http://192.168.1.10:8080   <- share this with your team
+     Setup code: K7MPQ2XR   (asked for once, so nobody else can claim this server)
    ```
-2. Open the link and **create the admin account**. The first account is the administrator.
-3. Add teammates from the user menu → **Users**, then create a team from **Workspaces → Create team workspace** and add them as members.
+2. Open the link and **create the admin account** with the setup code the server printed. The first account is the administrator.
+3. Create a team from **Workspaces → + Create team**, then add teammates by email in **Members & invites** (an account is made for anyone who doesn't have one yet), or send them an invite link.
 
 Options: `--port 8080`, `--host 0.0.0.0`, `--data <folder>` (default: `~/.local/share/apiferry`, macOS `~/Library/Application Support/Apiferry`, Windows `%LOCALAPPDATA%\Apiferry`), `--allow-signup`
 (or the env vars `APIFERRY_PORT`, `APIFERRY_HOST`, `APIFERRY_DATA`, `APIFERRY_ALLOW_SIGNUP`, `APIFERRY_USERS_CREATE_TEAMS`).
@@ -114,7 +117,7 @@ Tagging `v*` runs `.github/workflows/release.yml`, which builds the server for L
 | Path | What |
 |---|---|
 | `crates/core` | Data model, `{{variable}}` resolution, auth, importers/exporter, native HTTP engine |
-| `crates/server` | Axum server: auth, teams, REST API, WebSocket sync, request proxy, embedded web app |
+| `crates/server` | Axum server: auth, teams and workspaces, REST API, WebSocket sync, team updates, MCP, request proxy, embedded web app |
 | `crates/web` | The UI (Leptos → WebAssembly), shared by web and desktop |
 | `crates/desktop` | Tauri shell for Windows / Linux / macOS |
 
@@ -122,9 +125,9 @@ Tagging `v*` runs `.github/workflows/release.yml`, which builds the server for L
 
 Every collection, folder, request and environment has a revision number. Saving sends the
 revision you started from. The server stores the change, bumps the revision and pushes it over
-WebSocket to every member of that team. If someone saved first, you get a "Use theirs /
-Keep mine" choice instead of silently overwriting their work. After a reconnect, the app
-reloads the workspace so nothing is missed.
+WebSocket to everyone who can open that workspace, and to nobody else. If someone saved first,
+you get a "Use theirs / Keep mine" choice instead of silently overwriting their work (autosave
+stops and asks, too). After a reconnect, the app reloads the workspace so nothing is missed.
 
 See [ROADMAP.md](ROADMAP.md) for what's next.
 

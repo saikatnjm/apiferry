@@ -101,10 +101,7 @@ pub fn Sidebar() -> impl IntoView {
             </nav>
             <div class="panel" style:width=move || format!("{}px", s.sidebar_w.get())>
                 <div class="panel-top">
-                    <span class="ws-name" title="Workspace">{move || {
-                        let tid = s.team_id.get();
-                        s.me.with(|m| m.as_ref().and_then(|m| m.teams.iter().find(|t| Some(&t.id) == tid.as_ref()).map(|t| t.name.clone()))).unwrap_or_default()
-                    }}</span>
+                    <span class="ws-name" title="Workspace">{move || s.workspace().map(|w| w.name).unwrap_or_default()}</span>
                     <span class="spacer"></span>
                     <button class="btn small" disabled=move || !s.can_edit() on:click=move |_| s.modal.set(Some(Modal::NewMenu))>"New"</button>
                     <button class="btn small" disabled=move || !s.can_edit() on:click=move |_| s.modal.set(Some(Modal::Import))>"Import"</button>

@@ -126,6 +126,17 @@ fn RequestView(tab: Tab) -> impl IntoView {
                     <span class="crumb current">{move || tab.name.get()}</span>
                 </div>
                 <div class="head-actions">
+                    <Show when=move || editable.get() && s.settings.with(|x| x.autosave) && tab.item_id.with(|i| i.is_some())>
+                        <span class="muted small autosave-tag" title="Autosave is on. Switch it off, or change its delay, in Settings.">
+                            {move || autosave_tag(tab.saving.get(), tab.dirty(), tab.conflict.with(|c| c.is_some()), s.online.get())}
+                        </span>
+                    </Show>
+                    <Show when=move || s.notices_on() && tab.item_id.with(|i| i.is_some()) && s.workspace().is_some_and(|w| !w.personal())>
+                        <button class="btn" title="Tell the team this request changed: they get a notification and open it with one click"
+                            on:click=move |_| if let Some(id) = tab.item_id.get_untracked() { s.notify_about(id) }>
+                            <span class="ico">"🔔"</span>"Notify team"
+                        </button>
+                    </Show>
                     <button class="btn save" disabled=readonly on:click=move |_| s.save(tab, false)>
                         <span class="ico">"💾"</span>"Save"
                     </button>
@@ -495,17 +506,217 @@ struct Picked {
     y: i32,
 }
 
-// ---------------- collection settings tab ----------------
+// ---------------- saving collection and environment settings ----------------
+
+/// The few words next to Save while autosave is on.
+fn autosave_tag(saving: bool, dirty: bool, conflict: bool, online: bool) -> &'static str {
+    match (saving, dirty) {
+        (true, _) => "Saving…",
+        (_, false) => "Autosave on",
+        _ if conflict => "Autosave paused",
+        _ if !online => "Offline: saves when connected",
+        _ => "Saving soon…",
+    }
+}
 
 /// Unsaved collection / environment edits of tabs that are not on screen.
+#[derive(Clone, PartialEq)]
 enum Draft {
-    Collection { desc: String, auth: Auth, vars: Vec<KV>, base: i64 },
-    Env { vars: Vec<KV>, base: i64 },
+    Collection { desc: String, auth: Auth, vars: Vec<KV> },
+    Env { vars: Vec<KV> },
+}
+
+/// What this browser knows about saving one collection's or environment's settings. Kept by
+/// key ("c:<id>" / "e:<id>") and not in the view, which is rebuilt whenever its tab is shown.
+#[derive(Default)]
+struct DocState {
+    /// The revision the edits are based on: a save says so, and the server refuses it when a
+    /// teammate saved in between.
+    base: i64,
+    /// A teammate's version is in the way. Only the person's own Save may overwrite it.
+    conflict: bool,
+    /// What the last autosave sent. The same thing is never sent twice by itself, so a save
+    /// that failed (or that the server stores differently) can't repeat forever.
+    tried: Option<String>,
 }
 
 thread_local! {
     static DRAFTS: std::cell::RefCell<std::collections::HashMap<String, Draft>> = Default::default();
+    static DOCS: std::cell::RefCell<std::collections::HashMap<String, DocState>> = Default::default();
 }
+
+/// Signed out: the next person at this browser starts clean.
+pub fn forget_docs() {
+    DRAFTS.with(|m| m.borrow_mut().clear());
+    DOCS.with(|m| m.borrow_mut().clear());
+}
+
+fn doc<R>(key: &str, f: impl FnOnce(&mut DocState) -> R) -> R {
+    DOCS.with(|m| f(m.borrow_mut().entry(key.to_string()).or_default()))
+}
+
+/// Variables compare without their empty rows: the server never stores those.
+fn same_vars(a: &[KV], b: &[KV]) -> bool {
+    a.iter().filter(|v| !v.is_blank()).eq(b.iter().filter(|v| !v.is_blank()))
+}
+
+fn set_if_new<T: PartialEq + Clone + Send + Sync + 'static>(sig: RwSignal<T>, v: &T) {
+    if sig.with_untracked(|cur| cur != v) {
+        sig.set(v.clone());
+    }
+}
+
+trait Doc: serde::de::DeserializeOwned + 'static {
+    const KIND: char;
+    const WHAT: &'static str;
+    const PATH: &'static str;
+    fn rev(&self) -> i64;
+    fn by(&self) -> &str;
+    fn event(self) -> Event;
+}
+
+impl Doc for Collection {
+    const KIND: char = 'c';
+    const WHAT: &'static str = "collection";
+    const PATH: &'static str = "collections";
+    fn rev(&self) -> i64 {
+        self.rev
+    }
+    fn by(&self) -> &str {
+        &self.updated_by
+    }
+    fn event(self) -> Event {
+        Event::CollectionUpserted { workspace_id: String::new(), collection: self }
+    }
+}
+
+impl Doc for Environment {
+    const KIND: char = 'e';
+    const WHAT: &'static str = "environment";
+    const PATH: &'static str = "environments";
+    fn rev(&self) -> i64 {
+        self.rev
+    }
+    fn by(&self) -> &str {
+        &self.updated_by
+    }
+    fn event(self) -> Event {
+        Event::EnvironmentUpserted { workspace_id: String::new(), environment: self }
+    }
+}
+
+/// Save a collection's or an environment's settings. `auto`: nobody pressed Save. Returns
+/// false when nothing was sent (a save of the same thing is still on its way).
+/// `done(true)` once the server has it.
+fn save_doc<T: Doc>(id: &str, mut body: serde_json::Value, auto: bool, done: impl FnOnce(bool) + 'static) -> bool {
+    let s = store();
+    let key = format!("{}:{id}", T::KIND);
+    if s.doc_saves.with_untracked(|d| d.contains(&key)) {
+        return false;
+    }
+    let sent = body.to_string();
+    body["base_rev"] = doc(&key, |d| {
+        if auto {
+            d.tried = Some(sent);
+        } else {
+            // the person's own decision, made looking at the editor
+            d.conflict = false;
+            d.tried = None;
+        }
+        d.base
+    })
+    .into();
+    s.doc_saves.update(|d| d.push(key.clone()));
+    let path = format!("/{}/{id}", T::PATH);
+    spawn_local(async move {
+        let ok = match crate::api::put::<T>(&path, &body).await {
+            Ok(saved) => {
+                doc(&key, |d| (d.base, d.conflict) = (saved.rev(), false));
+                s.apply(saved.event());
+                if !auto {
+                    s.toast(format!("{}{} saved", T::WHAT[..1].to_uppercase(), &T::WHAT[1..]));
+                }
+                true
+            }
+            Err(e) if e.status == 409 => {
+                let cur = e.body.get("current").and_then(|c| serde_json::from_value::<T>(c.clone()).ok());
+                let by = cur.as_ref().map(|c| c.by().to_string()).filter(|b| !b.is_empty()).unwrap_or_else(|| "Someone".into());
+                // their version is known now: the next Save is a choice to overwrite it
+                doc(&key, |d| (d.base, d.conflict) = (cur.as_ref().map(|c| c.rev()).unwrap_or(d.base), true));
+                if let Some(cur) = cur {
+                    s.apply(cur.event());
+                }
+                s.error(format!("{by} changed this {} while you were editing. Your edits are kept: review them and press Save to overwrite.", T::WHAT));
+                false
+            }
+            Err(e) => {
+                s.error(if auto { format!("Couldn't autosave this {}: {}", T::WHAT, e.msg) } else { e.msg });
+                false
+            }
+        };
+        // last: the editor plans its next autosave from the state set above
+        s.doc_saves.update(|d| d.retain(|k| *k != key));
+        done(ok);
+    });
+    true
+}
+
+/// Autosave may run for this workspace right now (asked outside the reactive system).
+fn may_autosave(s: Store) -> bool {
+    s.settings.with_untracked(|x| x.autosave) && s.online.get_untracked() && s.workspace_untracked().is_some_and(|w| w.role.can_edit())
+}
+
+/// Autosave for a collection's or an environment's editor: `save` runs once the draft has
+/// been still for the delay chosen in Settings. `body` is what would be sent (and it reads
+/// the draft, so every edit starts the wait again). Returns the timer, to stop on unmount.
+fn autosave_doc(
+    key: StoredValue<String>,
+    saving: Memo<bool>,
+    editable: Memo<bool>,
+    dirty: impl Fn() -> bool + 'static,
+    body: impl Fn() -> serde_json::Value + 'static,
+    save: impl Fn() + Copy + 'static,
+) -> StoredValue<Option<TimeoutHandle>> {
+    let s = store();
+    let timer = StoredValue::new(None::<TimeoutHandle>);
+    Effect::new(move |_| {
+        let (on, ms) = s.settings.with(|x| (x.autosave, x.autosave_ms));
+        let online = s.online.get();
+        let key = key.get_value();
+        if !online {
+            // back online later: what failed for lack of a connection may be tried again
+            doc(&key, |d| d.tried = None);
+        }
+        let ready = on && online && !saving.get() && editable.get() && dirty();
+        if let Some(h) = timer.get_value() {
+            h.clear();
+            timer.set_value(None);
+        }
+        if !ready {
+            return;
+        }
+        let now = body().to_string();
+        if doc(&key, |d| d.conflict || d.tried.as_deref() == Some(now.as_str())) {
+            return;
+        }
+        let wait = std::time::Duration::from_millis(ms.clamp(AUTOSAVE_MIN_MS, AUTOSAVE_MAX_MS));
+        timer.set_value(set_timeout_with_handle(move || save(), wait).ok());
+    });
+    timer
+}
+
+/// "Unsaved changes" / "Saving…" next to Save in the collection and environment editors.
+fn doc_tag(saving: bool) -> &'static str {
+    if saving {
+        "Saving…"
+    } else if store().settings.with(|x| x.autosave) {
+        "Unsaved changes · autosave on"
+    } else {
+        "Unsaved changes"
+    }
+}
+
+// ---------------- collection settings tab ----------------
 
 #[component]
 fn CollectionView(id: String) -> impl IntoView {
@@ -516,75 +727,82 @@ fn CollectionView(id: String) -> impl IntoView {
     let desc = RwSignal::new(String::new());
     let auth = RwSignal::new(Auth::None);
     let vars = RwSignal::new(Vec::<KV>::new());
-    let base = RwSignal::new(0i64);
+    let key = StoredValue::new(format!("c:{id}"));
     // Unsaved edits survive switching tabs (the view is rebuilt per active tab).
-    if let Some(d) = DRAFTS.with(|m| m.borrow_mut().remove(&format!("c:{id}"))) {
-        if let Draft::Collection { desc: d0, auth: a0, vars: v0, base: b0 } = d {
-            desc.set(d0);
-            auth.set(a0);
-            vars.set(v0);
-            base.set(b0);
-        }
+    let loaded = StoredValue::new(false);
+    if let Some(Draft::Collection { desc: d0, auth: a0, vars: v0 }) = DRAFTS.with(|m| m.borrow_mut().remove(&key.get_value())) {
+        desc.set(d0);
+        auth.set(a0);
+        vars.set(v0);
+        loaded.set_value(true);
     }
+    let dirty = move || col.with(|c| c.as_ref().is_some_and(|c| c.description != desc.get() || c.auth != auth.get() || !vars.with(|v| same_vars(&c.variables, v))));
     // load (and reload when someone else saves, if we have no local edits)
-    let dirty = move || col.with(|c| c.as_ref().is_some_and(|c| c.description != desc.get() || c.auth != auth.get() || c.variables != vars.get()));
-    let key = format!("c:{id}");
-    on_cleanup(move || {
-        if untrack(dirty) {
-            let d = Draft::Collection { desc: desc.get_untracked(), auth: auth.get_untracked(), vars: vars.get_untracked(), base: base.get_untracked() };
-            DRAFTS.with(|m| m.borrow_mut().insert(key, d));
-        }
-    });
     Effect::new(move |_| {
         if let Some(c) = col.get() {
-            if base.get_untracked() == 0 || !untrack(dirty) {
-                desc.set(c.description.clone());
-                auth.set(c.auth.clone());
-                vars.set(c.variables.clone());
-                base.set(c.rev);
+            if !loaded.get_value() || !untrack(dirty) {
+                set_if_new(desc, &c.description);
+                set_if_new(auth, &c.auth);
+                if !vars.with_untracked(|v| same_vars(&c.variables, v)) {
+                    vars.set(c.variables.clone());
+                }
+                doc(&key.get_value(), |d| *d = DocState { base: c.rev, ..Default::default() });
+                loaded.set_value(true);
             }
         }
     });
-    let save = move |_| {
+    let body = move || serde_json::json!({ "description": desc.get(), "auth": auth.get(), "variables": vars.get() });
+    let send = move |auto: bool| {
         let Some(c) = col.get_untracked() else { return };
-        if !s.can_edit() {
-            return;
+        if s.workspace_untracked().is_some_and(|w| w.role.can_edit()) {
+            save_doc::<Collection>(&c.id, untrack(body), auto, |_| {});
         }
-        let body = serde_json::json!({ "description": desc.get_untracked(), "auth": auth.get_untracked(), "variables": vars.get_untracked(), "base_rev": base.get_untracked() });
-        spawn_local(async move {
-            match crate::api::put::<Collection>(&format!("/collections/{}", c.id), &body).await {
-                Ok(c) => {
-                    base.set(c.rev);
-                    s.apply(Event::CollectionUpserted { team_id: String::new(), collection: c });
-                    s.toast("Collection saved");
-                }
-                Err(e) if e.status == 409 => {
-                    if let Some(cur) = e.body.get("current").and_then(|c| serde_json::from_value::<Collection>(c.clone()).ok()) {
-                        base.set(cur.rev);
-                        s.apply(Event::CollectionUpserted { team_id: String::new(), collection: cur });
-                    }
-                    s.error(format!("{} changed this collection while you were editing. Your edits are kept: review them and save again to overwrite.", e.body.get("current").and_then(|c| c.get("updated_by")).and_then(|u| u.as_str()).unwrap_or("Someone")));
-                }
-                Err(e) => s.error(e.msg),
-            }
-        });
     };
     let first = s.save_signal.get_untracked();
     Effect::new(move |_| {
         if s.save_signal.get() != first {
-            save(());
+            send(false);
         }
     });
     // A memo: team changes (e.g. someone added) must not rebuild editors while typing.
     let editable = Memo::new(move |_| s.can_edit());
     let readonly = move || !editable.get();
+    let saving = Memo::new(move |_| s.doc_saves.with(|d| d.contains(&key.get_value())));
+    let timer = autosave_doc(key, saving, editable, dirty, body, move || send(true));
+    on_cleanup(move || {
+        if let Some(h) = timer.get_value() {
+            h.clear();
+        }
+        if !untrack(dirty) {
+            return;
+        }
+        let d = Draft::Collection { desc: desc.get_untracked(), auth: auth.get_untracked(), vars: vars.get_untracked() };
+        let key = key.get_value();
+        DRAFTS.with(|m| m.borrow_mut().insert(key.clone(), d.clone()));
+        // Autosave doesn't wait for this tab to be shown again: an edited variable is used
+        // by the request you switch to.
+        let Some(c) = col.get_untracked() else { return };
+        if may_autosave(s) && !doc(&key, |x| x.conflict) {
+            save_doc::<Collection>(&c.id, untrack(body), true, move |ok| {
+                if ok {
+                    // unless the tab came back and was edited again meanwhile
+                    DRAFTS.with(|m| {
+                        let mut m = m.borrow_mut();
+                        if m.get(&key) == Some(&d) {
+                            m.remove(&key);
+                        }
+                    });
+                }
+            });
+        }
+    });
     view! {
         <div class="request settings-view">
             <div class="req-head">
                 <div class="crumbs"><span class="crumb current">"📁 " {move || col.with(|c| c.as_ref().map(|c| c.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
-                    <Show when=dirty><span class="muted small">"Unsaved changes"</span></Show>
-                    <button class="btn save" disabled=readonly on:click=move |_| save(())>"💾 Save"</button>
+                    <Show when=dirty><span class="muted small">{move || doc_tag(saving.get())}</span></Show>
+                    <button class="btn save" disabled=readonly on:click=move |_| send(false)>"💾 Save"</button>
                 </div>
             </div>
             <div class="subtabs">
@@ -621,76 +839,80 @@ fn EnvView(id: String) -> impl IntoView {
     let id2 = id.clone();
     let env = Memo::new(move |_| s.envs.with(|es| es.iter().find(|e| e.id == id2).cloned()));
     let vars = RwSignal::new(Vec::<KV>::new());
-    let loaded = RwSignal::new(false);
-    let base = RwSignal::new(0i64);
-    if let Some(Draft::Env { vars: v0, base: b0 }) = DRAFTS.with(|m| m.borrow_mut().remove(&format!("e:{id}"))) {
+    let key = StoredValue::new(format!("e:{id}"));
+    let loaded = StoredValue::new(false);
+    if let Some(Draft::Env { vars: v0 }) = DRAFTS.with(|m| m.borrow_mut().remove(&key.get_value())) {
         vars.set(v0);
-        base.set(b0);
-        loaded.set(true);
+        loaded.set_value(true);
     }
-    let dirty = move || env.with(|e| e.as_ref().is_some_and(|e| e.variables != vars.get()));
-    let key = format!("e:{id}");
-    on_cleanup(move || {
-        if untrack(dirty) {
-            DRAFTS.with(|m| m.borrow_mut().insert(key, Draft::Env { vars: vars.get_untracked(), base: base.get_untracked() }));
-        }
-    });
+    let dirty = move || env.with(|e| e.as_ref().is_some_and(|e| !vars.with(|v| same_vars(&e.variables, v))));
     Effect::new(move |_| {
         if let Some(e) = env.get() {
-            if !loaded.get_untracked() || !untrack(dirty) {
-                vars.set(e.variables.clone());
-                base.set(e.rev);
-                loaded.set(true);
+            if !loaded.get_value() || !untrack(dirty) {
+                if !vars.with_untracked(|v| same_vars(&e.variables, v)) {
+                    vars.set(e.variables.clone());
+                }
+                doc(&key.get_value(), |d| *d = DocState { base: e.rev, ..Default::default() });
+                loaded.set_value(true);
             }
         }
     });
-    let id3 = id.clone();
-    let save = move |_| {
+    let body = move || serde_json::json!({ "variables": vars.get() });
+    let send = move |auto: bool| {
         let Some(e) = env.get_untracked() else { return };
-        if !s.can_edit() {
-            return;
+        if s.workspace_untracked().is_some_and(|w| w.role.can_edit()) {
+            save_doc::<Environment>(&e.id, untrack(body), auto, |_| {});
         }
-        let body = serde_json::json!({ "variables": vars.get_untracked(), "base_rev": base.get_untracked() });
-        spawn_local(async move {
-            match crate::api::put::<Environment>(&format!("/environments/{}", e.id), &body).await {
-                Ok(e) => {
-                    base.set(e.rev);
-                    s.apply(Event::EnvironmentUpserted { team_id: String::new(), environment: e });
-                    s.toast("Environment saved");
-                }
-                Err(e) if e.status == 409 => {
-                    if let Some(cur) = e.body.get("current").and_then(|c| serde_json::from_value::<Environment>(c.clone()).ok()) {
-                        base.set(cur.rev);
-                        s.apply(Event::EnvironmentUpserted { team_id: String::new(), environment: cur });
-                    }
-                    s.error("Someone else changed this environment while you were editing. Your edits are kept: review them and save again to overwrite.".to_string());
-                }
-                Err(e) => s.error(e.msg),
-            }
-        });
     };
     let first = s.save_signal.get_untracked();
     Effect::new(move |_| {
         if s.save_signal.get() != first {
-            save(());
+            send(false);
         }
     });
-    let id3 = StoredValue::new(id3);
+    let id3 = StoredValue::new(id.clone());
     let is_active = move || s.active_env.get() == Some(id3.get_value());
-    let id4 = StoredValue::new(id.clone());
     // A memo: team changes (e.g. someone added) must not rebuild editors while typing.
     let editable = Memo::new(move |_| s.can_edit());
     let readonly = move || !editable.get();
+    let saving = Memo::new(move |_| s.doc_saves.with(|d| d.contains(&key.get_value())));
+    let timer = autosave_doc(key, saving, editable, dirty, body, move || send(true));
+    on_cleanup(move || {
+        if let Some(h) = timer.get_value() {
+            h.clear();
+        }
+        if !untrack(dirty) {
+            return;
+        }
+        let d = Draft::Env { vars: vars.get_untracked() };
+        let key = key.get_value();
+        DRAFTS.with(|m| m.borrow_mut().insert(key.clone(), d.clone()));
+        // Autosave doesn't wait for this tab to be shown again: the variable you just
+        // changed is used by the request you switch to.
+        let Some(e) = env.get_untracked() else { return };
+        if may_autosave(s) && !doc(&key, |x| x.conflict) {
+            save_doc::<Environment>(&e.id, untrack(body), true, move |ok| {
+                if ok {
+                    DRAFTS.with(|m| {
+                        let mut m = m.borrow_mut();
+                        if m.get(&key) == Some(&d) {
+                            m.remove(&key);
+                        }
+                    });
+                }
+            });
+        }
+    });
     view! {
         <div class="request settings-view">
             <div class="req-head">
                 <div class="crumbs"><span class="crumb current">"🌐 " {move || env.with(|e| e.as_ref().map(|e| e.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
-                    <Show when=dirty><span class="muted small">"Unsaved changes"</span></Show>
-                    <button class="btn" on:click=move |_| s.set_env(if is_active() { None } else { Some(id4.get_value()) })>
+                    <Show when=dirty><span class="muted small">{move || doc_tag(saving.get())}</span></Show>
+                    <button class="btn" on:click=move |_| s.set_env(if is_active() { None } else { Some(id3.get_value()) })>
                         {move || if is_active() { "✓ Active" } else { "Set active" }}
                     </button>
-                    <button class="btn save" disabled=readonly on:click=move |_| save(())>"💾 Save"</button>
+                    <button class="btn save" disabled=readonly on:click=move |_| send(false)>"💾 Save"</button>
                 </div>
             </div>
             <div class="section">

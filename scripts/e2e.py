@@ -1,0 +1,577 @@
+#!/usr/bin/env python3
+"""End-to-end test of a real Apiferry server over HTTP and WebSocket.
+
+    python3 scripts/e2e.py [path/to/apiferry-server]      (default: target/release/apiferry-server)
+
+It starts the server on a free port with an empty, temporary data folder, creates the admin
+account with the setup code the server prints, and then walks through what teams actually do:
+personal workspaces, teams, private workspaces, who can open and change what, Team updates,
+accounts made by an admin, invites, live events, the MCP endpoint. Nothing outside the
+temporary folder is touched. Standard library only.
+"""
+import base64, json, os, re, secrets, shutil, socket, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "target", "release", "apiferry-server")
+ok = fail = 0
+
+
+def check(name, cond, extra=""):
+    global ok, fail
+    if cond:
+        ok += 1
+        print(f"  ok   {name}")
+    else:
+        fail += 1
+        print(f"  FAIL {name}   {str(extra)[:300]}")
+
+
+def call(method, path, body=None, tok=None, raw=False):
+    req = urllib.request.Request(BASE + path, method=method, data=None if body is None else json.dumps(body).encode())
+    req.add_header("Content-Type", "application/json")
+    if tok:
+        req.add_header("Authorization", "Bearer " + tok)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            d = r.read()
+            return r.status, (d if raw else (json.loads(d) if d else None))
+    except urllib.error.HTTPError as e:
+        d = e.read()
+        try:
+            return e.code, json.loads(d)
+        except Exception:
+            return e.code, d.decode(errors="replace")
+
+
+class Socket:
+    """The few lines of WebSocket a test needs: connect, send the token, read JSON events."""
+
+    def __init__(self, token):
+        self.s = socket.create_connection(("127.0.0.1", PORT), timeout=5)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.s.sendall(f"GET /api/ws HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            buf += self.s.recv(4096)
+        head, self.buf = buf.split(b"\r\n\r\n", 1)
+        assert b" 101 " in head.split(b"\r\n")[0], head
+        self.send(token)
+
+    def send(self, text):
+        data, mask = text.encode(), os.urandom(4)
+        n = len(data)
+        head = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n))
+        self.s.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def _frame(self):
+        b = self.buf
+        if len(b) < 2:
+            return None
+        n, at = b[1] & 0x7F, 2
+        if n == 126:
+            if len(b) < 4:
+                return None
+            n, at = struct.unpack(">H", b[2:4])[0], 4
+        elif n == 127:
+            if len(b) < 10:
+                return None
+            n, at = struct.unpack(">Q", b[2:10])[0], 10
+        if len(b) < at + n:
+            return None
+        self.buf = b[at + n:]
+        return b[0] & 0x0F, b[at:at + n]
+
+    def events(self, wait=0.6):
+        """Every event that arrives within `wait` seconds of quiet."""
+        out, end = [], time.time() + wait
+        while True:
+            f = self._frame()
+            if f:
+                if f[0] == 1:
+                    out.append(json.loads(f[1]))
+                continue
+            left = end - time.time()
+            if left <= 0:
+                return out
+            self.s.settimeout(left)
+            try:
+                d = self.s.recv(65536)
+            except (socket.timeout, TimeoutError):
+                return out
+            if not d:
+                return out
+            self.buf += d
+
+    def close(self):
+        try:
+            self.s.close()
+        except OSError:
+            pass
+
+
+def types(events):
+    return [e.get("type") for e in events]
+
+
+# ---------------------------------------------------------------- start a server of our own
+if not os.path.isfile(BIN):
+    sys.exit(f"No server binary at {BIN}. Build it first (scripts/build-web.sh, then cargo build --release -p apiferry-server).")
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    PORT = s.getsockname()[1]
+BASE = f"http://127.0.0.1:{PORT}"
+data = tempfile.mkdtemp(prefix="apiferry-e2e-")
+server = subprocess.Popen([BIN, "--port", str(PORT), "--host", "127.0.0.1", "--data", data], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+code = None
+try:
+    t0 = time.time()
+    for line in server.stdout:
+        m = re.search(r"Setup code:\s*(\S+)", line)
+        if m:
+            code = m.group(1)
+            break
+        if time.time() - t0 > 20:
+            break
+    if not code:
+        sys.exit("The server did not print a setup code.")
+    for _ in range(100):
+        try:
+            if call("GET", "/api/info")[0] == 200:
+                break
+        except OSError:
+            time.sleep(0.05)
+
+    pw = lambda: secrets.token_urlsafe(12)
+    PW_A, PW_B, PW_C = pw(), pw(), pw()
+
+    print("first run")
+    st, info = call("GET", "/api/info")
+    check("info: needs setup, API level 2", st == 200 and info["needs_setup"] and info["api"] == 2, info)
+    st, r = call("POST", "/api/auth/register", {"name": "Ada Admin", "email": "ada@test.local", "password": PW_A, "setup_code": "WRONGCODE"})
+    check("first account needs the setup code (403)", st == 403, (st, r))
+    st, r = call("POST", "/api/auth/register", {"name": "Ada Admin", "email": "Ada@Test.local", "password": PW_A, "setup_code": code.lower()})
+    check("first account becomes admin", st == 200 and r["user"]["is_admin"] and r["user"]["email"] == "ada@test.local", r)
+    A = r["token"]
+    ada = r["user"]["id"]
+    st, r = call("POST", "/api/auth/register", {"name": "Stranger", "email": "x@test.local", "password": pw()})
+    check("sign-up is closed after that (403)", st == 403, (st, r))
+    st, me = call("GET", "/api/me", tok=A)
+    check("a new account has one personal workspace and no team", st == 200 and len(me["workspaces"]) == 1 and me["workspaces"][0]["team_id"] is None and me["teams"] == [] and me["workspaces"][0]["role"] == "owner", me)
+    check("team updates are off, no forced password change", me["notices"] is False and me["must_change"] is False, me)
+    mine = me["workspaces"][0]["id"]
+
+    print("personal workspace")
+    pm = {"info": {"name": "E2E Postman", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+          "variable": [{"key": "base", "value": BASE}],
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{tok}}"}]},
+          "item": [{"name": "Folder", "item": [{"name": "Info", "request": {"method": "GET", "url": "{{base}}/api/info"}}]}]}
+    st, r = call("POST", f"/api/workspaces/{mine}/import", {"text": json.dumps(pm)}, A)
+    check("import Postman v2.1", st == 200 and r.get("format"), r)
+    st, r = call("POST", f"/api/workspaces/{mine}/import", {"text": "curl -X POST https://example.com/x -H 'A: b' -d 'hi'"}, A)
+    check("import cURL", st == 200, r)
+    st, snap = call("GET", f"/api/workspaces/{mine}/snapshot", tok=A)
+    check("snapshot has both collections", st == 200 and len(snap["collections"]) == 2, str(snap)[:200])
+    col = next(c for c in snap["collections"] if c["name"] == "E2E Postman")
+    info_item = next(i for i in snap["items"] if i["name"] == "Info")
+    st, exp = call("GET", f"/api/collections/{col['id']}/export", tok=A)
+    check("export keeps folder and request", st == 200 and "Info" in json.dumps(exp) and "Folder" in json.dumps(exp))
+    st, r = call("PUT", f"/api/collections/{col['id']}", {"description": "one", "base_rev": col["rev"]}, A)
+    check("save collection settings", st == 200 and r["rev"] == col["rev"] + 1, r)
+    st, r = call("PUT", f"/api/collections/{col['id']}", {"description": "stale", "base_rev": col["rev"]}, A)
+    check("a stale save is refused with the current version (409)", st == 409 and r.get("current", {}).get("description") == "one", (st, r))
+    st, env = call("POST", f"/api/workspaces/{mine}/environments", {"name": "Dev"}, A)
+    check("create environment", st == 200 and env["workspace_id"] == mine, env)
+    st, r = call("PUT", f"/api/environments/{env['id']}", {"variables": [{"key": "a", "value": "1", "enabled": True}, {"key": "", "value": "", "enabled": True}], "base_rev": env["rev"]}, A)
+    check("empty variable rows are not stored", st == 200 and len(r["variables"]) == 1, r)
+    st, r = call("DELETE", f"/api/workspaces/{mine}", tok=A)
+    check("the only personal workspace can't be deleted (400)", st == 400, (st, r))
+    st, w2 = call("POST", "/api/workspaces", {"name": "Scratch"}, A)
+    check("second personal workspace", st == 200 and w2["team_id"] is None and w2["role"] == "owner" and w2["private"] is False, w2)
+    st, r = call("POST", f"/api/workspaces/{w2['id']}/members", {"email": "ada@test.local", "role": "editor"}, A)
+    check("a personal workspace has no members to add (400)", st == 400, (st, r))
+    st, r = call("PUT", f"/api/workspaces/{w2['id']}", {"private": True}, A)
+    st, me = call("GET", "/api/me", tok=A)
+    check("a personal workspace is never 'private'", next(w for w in me["workspaces"] if w["id"] == w2["id"])["private"] is False, me)
+
+    print("team")
+    st, made = call("POST", "/api/teams", {"name": "Backend"}, A)
+    check("create team: team + first workspace", st == 200 and made["team"]["role"] == "owner" and made["workspace"]["team_id"] == made["team"]["id"] and made["workspace"]["private"] is False, made)
+    T, W = made["team"]["id"], made["workspace"]["id"]
+    st, me = call("GET", "/api/me", tok=A)
+    check("me lists the team and its workspace", any(t["id"] == T for t in me["teams"]) and any(w["id"] == W and w["role"] == "owner" for w in me["workspaces"]), me)
+
+    st, r = call("POST", f"/api/teams/{T}/members", {"email": "Bea@Test.local", "role": "editor"}, A)
+    check("add by email creates the account with a temporary password", st == 200 and r["created"] and len(r.get("temp_password") or "") == 12 and r["user"]["name"] == "Bea", {k: v for k, v in r.items() if k != "temp_password"})
+    temp, bea = r["temp_password"], r["user"]["id"]
+    st, r = call("POST", "/api/auth/login", {"email": "bea@test.local", "password": temp})
+    check("sign in with the temporary password", st == 200, r)
+    B = r["token"]
+    st, me_b = call("GET", "/api/me", tok=B)
+    check("the new person must choose their own password", me_b["must_change"] is True, me_b)
+    check("...sees the team workspace as editor and has a personal one", any(w["id"] == W and w["role"] == "editor" for w in me_b["workspaces"]) and sum(1 for w in me_b["workspaces"] if w["team_id"] is None) == 1, me_b)
+    st, r = call("POST", "/api/auth/password", {"current": temp, "new": temp}, B)
+    check("'my own password' can't be the one that was handed over (400)", st == 400, (st, r))
+    st, r = call("POST", "/api/auth/password", {"current": temp, "new": PW_B}, B)
+    check("choose own password", st == 200, r)
+    st, me_b = call("GET", "/api/me", tok=B)
+    check("no longer forced, same session still valid", st == 200 and me_b["must_change"] is False, (st, me_b))
+    st, r = call("POST", "/api/auth/login", {"email": "bea@test.local", "password": temp})
+    check("the temporary password no longer works", st == 401, st)
+    st, r = call("POST", f"/api/teams/{T}/members", {"email": "bea@test.local", "role": "editor"}, A)
+    check("adding an existing account creates nothing", st == 200 and r["created"] is False and r["temp_password"] is None, r)
+    st, r = call("PUT", "/api/me", {"name": "Bea Builder"}, B)
+    check("change own name", st == 200 and r["name"] == "Bea Builder", r)
+    st, r = call("PUT", "/api/me", {"name": "   "}, B)
+    check("empty name refused (400)", st == 400, (st, r))
+
+    st, r = call("POST", "/api/admin/users", {"email": "cy@test.local", "name": "Cy Viewer", "password": PW_C}, A)
+    check("admin adds a user with a chosen password (none returned)", st == 200 and r.get("temp_password") is None and r["email"] == "cy@test.local", {k: v for k, v in r.items() if k != "temp_password"})
+    cy = r["id"]
+    st, r = call("POST", "/api/auth/login", {"email": "cy@test.local", "password": PW_C})
+    C = r["token"]
+    st, me_c = call("GET", "/api/me", tok=C)
+    check("...who must still choose their own", me_c["must_change"] is True and me_c["teams"] == [], me_c)
+    st, r = call("GET", f"/api/workspaces/{W}/snapshot", tok=C)
+    check("someone outside the team can't open its workspace (404)", st == 404, st)
+    st, r = call("GET", f"/api/teams/{T}/members", tok=C)
+    check("...nor list its members (404)", st == 404, st)
+    st, r = call("POST", f"/api/teams/{T}/members", {"email": "cy@test.local", "role": "viewer"}, B)
+    check("an editor can't add people (403)", st == 403, st)
+    st, r = call("POST", f"/api/teams/{T}/members", {"email": "cy@test.local", "role": "viewer"}, A)
+    check("owner adds Cy as viewer", st == 200 and r["created"] is False, r)
+    st, r = call("GET", f"/api/workspaces/{W}/snapshot", tok=C)
+    check("now Cy can open the team workspace", st == 200, st)
+    st, r = call("POST", f"/api/workspaces/{W}/collections", {"name": "By viewer"}, C)
+    check("a viewer can't create (403)", st == 403, (st, r))
+    st, colb = call("POST", f"/api/workspaces/{W}/collections", {"name": "By editor"}, B)
+    check("an editor can", st == 200 and colb["workspace_id"] == W, colb)
+    st, itb = call("POST", f"/api/collections/{colb['id']}/items", {"name": "Ping", "data": {"kind": "request", "method": "GET", "url": "{{base}}/ping"}}, B)
+    check("...and add a request", st == 200, itb)
+
+    st, r = call("PUT", f"/api/teams/{T}/members/{ada}", {"role": "admin"}, A)
+    check("the only owner can't step down (400)", st == 400, (st, r))
+    st, r = call("DELETE", f"/api/teams/{T}/members/{ada}", tok=A)
+    check("...or leave (400)", st == 400, (st, r))
+    st, r = call("PUT", f"/api/teams/{T}/members/{bea}", {"role": "admin"}, A)
+    check("owner makes Bea admin", st == 200, r)
+    st, r = call("PUT", f"/api/teams/{T}/members/{ada}", {"role": "viewer"}, B)
+    check("an admin can't demote the owner (403)", st == 403, (st, r))
+    st, r = call("PUT", f"/api/teams/{T}/members/{cy}", {"role": "owner"}, B)
+    check("an admin can't make someone owner (403)", st == 403, (st, r))
+    st, r = call("DELETE", f"/api/teams/{T}/members/{ada}", tok=B)
+    check("an admin can't remove the owner (403)", st == 403, (st, r))
+    st, r = call("DELETE", f"/api/teams/{T}", tok=B)
+    check("an admin can't delete the team (403)", st == 403, (st, r))
+    st, r = call("PUT", f"/api/teams/{T}", {"name": "Backend team"}, B)
+    check("an admin can rename it", st == 200, r)
+    st, r = call("POST", f"/api/teams/{T}/members", {"email": "new.lead@test.local", "role": "viewer"}, B)
+    listed = {x["email"] for x in call("GET", "/api/admin/users", tok=A)[1]}
+    check("only a server admin makes accounts by email; a team admin sends a link (404)", st == 404 and "temp_password" not in json.dumps(r) and "new.lead@test.local" not in listed, (st, r))
+    st, r = call("PUT", f"/api/teams/{T}/members/{bea}", {"role": "editor"}, A)
+    check("owner makes Bea editor again", st == 200, r)
+
+    print("workspaces in a team")
+    st, r = call("POST", "/api/workspaces", {"name": "Nope", "team_id": T}, C)
+    check("a viewer can't create a workspace in the team (403)", st == 403, (st, r))
+    st, wp = call("POST", "/api/workspaces", {"name": "Payments (private)", "team_id": T, "private": True}, B)
+    check("an editor creates a private workspace and owns it", st == 200 and wp["private"] and wp["role"] == "owner" and wp["team_id"] == T, wp)
+    P = wp["id"]
+    st, r = call("GET", f"/api/workspaces/{P}/snapshot", tok=C)
+    check("a teammate who wasn't added can't open it (404)", st == 404, st)
+    st, me_c = call("GET", "/api/me", tok=C)
+    check("...and doesn't see it listed", not any(w["id"] == P for w in me_c["workspaces"]), me_c)
+    st, r = call("GET", f"/api/workspaces/{P}/snapshot", tok=A)
+    check("the team's owner can always open it", st == 200, st)
+    st, mem = call("GET", f"/api/workspaces/{P}/members", tok=B)
+    who = {m["email"]: m for m in mem}
+    check("its people: the creator, and the team owner through the team", st == 200 and set(who) == {"bea@test.local", "ada@test.local"} and who["ada@test.local"].get("via_team") is True and not who["bea@test.local"].get("via_team"), mem)
+    st, r = call("POST", f"/api/workspaces/{P}/members", {"email": " Cy@Test.Local ", "role": "owner"}, B)
+    check("give Cy his own role in it (by email, any letter case)", st == 200, r)
+    st, r = call("PUT", f"/api/workspaces/{P}/members/{cy}", {"role": "viewer"}, B)
+    check("change that role", st == 200, r)
+    st, r = call("GET", f"/api/workspaces/{P}/snapshot", tok=C)
+    check("now Cy can open it", st == 200, st)
+    st, r = call("POST", f"/api/workspaces/{P}/collections", {"name": "x"}, C)
+    check("...but not change it (403)", st == 403, st)
+    st, r = call("PUT", f"/api/workspaces/{P}", {"name": "Hijack"}, C)
+    check("...or rename it (403)", st == 403, st)
+    st, r = call("POST", "/api/admin/users", {"email": "dee@test.local"}, A)
+    check("admin adds a user by email only: a temporary password comes back", st == 200 and len(r.get("temp_password") or "") == 12 and r["name"] == "Dee", {k: v for k, v in r.items() if k != "temp_password"})
+    dee, temp_d = r["id"], r["temp_password"]
+    st, r = call("POST", f"/api/workspaces/{P}/members", {"user_id": dee, "role": "viewer"}, B)
+    check("someone outside the team can't be added to its workspace (400)", st == 400, (st, r))
+    st, r = call("DELETE", f"/api/workspaces/{P}/members/{cy}", tok=B)
+    check("take Cy's role away", st == 200, r)
+    st, r = call("GET", f"/api/workspaces/{P}/snapshot", tok=C)
+    check("...and he is out again (404)", st == 404, st)
+    st, r = call("PUT", f"/api/workspaces/{P}", {"private": False}, B)
+    check("open it to the team", st == 200, r)
+    st, r = call("GET", f"/api/workspaces/{P}/snapshot", tok=C)
+    check("...and everyone in the team can open it", st == 200, st)
+    st, r = call("DELETE", f"/api/workspaces/{P}", tok=C)
+    check("a viewer can't delete it (403)", st == 403, st)
+
+    # sharing a personal workspace with the team, and taking it back
+    st, r = call("PUT", f"/api/workspaces/{w2['id']}", {"team_id": T}, A)
+    check("move a personal workspace into the team", st == 200, r)
+    st, r = call("GET", f"/api/workspaces/{w2['id']}/snapshot", tok=B)
+    check("...teammates can open it", st == 200, st)
+    st, r = call("PUT", f"/api/workspaces/{mine}", {"team_id": T}, A)
+    st, me = call("GET", "/api/me", tok=A)
+    personal = [w for w in me["workspaces"] if w["team_id"] is None]
+    check("moving the last personal one leaves a fresh 'My Workspace'", st == 200 and len(personal) == 1 and personal[0]["id"] != mine and personal[0]["name"] == "My Workspace", me)
+    st, snap = call("GET", f"/api/workspaces/{mine}/snapshot", tok=C)
+    check("its collections came along", st == 200 and any(c["name"] == "E2E Postman" for c in snap["collections"]), st)
+    st, r = call("PUT", f"/api/workspaces/{mine}", {"team_id": None}, B)
+    check("an editor can't take the owner's workspace out of the team (403)", st == 403, (st, r))
+    st, r = call("PUT", f"/api/workspaces/{mine}", {"team_id": None}, A)
+    check("the owner makes it personal again", st == 200, r)
+    st, r = call("GET", f"/api/workspaces/{mine}/snapshot", tok=B)
+    check("...and teammates lose it (404)", st == 404, st)
+    st, r = call("PUT", f"/api/workspaces/{W}", {"team_id": "no-such-team"}, A)
+    check("moving to a team that doesn't exist fails (404)", st == 404, (st, r))
+
+    print("live events")
+    sa, sb, sc = Socket(A), Socket(B), Socket(C)
+    check("sockets are ready", all("ready" in types(s.events(1.0)) for s in (sa, sb, sc)))
+    st, r = call("PUT", f"/api/workspaces/{P}", {"private": True}, B)
+    check("Cy is told when a workspace closes to him", "teams_changed" in types(sc.events()), None)
+    sa.events(), sb.events()
+    st, secret = call("POST", f"/api/workspaces/{P}/collections", {"name": "Secret plans"}, B)
+    ea, eb, ec = sa.events(), sb.events(), sc.events()
+    check("a change in a private workspace reaches the people in it", "collection_upserted" in types(ea) and "collection_upserted" in types(eb), (types(ea), types(eb)))
+    check("...and nobody else", "collection_upserted" not in types(ec) and "Secret plans" not in json.dumps(ec), ec)
+    st, r = call("POST", f"/api/workspaces/{mine}/collections", {"name": "Only mine"}, A)
+    ea, eb = sa.events(), sb.events()
+    check("a change in a personal workspace reaches only its owner", "collection_upserted" in types(ea) and eb == [], (types(ea), eb))
+
+    print("team updates")
+    st, r = call("POST", f"/api/workspaces/{W}/notices", {"body": "hello"}, A)
+    check("off until an admin switches them on (403)", st == 403, (st, r))
+    st, r = call("GET", "/api/notices/unread", tok=A)
+    check("...unread is empty", st == 200 and r == {}, r)
+    st, r = call("PUT", "/api/admin/settings", {"notices": True}, B)
+    check("only a server admin can switch them on (403)", st == 403, st)
+    st, r = call("PUT", "/api/admin/settings", {"notices": True}, A)
+    check("admin switches them on", st == 200 and r["notices"] is True, r)
+    check("everyone hears the switch", all("server_settings" in types(s.events()) for s in (sa, sb, sc)))
+    st, n1 = call("POST", f"/api/workspaces/{W}/notices", {"body": "  Login now returns a refresh_token too  "}, A)
+    check("post an update", st == 200 and n1["body"] == "Login now returns a refresh_token too" and n1["user_name"] == "Ada Admin" and n1.get("item_id") is None, n1)
+    ea, eb, ec = sa.events(), sb.events(), sc.events()
+    check("the team gets it live", all("notice_posted" in types(e) for e in (ea, eb, ec)), (types(ea), types(eb), types(ec)))
+    st, r = call("GET", "/api/notices/unread", tok=B)
+    check("a teammate has one unread", r == {W: 1}, r)
+    st, r = call("GET", "/api/notices/unread", tok=A)
+    check("your own post is never unread", r == {}, r)
+    st, n2 = call("POST", f"/api/workspaces/{W}/notices", {"item_id": itb["id"]}, B)
+    check("'Notify team' about a request, no text needed", st == 200 and n2.get("item_label") == "GET Ping" and n2.get("item_id") == itb["id"] and n2["body"] == "", n2)
+    st, r = call("POST", f"/api/workspaces/{W}/notices", {"body": "x", "item_id": info_item["id"]}, B)
+    check("a request from another workspace can't be attached (400)", st == 400, (st, r))
+    st, r = call("POST", f"/api/workspaces/{W}/notices", {"body": "   "}, B)
+    check("an empty post is refused (400)", st == 400, (st, r))
+    st, r = call("POST", f"/api/workspaces/{W}/notices", {"body": "é" * 4001}, B)
+    check("4,001 characters is too long (400)", st == 400, st)
+    st, r = call("POST", f"/api/workspaces/{W}/notices", {"body": "é" * 4000}, B)
+    check("4,000 (non-ASCII) characters fit", st == 200, st)
+    n3 = r
+    st, feed = call("GET", f"/api/workspaces/{W}/notices", tok=C)
+    check("the feed, oldest first, with the read marker", st == 200 and [n["id"] for n in feed["notices"]] == [n1["id"], n2["id"], n3["id"]] and feed["last_read"] == 0 and feed["more"] is False, {k: v for k, v in feed.items() if k != "notices"})
+    st, r = call("GET", "/api/notices/unread", tok=C)
+    check("three unread for Cy", r == {W: 3}, r)
+    st, r = call("POST", f"/api/workspaces/{W}/notices/read", {"last_id": n2["id"]}, C)
+    st, r = call("GET", "/api/notices/unread", tok=C)
+    check("read up to the second: one left", r == {W: 1}, r)
+    st, r = call("POST", f"/api/workspaces/{W}/notices/read", {"last_id": n1["id"]}, C)
+    st, r = call("GET", "/api/notices/unread", tok=C)
+    check("the read marker never moves back", r == {W: 1}, r)
+    st, r = call("GET", f"/api/workspaces/{W}/notices?before={n2['id']}", tok=C)
+    check("paging: posts before an id", st == 200 and [n["id"] for n in r["notices"]] == [n1["id"]], r)
+    st, r = call("DELETE", f"/api/notices/{n1['id']}", tok=C)
+    check("a viewer can't delete someone else's post (403)", st == 403, st)
+    st, r = call("DELETE", f"/api/notices/{n3['id']}", tok=A)
+    check("the workspace's owner can", st == 200, r)
+    check("...and the team sees it go", "notice_deleted" in types(sc.events()))
+    st, r = call("DELETE", f"/api/notices/{n2['id']}", tok=B)
+    check("the author deletes their own", st == 200, r)
+    st, r = call("GET", "/api/notices/unread", tok=C)
+    check("deleted posts no longer count as unread", r == {}, r)
+    st, r = call("POST", f"/api/workspaces/{P}/notices", {"body": "private talk"}, B)
+    ec = sc.events()
+    check("a post in a private workspace stays in it", st == 200 and "notice_posted" not in types(ec), ec)
+    st, r = call("GET", f"/api/workspaces/{P}/notices", tok=C)
+    check("...its feed is closed to others (404)", st == 404, st)
+    st, r = call("GET", "/api/notices/unread", tok=C)
+    check("...and it adds no unread count for them", r == {}, r)
+    codes = [call("POST", f"/api/workspaces/{W}/notices", {"body": f"spam {i}"}, C)[0] for i in range(21)]
+    check("20 posts a minute per person, then 429", codes[:20] == [200] * 20 and codes[20] == 429, codes)
+    st, r = call("PUT", "/api/admin/settings", {"notices": False}, A)
+    st2, r2 = call("GET", f"/api/workspaces/{W}/notices", tok=B)
+    check("switched off again: the feed is closed (403)", st == 200 and st2 == 403, (st, st2))
+    st, _ = call("DELETE", f"/api/notices/{n1['id']}", tok=A)
+    st2, _ = call("POST", f"/api/workspaces/{W}/notices/read", {"last_id": n1["id"]}, B)
+    check("...for deleting and read markers too (403)", st == 403 and st2 == 403, (st, st2))
+    call("PUT", "/api/admin/settings", {"notices": True}, A)
+
+    print("leaving and removing")
+    for s in (sa, sb, sc):
+        s.events()
+    st, r = call("DELETE", f"/api/teams/{T}/members/{cy}", tok=A)
+    check("owner removes Cy from the team", st == 200, r)
+    ea, ec = sa.events(), sc.events()
+    check("Cy is told", "teams_changed" in types(ec))
+    told = lambda events: [e.get("user_ids") for e in events if e.get("type") == "teams_changed"]
+    check("...and nobody is told who else was affected", told(ec) == [[cy]] and told(ea) == [[ada]], (told(ea), told(ec)))
+    st, r = call("GET", f"/api/workspaces/{W}/snapshot", tok=C)
+    check("...and loses its workspaces (404)", st == 404, st)
+    call("POST", f"/api/workspaces/{W}/collections", {"name": "After Cy left"}, A)
+    check("...and hears nothing more from them", sc.events() == [])
+    st, me_c = call("GET", "/api/me", tok=C)
+    check("...keeping only his personal workspace", [w["team_id"] for w in me_c["workspaces"]] == [None] and me_c["teams"] == [], me_c)
+    st, r = call("PUT", f"/api/admin/users/{cy}", {"password": pw()}, A)
+    check("admin resets Cy's password", st == 200, r)
+    st, r = call("GET", "/api/me", tok=C)
+    check("...which signs him out everywhere (401)", st == 401, st)
+    st, r = call("DELETE", f"/api/teams/{T}/members/{bea}", tok=B)
+    check("Bea leaves the team herself", st == 200, r)
+    st, r = call("GET", f"/api/workspaces/{P}/snapshot", tok=B)
+    check("...and loses even the workspace she created (404)", st == 404, st)
+    st, r = call("GET", f"/api/workspaces/{P}/snapshot", tok=A)
+    check("...which the team keeps (its owner can open it)", st == 200 and any(c["name"] == "Secret plans" for c in r["collections"]), st)
+    for s in (sa, sb, sc):
+        s.close()
+
+    print("invites")
+    st, inv = call("POST", f"/api/teams/{T}/invites", {"role": "editor"}, A)
+    check("create invite link", st == 200 and inv.get("token"), inv)
+    st, r = call("GET", f"/api/invite/{inv['token']}")
+    check("invite info without signing in", st == 200 and r.get("team") == "Backend team", r)
+    pw_e = pw()
+    st, r = call("POST", f"/api/invite/{inv['token']}", {"name": "Eve Invited", "email": "eve@test.local", "password": pw_e})
+    check("accept with a new account: lands in the team's workspace", st == 200 and r.get("team_id") == T and r.get("workspace_id") in (W, P, w2["id"]) and r.get("token"), {k: v for k, v in r.items() if k != "token"})
+    E = r["token"]
+    st, me_e = call("GET", "/api/me", tok=E)
+    check("...as editor, with her own password (no forced change)", any(t["id"] == T and t["role"] == "editor" for t in me_e["teams"]) and me_e["must_change"] is False, me_e)
+    st, r = call("GET", f"/api/workspaces/{P}/snapshot", tok=E)
+    check("...but not into private workspaces (404)", st == 404, st)
+    st, r = call("POST", f"/api/teams/{T}/invites", {"role": "owner"}, A)
+    check("no invite link for the owner role (400)", st == 400, (st, r))
+    emails = lambda: {u["email"] for u in call("GET", "/api/admin/users", tok=A)[1]}
+    uses = lambda: {i["id"]: i["uses"] for i in call("GET", f"/api/teams/{T}/invites", tok=A)[1]}
+    st, r = call("POST", f"/api/invite/{inv['token']}", {}, B)
+    check("someone who left can't come back with a link (403)", st == 403, (st, r))
+    st, r = call("POST", f"/api/teams/{T}/members", {"email": "bea@test.local", "role": "admin"}, A)
+    check("...the owner adds her again, as admin", st == 200 and r["created"] is False, r)
+    st, adm = call("POST", f"/api/teams/{T}/invites", {"role": "admin"}, B)
+    check("an admin makes an admin link", st == 200 and adm.get("token"), adm)
+    st, r = call("POST", f"/api/invite/{adm['token']}", {}, E)
+    st2, me_e = call("GET", "/api/me", tok=E)
+    check("a link never changes the role of someone already in the team", st == 200 and r.get("role") == "editor" and r.get("token") is None and any(t["id"] == T and t["role"] == "editor" for t in me_e["teams"]), (st, r))
+    check("...and none of its uses is spent", uses() == {inv["id"]: 1, adm["id"]: 0}, uses())
+    st, r = call("POST", f"/api/invite/{adm['token']}", {"name": "Eve Again", "email": "EVE@test.local", "password": pw()})
+    check("an email that already has an account is refused (409), no use spent", st == 409 and uses()[adm["id"]] == 0, (st, r))
+    st, r = call("PUT", f"/api/teams/{T}/members/{bea}", {"role": "editor"}, A)
+    st2, r2 = call("GET", f"/api/invite/{adm['token']}")
+    check("when its maker stops being an admin, the link stops working (404)", st == 200 and st2 == 404 and adm["id"] not in uses(), (st, st2, r2))
+    st, r = call("POST", f"/api/invite/{adm['token']}", {"name": "Mallory", "email": "mal@test.local", "password": pw()})
+    check("...for joining too, and no account is made", st == 404 and "mal@test.local" not in emails(), (st, r))
+    call("PUT", f"/api/teams/{T}/members/{bea}", {"role": "admin"}, A)
+    st, one = call("POST", f"/api/teams/{T}/invites", {"role": "viewer", "max_uses": 1}, B)
+    check("a link for one person only", st == 200 and one.get("max_uses") == 1, one)
+    st, r = call("POST", f"/api/invite/{one['token']}", {"name": "Fay First", "email": "fay@test.local", "password": pw()})
+    check("...the first one joins", st == 200 and r.get("role") == "viewer" and r.get("token"), {k: v for k, v in r.items() if k != "token"} if isinstance(r, dict) else r)
+    st, r = call("POST", f"/api/invite/{one['token']}", {"name": "Gus Second", "email": "gus@test.local", "password": pw()})
+    check("...the second is too late (404) and gets no account", st == 404 and "gus@test.local" not in emails() and "fay@test.local" in emails(), (st, r))
+    st, last = call("POST", f"/api/teams/{T}/invites", {"role": "editor"}, B)
+    st, r = call("DELETE", f"/api/teams/{T}/members/{bea}", tok=B)
+    st2, r2 = call("GET", f"/api/invite/{last['token']}")
+    check("when its maker leaves the team, the link stops working (404)", st == 200 and st2 == 404, (st, st2, r2))
+    check("...the owner's own link still works", call("GET", f"/api/invite/{inv['token']}")[0] == 200)
+
+    print("MCP and tokens")
+    st, t = call("POST", "/api/tokens", {"name": "e2e"}, A)
+    check("create API token", st == 200 and str(t.get("token", "")).startswith("af_"), {k: v for k, v in t.items() if k != "token"})
+    TK = t["token"]
+    rpc = lambda i, method, params=None, tok=TK: call("POST", "/mcp", {"jsonrpc": "2.0", "id": i, "method": method, **({"params": params} if params else {})}, tok)
+    st, r = rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"}})
+    check("MCP initialize", st == 200 and r.get("result", {}).get("serverInfo"), r)
+    st, r = rpc(2, "tools/list")
+    names = [t["name"] for t in r.get("result", {}).get("tools", [])]
+    check(f"MCP lists its tools ({len(names)}), with notify_team", st == 200 and len(names) >= 15 and "notify_team" in names and "list_workspaces" in names, names)
+    st, r = rpc(3, "tools/call", {"name": "list_workspaces", "arguments": {}})
+    check("MCP list_workspaces", st == 200 and "Backend" in json.dumps(r), str(r)[:200])
+    st, r = rpc(4, "tools/call", {"name": "notify_team", "arguments": {"workspace_id": W, "message": "Deployed v2 of /login", "request_id": itb["id"]}})
+    check("MCP notify_team posts an update", st == 200 and not r.get("result", {}).get("isError"), str(r)[:300])
+    st, feed = call("GET", f"/api/workspaces/{W}/notices", tok=E)
+    check("...which teammates see", any(n["body"] == "Deployed v2 of /login" and n.get("item_label") == "GET Ping" for n in feed["notices"]), str(feed)[:300])
+    st, r = rpc(5, "tools/call", {"name": "send_request", "arguments": {"method": "GET", "url": BASE + "/api/info"}})
+    check("MCP send_request", st == 200 and "Apiferry" in json.dumps(r), str(r)[:200])
+    st, r = rpc(6, "tools/list", tok=None)
+    check("MCP without a token (401)", st == 401, st)
+    st, r = call("POST", "/api/auth/login", {"email": "dee@test.local", "password": temp_d})
+    D = r["token"]
+    st, r = call("POST", "/api/tokens", {"name": "too early"}, D)
+    check("no API token while the password is still a temporary one (403)", st == 403, (st, r))
+    call("POST", "/api/auth/password", {"current": temp_d, "new": pw()}, D)
+    st, td = call("POST", "/api/tokens", {"name": "dee"}, D)
+    check("...with her own password she can make one", st == 200 and str(td.get("token", "")).startswith("af_"), st)
+    st, r = rpc(7, "tools/list", tok=td["token"])
+    check("...and it works", st == 200, st)
+    st, r = call("PUT", f"/api/admin/users/{dee}", {"password": pw()}, A)
+    st2, r2 = rpc(8, "tools/list", tok=td["token"])
+    st3, r3 = call("GET", "/api/me", tok=D)
+    check("an admin's password reset ends the account's API tokens and sessions (401)", st == 200 and st2 == 401 and st3 == 401, (st, st2, st3))
+
+    print("sending, sessions, admin")
+    st, r = call("POST", "/api/send", {"method": "GET", "url": BASE + "/api/info", "headers": [], "body": {"kind": "none"}}, A)
+    check("send through the server", st == 200 and r.get("ok", {}).get("status") == 200, str(r)[:200])
+    st, r = call("POST", "/api/send", {"method": "GET", "url": "http://127.0.0.1:1/", "headers": [], "body": {"kind": "none"}, "timeout_ms": 3000}, A)
+    check("a failed send is reported, not a crash", st == 200 and "error" in r, r)
+    st, r = call("GET", "/api/admin/users", tok=E)
+    check("non-admins are kept out of the admin API (403)", st == 403, st)
+    st, r = call("DELETE", f"/api/admin/users/{ada}", tok=A)
+    check("an admin can't delete their own account (400)", st == 400, (st, r))
+    st, r = call("PUT", f"/api/admin/users/{ada}", {"name": "Not Ada", "is_admin": False}, A)
+    st2, me = call("GET", "/api/me", tok=A)
+    check("giving up one's own admin rights is refused, and nothing is changed (400)", st == 400 and me["user"]["name"] == "Ada Admin" and me["user"]["is_admin"], (st, me["user"]))
+    st, r = call("PUT", f"/api/admin/users/{ada}", {"password": pw()}, A)
+    st2, _ = call("GET", "/api/me", tok=A)
+    check("an admin who resets their own password stays signed in here", st == 200 and st2 == 200, (st, st2))
+    st, r = call("DELETE", f"/api/admin/users/{bea}", tok=A)
+    check("admin deletes a user", st == 200, r)
+    st, r = call("GET", "/api/me", tok=B)
+    check("...whose sessions end (401)", st == 401, st)
+    st, r = call("DELETE", f"/api/workspaces/{w2['id']}", tok=E)
+    check("an editor can't delete the owner's workspace (403)", st == 403, st)
+    st, made2 = call("POST", "/api/teams", {"name": "Eve's own"}, E)
+    check("anyone can start a team of their own", st == 200 and made2["team"]["role"] == "owner", made2)
+    T2 = made2["team"]["id"]
+    st, r = call("DELETE", f"/api/teams/{T2}", tok=A)
+    check("a server admin can't delete a team they are not in (404)", st == 404, (st, r))
+    call("POST", f"/api/teams/{T2}/members", {"email": "ada@test.local", "role": "admin"}, E)
+    st, r = call("DELETE", f"/api/teams/{T2}", tok=A)
+    check("...nor one they only help to run (403)", st == 403, (st, r))
+    st, r = call("DELETE", f"/api/teams/{T2}", tok=E)
+    check("its owner can", st == 200, r)
+    st, r = call("DELETE", f"/api/teams/{T}", tok=A)
+    check("owner deletes the team", st == 200, r)
+    st, me = call("GET", "/api/me", tok=A)
+    check("...and its workspaces go with it; personal ones stay", me["teams"] == [] and {w["id"] for w in me["workspaces"]} == {mine, personal[0]["id"]}, me)
+    st, me_e = call("GET", "/api/me", tok=E)
+    check("...members keep their personal workspace", [w["team_id"] for w in me_e["workspaces"]] == [None], me_e)
+    call("POST", "/api/auth/logout", tok=E)
+    st, _ = call("GET", "/api/me", tok=E)
+    check("signing out ends the session (401)", st == 401, st)
+    codes = [call("POST", "/api/auth/login", {"email": "nobody@test.local", "password": "wrong-pass-123"})[0] for _ in range(11)]
+    check("10 failed sign-ins, then 429", codes[:10] == [401] * 10 and codes[10] == 429, codes)
+    st, html = call("GET", "/", raw=True)
+    check("the web app is served", st == 200 and b"<html" in html.lower() and b"afNotify" in html)
+finally:
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+    shutil.rmtree(data, ignore_errors=True)
+
+print(f"\n{ok} passed, {fail} failed")
+sys.exit(1 if fail else 0)

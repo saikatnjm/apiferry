@@ -7,6 +7,7 @@ mod modals;
 mod request;
 mod sidebar;
 mod store;
+mod updates;
 mod util;
 
 use wasm_bindgen::prelude::*;

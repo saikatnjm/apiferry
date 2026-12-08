@@ -14,6 +14,67 @@
       d.dataset.intro = ls.getItem("af.intro") === "on" ? "on" : "auto";
     })();
   </script>
+  <script>
+    // Team updates: a system notification, a short tone, the unread count in the title.
+    // Plain JS here keeps these browser APIs out of the WebAssembly bundle; nothing runs until used.
+    (function () {
+      var tauri = function () { return window.__TAURI_INTERNALS__; };
+      var changed = function () { dispatchEvent(new Event("af-notify-state")); };
+      // "granted" | "denied" | "default" (not asked yet) | "insecure" (plain http) | "unsupported"
+      window.afNotifyState = function () {
+        if (tauri()) return "granted";
+        if (!("Notification" in window)) return "unsupported";
+        if (!window.isSecureContext) return "insecure";
+        return Notification.permission;
+      };
+      // Browsers only ask from a click. The page hears "af-notify-state" once the person answered.
+      window.afNotifyAsk = function () {
+        if (window.afNotifyState() !== "default") return;
+        try {
+          var p = Notification.requestPermission(changed);
+          if (p && p.then) p.then(changed, changed);
+        } catch (e) {}
+      };
+      // detail: what a click opens, as the app's own JSON ({"w": workspace id, "i": request id})
+      window.afNotify = function (title, body, tag, detail) {
+        try {
+          var t = tauri();
+          if (t) { t.invoke("plugin:notification|notify", { options: { title: title, body: body } }).catch(function () {}); return; }
+          if (window.afNotifyState() !== "granted") return;
+          var n = new Notification(title, { body: body, tag: tag, renotify: true });
+          n.onclick = function () {
+            window.focus();
+            dispatchEvent(new CustomEvent("af-open-notice", { detail: detail }));
+            n.close();
+          };
+        } catch (e) {}
+      };
+      // Two soft notes. The audio context is closed right after: nothing stays running.
+      window.afBeep = function () {
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          var ac = new AC(), t = ac.currentTime, g = ac.createGain();
+          g.connect(ac.destination);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(0.07, t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+          [[880, 0], [1174.66, 0.12]].forEach(function (n) {
+            var o = ac.createOscillator();
+            o.type = "sine"; o.frequency.value = n[0];
+            o.connect(g); o.start(t + n[1]); o.stop(t + 0.5);
+          });
+          setTimeout(function () { ac.close(); }, 800);
+        } catch (e) {}
+      };
+      // The unread count shows in the title: the browser tab, and the desktop app's taskbar entry.
+      window.afTitle = function (text) {
+        document.title = text;
+        var t = tauri();
+        if (t) t.invoke("plugin:window|set_title", { label: "main", value: text }).catch(function () {});
+      };
+    })();
+  </script>
   <style>
     /* Opening animation: pure CSS + SVG, removed from the page when done (zero cost afterwards).
        By default it never delays the app: it shows only if loading is slow. Settings → Appearance
