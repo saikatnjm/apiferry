@@ -9,7 +9,10 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
       ("Use on this computer" on the first screen). Connecting to a team server stays an option.
 - [ ] **One-click downloads:** modern Windows / macOS / Linux buttons on the site that download the
       right installer straight from the latest published release (stable asset names).
-- [ ] Re-tag v0.1.0 to the latest code and publish the release (the old draft is from 0f445c4).
+- [x] Re-tag v0.1.0 to the latest code and publish the release (done 2026-12-08).
+- [ ] First-run screen: browsers autofill the username into the Setup code field. Mark it
+      `autocomplete="one-time-code"` and move it below Name/Email; say where the code is (console, or
+      `journalctl --user -u apiferry | grep "Setup code"` with --service).
 
 ## v0.1 — core (done)
 - Postman-style UI: sidebar (Collections / Environments / History), request tabs with preview tabs,
