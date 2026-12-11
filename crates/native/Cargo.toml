@@ -1,0 +1,21 @@
+[package]
+name = "apiferry-native"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Prototype: the Apiferry desktop UI drawn natively with egui (no WebView), to measure memory"
+
+# Its own workspace, like crates/desktop: built on demand, not part of the main build.
+[workspace]
+
+[dependencies]
+apiferry-core = { path = "../core", features = ["engine"] }
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt"] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
