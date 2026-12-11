@@ -107,7 +107,7 @@ def board():
         return (f'<div class="vs" data-k="{k}"><div class="vs-h"><p class="x grad" data-x="{k}" data-cu>—×</p>'
                 f'<p class="k">{what}<small>{unit}, lower is better</small></p></div>{bars}</div>')
     blocks = "".join(sq(n, us) for n, us in APPS)
-    return (f'<div class="board term hud rv"><i class="orbit" aria-hidden="true"></i><div class="tbar">{LED}<b>apiferry-bench --same-pc</b><span>Postman 11.71.7 · Insomnia 13.5.0 · Apiferry 0.1.0 · real measurements</span></div>'
+    return (f'<div class="board term hud rv" data-anim><i class="orbit" aria-hidden="true"></i><div class="tbar">{LED}<b>apiferry-bench --same-pc</b><span>Postman 11.71.7 · Insomnia 13.5.0 · Apiferry 0.1.0 · real measurements</span></div>'
             f'<div class="board-grid"><div class="scale"><p class="lab">installed size · drawn to scale</p>'
             f'<p class="x grad" data-x="disk" data-cu>—×</p><p class="k">smaller than Postman, the lighter of the two</p>'
             f'<div class="blocks">{blocks}</div></div>'
@@ -138,7 +138,32 @@ def flow():
     cards = "".join(card("l", i, t, sub) for i, (t, sub) in enumerate(L)) + "".join(card("r", i, t, sub) for i, (t, sub) in enumerate(R))
     core = ('<div class="fcore"><span class="halo"></span>' + LOGO.replace('width="24" height="24"', 'width="64" height="64"')
             + '<b>Apiferry</b><span>Rust · tokio · axum</span></div>')
-    return f'<div class="flow rv">{svg}{cards}{core}</div>'
+    return f'<div class="flow rv" data-anim>{svg}{cards}{core}</div>'
+
+def demo():
+    """Live demo: Apiferry and Postman send the same request to one API. Sparks fly in, the server pulses,
+    replies fly back and both windows show 200 OK on the same beat (the network sets that pace). Below each
+    window, a RAM ring and a CPU heartbeat sized from data.js (the line's height is the measured CPU share)."""
+    beat = "M0 20 H22 l4 -14 l5 26 l4 -12 H60 H82 l4 -14 l5 26 l4 -12 H120"
+    def win(name, us):
+        cls = " us" if us else ""
+        return (f'<div class="dwin{cls}"><div class="dw-bar"><i></i><i></i><i></i><b>{name}</b></div>'
+                f'<div class="dw-url"><b class="m get">GET</b><span>{{{{base_url}}}}/users</span><em class="send">Send</em></div>'
+                f'<div class="dw-res"><p class="st">200 OK</p><p class="j"><span></span><span></span><span></span></p></div></div>'
+                f'<div class="dgauge{cls}"><div class="ring" data-w="idle:{name}" aria-hidden="true"></div>'
+                f'<p class="rv-n"><b data-v="idle:{name}:0">—</b><small>MB RAM</small></p>'
+                f'<div class="beat" data-w="cpu:{name}" aria-hidden="true"><svg viewBox="0 0 120 40" preserveAspectRatio="none"><path d="{beat}"/></svg>'
+                f'<svg viewBox="0 0 120 40" preserveAspectRatio="none"><path d="{beat}"/></svg></div>'
+                f'<p class="rv-n"><b data-v="cpu:{name}:1">—</b><small>% CPU</small></p></div>')
+    api = ('<div class="dapi"><span class="halo"></span><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" '
+           'stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="4" y="4" width="16" height="6" rx="1.5"/>'
+           '<rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01"/></svg><b>api.example.com</b></div>')
+    return (f'<div class="demo2 rv" data-anim><div class="side">{win("Apiferry", True)}</div>'
+            f'<div class="mid"><span class="lnk l"><i class="go"></i><i class="back"></i></span>{api}'
+            f'<span class="lnk r"><i class="go"></i><i class="back"></i></span></div>'
+            f'<div class="side">{win("Postman", False)}</div></div>'
+            f'<p class="small cap center rv">Same request, same reply, same moment: the network sets that pace. Below each app: '
+            f'memory and CPU while idle, measured on the same PC.</p>')
 
 def race(caption):
     lanes = "".join(f'<div class="lane{" us" if us else ""}"><div class="n"><span data-f="n">{n}</span><small data-f="ver">—</small></div><div class="track"><i class="fill"></i><span class="flag">READY</span></div><div class="t" data-f="t">—</div></div>' for n, us in APPS)
@@ -210,9 +235,10 @@ MORE = '''
   </section>'''
 
 # the home page's last section also carries the downloads and the install command
-GET_HOME_DL = ('''<div class="rv getdl getcard"><span class="beam" aria-hidden="true"></span>
+GET_HOME_DL = ('''<div class="rv getdl getcard" data-anim><span class="beam" aria-hidden="true"></span>
       <div class="gc-h">''' + LOGO.replace('width="24" height="24"', 'width="56" height="56"') + '''<h3>Get Apiferry</h3>
-      <p class="small">Free and open source · MIT · Windows, macOS and Linux</p></div>''' + downloads() + '''
+      <p class="small">Free and open source · MIT · Windows, macOS and Linux</p></div>
+      <ol class="switch"><li><b>Export</b> your collections from Postman</li><li><b>Drop</b> the file into Apiferry</li><li><b>Keep working</b>, same layout and shortcuts</li></ol>''' + downloads() + '''
       <div class="oneline"><p class="dl-h">Team server, one line</p>
       <pre class="cmd">curl -fsSL [[SITE_URL]]install.sh | sh</pre>
       <p class="small">Installs the server on Linux and macOS. <a href="install.html">Windows, macOS and Docker →</a></p></div>
@@ -300,12 +326,13 @@ def page(file, title, desc, body, num=True):
 page("index.html", "Apiferry — open-source Postman alternative, written in Rust",
      "Apiferry is a free, open-source, self-hosted Postman alternative with a Postman-style interface, written in Rust. 50x smaller and 13x less idle CPU than Postman, measured on the same PC.",
      '''
-  <header class="hero3">
+  <header class="hero3" data-anim>
     <a class="pill" href="why-rust.html">''' + LED + '''<b>100% Rust</b><span>no Electron · no bundled Chromium · no garbage collector</span><em>Why it matters →</em></a>
     <h1>The API client you already know.<br><span class="grad">Rewritten in Rust.</span></h1>
     <p class="lead">Postman's layout, shortcuts and <code>pm.*</code> scripts, in a <b><span data-v="disk::0">—</span> MB</b> app that starts before you finish blinking. Same habits. A fraction of the weight.</p>
     <div class="cta"><a class="btn primary big" id="dl-main" href="install.html">Download free</a><a class="btn big" href="#bench">See the numbers ↓</a></div>
     <p class="small">Free and open source · MIT · Windows, macOS and Linux · <a href="install.html">Self-host it for your team</a></p>
+    <p class="knowit">Already use Postman? <b>There is nothing to learn.</b> Import your collections and keep working.</p>
   </header>
 
   <section id="bench" class="first">
@@ -316,6 +343,11 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
   <section id="how">
     ''' + head("how it fits together", 'One Rust core. <span class="grad">Everything plugged in.</span>') + '''
     ''' + flow() + '''
+  </section>
+
+  <section id="demo">
+    ''' + head("watch it work", 'Same request. Same answer. <span class="grad">A fraction of the weight.</span>') + '''
+    ''' + demo() + '''
   </section>
 
   <section id="race">
@@ -344,7 +376,7 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
 
   <section id="features">
     ''' + head("everything you use daily", 'Your habits, <span class="grad">minus the busywork.</span>') + '''
-    <p class="reqs rv" aria-hidden="true"><span style="--i:0"><b class="m get">GET</b>{{base_url}}/users<i class="wire"></i><em class="st">200</em></span><span style="--i:1"><b class="m post">POST</b>{{base_url}}/login<i class="wire"></i><em class="st">200</em></span><span style="--i:2"><b class="m put">PUT</b>{{base_url}}/users/{{id}}<i class="wire"></i><em class="st">200</em></span><span style="--i:3"><b class="m del">DELETE</b>{{base_url}}/users/{{id}}<i class="wire"></i><em class="st">204</em></span></p>
+    <p class="reqs rv" aria-hidden="true" data-anim><span style="--i:0"><b class="m get">GET</b>{{base_url}}/users<i class="wire"></i><em class="st">200</em></span><span style="--i:1"><b class="m post">POST</b>{{base_url}}/login<i class="wire"></i><em class="st">200</em></span><span style="--i:2"><b class="m put">PUT</b>{{base_url}}/users/{{id}}<i class="wire"></i><em class="st">200</em></span><span style="--i:3"><b class="m del">DELETE</b>{{base_url}}/users/{{id}}<i class="wire"></i><em class="st">204</em></span></p>
     <div class="features">
       <div class="feature rv"><h3>Click a value → it's a variable</h3><p>Click the token in a login response and it lands in your environment, refreshed on every send.</p></div>
       <div class="feature rv"><h3>Import from any link</h3><p>Swagger UI, Redoc or a raw spec. OpenAPI, Postman, Insomnia, Hoppscotch, HAR, cURL. You get folders, auth and a quick security check.</p></div>

@@ -486,3 +486,81 @@ footer .coffee { margin-left: auto; border-left: 1px solid var(--line); }
 .getcard .dlmore { text-align: center; }
 .oneline { margin-top: 22px; padding: 14px 16px 6px; border: 1px solid var(--line); border-radius: 14px; background: rgba(0,0,0,.25); }
 .oneline .dl-h { text-align: left; }
+
+/* ---------- live demo: two app windows, one API, then what each costs (CSS animation only) ---------- */
+@property --p { syntax: "<number>"; initial-value: 1; inherits: false; }
+.demo2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, .55fr) minmax(0, 1fr); align-items: start; gap: 0; max-width: 980px; margin: 0 auto; }
+.demo2 .side { display: grid; gap: 14px; }
+.dwin { border: 1px solid var(--line2); border-radius: 12px; background: var(--bg2); overflow: hidden; box-shadow: 0 20px 50px -30px #000; }
+.dwin.us { border-color: rgba(34,211,238,.45); box-shadow: 0 24px 60px -28px rgba(34,211,238,.55); }
+.dw-bar { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--line); font: 600 12px var(--mono); color: var(--muted); }
+.dw-bar i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.12); }
+.dw-bar b { margin-left: 6px; }
+.dwin.us .dw-bar b { color: var(--c1); }
+.dw-url { display: flex; align-items: center; gap: 8px; margin: 12px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: 7px; font: 11.5px var(--mono); color: var(--muted); }
+.dw-url span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dw-url .send { font-style: normal; padding: 3px 10px; border-radius: 5px; background: rgba(255,255,255,.08); color: var(--text); animation: press 4.4s ease-out infinite; }
+.dwin.us .dw-url .send { background: var(--us); color: #05070d; font-weight: 700; }
+@keyframes press { 0%, 4% { transform: scale(.88); filter: brightness(1.5); } 12%, 100% { transform: none; filter: none; } }
+.dw-res { margin: 0 12px 12px; padding: 10px; min-height: 74px; border: 1px dashed var(--line); border-radius: 7px; }
+.dw-res .st { margin: 0 0 8px; font: 700 12px var(--mono); color: var(--ok); opacity: 0; animation: reply 4.4s ease-out infinite; }
+.dw-res .j { display: grid; gap: 6px; margin: 0; opacity: 0; animation: reply 4.4s ease-out infinite; }
+.dw-res .j span { height: 6px; border-radius: 3px; background: rgba(255,255,255,.09); }
+.dw-res .j span:nth-child(1) { width: 70%; } .dw-res .j span:nth-child(2) { width: 52%; } .dw-res .j span:nth-child(3) { width: 61%; }
+.dwin.us .dw-res .j span { background: linear-gradient(90deg, rgba(34,211,238,.3), rgba(167,139,250,.25)); }
+@keyframes reply { 0%, 64% { opacity: 0; transform: translateY(4px); } 70%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* the API in the middle, joined to both windows; sparks fly in together and replies fly back together */
+.demo2 .mid { display: flex; align-items: center; align-self: center; margin-top: -60px; }
+.lnk { position: relative; flex: 1; height: 1px; background: var(--line2); }
+.lnk i { position: absolute; top: -2.5px; width: 14px; height: 6px; border-radius: 3px; opacity: 0; }
+.lnk .go { background: var(--c1); box-shadow: 0 0 12px 2px var(--c1); }
+.lnk .back { background: var(--c2); box-shadow: 0 0 12px 2px var(--c2); }
+.lnk.l .go { animation: ltr 4.4s ease-in infinite; } .lnk.l .back { animation: rtl-b 4.4s ease-out infinite; }
+.lnk.r .go { animation: rtl 4.4s ease-in infinite; } .lnk.r .back { animation: ltr-b 4.4s ease-out infinite; }
+@keyframes ltr { 0%, 6% { left: 0; opacity: 0; } 9%, 26% { opacity: 1; } 30% { left: calc(100% - 14px); opacity: 0; } 100% { left: calc(100% - 14px); opacity: 0; } }
+@keyframes rtl { 0%, 6% { left: calc(100% - 14px); opacity: 0; } 9%, 26% { opacity: 1; } 30% { left: 0; opacity: 0; } 100% { left: 0; opacity: 0; } }
+@keyframes rtl-b { 0%, 40% { left: calc(100% - 14px); opacity: 0; } 43%, 60% { opacity: 1; } 64% { left: 0; opacity: 0; } 100% { left: 0; opacity: 0; } }
+@keyframes ltr-b { 0%, 40% { left: 0; opacity: 0; } 43%, 60% { opacity: 1; } 64% { left: calc(100% - 14px); opacity: 0; } 100% { left: calc(100% - 14px); opacity: 0; } }
+.dapi { position: relative; isolation: isolate; flex: none; display: grid; justify-items: center; gap: 6px; padding: 14px 12px; border: 1px solid var(--line2);
+  border-radius: 14px; background: var(--bg2); color: var(--text); font: 11px var(--mono); animation: hit 4.4s ease-out infinite; }
+.dapi b { font-weight: 500; color: var(--muted); }
+.dapi .halo { position: absolute; inset: -30%; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, rgba(34,211,238,.35), transparent); opacity: 0; animation: halo 4.4s ease-out infinite; }
+@keyframes hit { 0%, 29% { border-color: var(--line2); } 32%, 40% { border-color: var(--c1); } 50%, 100% { border-color: var(--line2); } }
+@keyframes halo { 0%, 29% { opacity: 0; transform: scale(.6); } 34% { opacity: 1; transform: scale(1); } 52%, 100% { opacity: 0; transform: scale(1.2); } }
+
+/* gauges: a RAM ring that fills once when it scrolls in, and a CPU heartbeat scaled to the measured share */
+.dgauge { display: grid; grid-template-columns: 56px auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.ring { width: 56px; height: 56px; border-radius: 50%;
+  background: conic-gradient(var(--them) calc(var(--w, 0) * var(--p) * 360deg), rgba(255,255,255,.06) 0);
+  -webkit-mask: radial-gradient(closest-side, transparent 72%, #000 74%); mask: radial-gradient(closest-side, transparent 72%, #000 74%); }
+.dgauge.us .ring { background: conic-gradient(var(--c1), var(--c2) calc(var(--w, 0) * var(--p) * 360deg), rgba(255,255,255,.06) 0); filter: drop-shadow(0 0 8px rgba(34,211,238,.6)); }
+.rv.in .ring { animation: ring 1.6s cubic-bezier(.2,.7,.2,1) .2s both; }
+@keyframes ring { from { --p: 0; } to { --p: 1; } }
+.rv-n { margin: 0; display: grid; line-height: 1.1; }
+.rv-n b { font: 700 20px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.dgauge.us .rv-n b { color: var(--c1); }
+.rv-n small { font: 10.5px var(--mono); color: var(--muted); }
+.beat { position: relative; height: 40px; overflow: hidden; display: flex; -webkit-mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
+.beat svg { flex: none; width: 100%; height: 100%; animation: scroll 2.8s linear infinite; }
+.beat path { fill: none; stroke: #6b7489; stroke-width: 1.6; vector-effect: non-scaling-stroke; transform-origin: 0 20px; transform: scaleY(max(var(--w, 0), .04)); }
+.dgauge.us .beat path { stroke: var(--c1); filter: drop-shadow(0 0 3px var(--c1)); }
+@keyframes scroll { to { transform: translateX(-100%); } }
+.cap.center { text-align: center; margin-top: 16px; }
+@media (max-width: 820px) {
+  .demo2 { grid-template-columns: 1fr; gap: 14px; }
+  .demo2 .mid { margin: 0; justify-content: center; }
+  .lnk { max-width: 60px; }
+  .dgauge { grid-template-columns: 56px auto minmax(0, 1fr) auto; }
+}
+
+/* animations run only while their section is on screen (site.js adds .live), so the page costs no CPU when idle */
+[data-anim]:not(.live), [data-anim]:not(.live) *, [data-anim]:not(.live)::before, [data-anim]:not(.live) ::before, [data-anim]:not(.live) ::after { animation-play-state: paused !important; }
+.knowit { margin: 18px 0 0; padding: 8px 16px; border: 1px solid rgba(34,211,238,.3); border-radius: 999px; background: rgba(34,211,238,.06); font-size: 14.5px; color: var(--muted); }
+.knowit b { color: var(--text); }
+.switch { counter-reset: s; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 22px; padding: 0; list-style: none; }
+.switch li { counter-increment: s; position: relative; padding: 12px 14px 12px 46px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 13.5px; color: var(--muted); }
+.switch li::before { content: counter(s); position: absolute; left: 12px; top: 50%; width: 24px; height: 24px; margin-top: -12px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--us); color: #05070d; font: 700 12px var(--mono); }
+.switch b { color: var(--text); }
+@media (max-width: 760px) { .switch { grid-template-columns: 1fr; } .knowit { border-radius: 12px; } }

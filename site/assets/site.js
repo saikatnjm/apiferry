@@ -207,6 +207,12 @@
     };
     w.append(b);
   });
+  /* animations: only while on screen, so a background tab or a scrolled-away section costs no CPU */
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle("live", e.isIntersecting)));
+    $$("[data-anim]").forEach((el) => io.observe(el));
+  } else $$("[data-anim]").forEach((el) => el.classList.add("live"));
+
   const ua = navigator.userAgent, mine = /Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "mac" : "linux";
   $$(`input.os[data-os="${mine}"]`).forEach((i) => (i.checked = true));
   // download buttons: highlight the visitor's OS and show only its extra links
