@@ -1,0 +1,36 @@
+{
+  "name": "Demo API (local)",
+  "values": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:4010",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "username",
+      "value": "demo",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "password",
+      "value": "demo123",
+      "enabled": true,
+      "type": "secret"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "enabled": true,
+      "type": "secret"
+    },
+    {
+      "key": "productId",
+      "value": "1",
+      "enabled": true,
+      "type": "default"
+    }
+  ],
+  "_postman_variable_scope": "environment"
+}
