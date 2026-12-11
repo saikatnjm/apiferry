@@ -55,9 +55,9 @@ fn Toasts() -> impl IntoView {
     let s = store();
     view! {
         <div class="toasts">
-            <For each=move || s.toasts.get() key=|t| t.0 let:t>
+            {each(move || s.toasts.get(), |t| t.0, move |t| view! {
                 <div class="toast" class:err=t.2>{t.1}</div>
-            </For>
+            })}
         </div>
     }
 }
@@ -217,59 +217,59 @@ fn AuthScreen() -> impl IntoView {
                         <label class="field">
                             <span>"Server address or invite link"</span>
                             <div class="inline">
-                                <input placeholder="http://192.168.1.10:8080  or  http://…/invite/…" prop:value=move || server.get() on:input=ev_fn(leptos::ev::input, move |ev| server.set(event_target_value(&ev))) />
-                                <button class="btn" type="submit" disabled=move || checking.get()>{move || if checking.get() { "Checking…" } else { "Connect" }}</button>
+                                <input placeholder="http://192.168.1.10:8080  or  http://…/invite/…" prop:value=rx(move || server.get()) on:input=ev_fn(leptos::ev::input, move |ev| server.set(event_target_value(&ev))) />
+                                <button class="btn" type="submit" disabled=rx(move || checking.get())>{move || if checking.get() { "Checking…" } else { "Connect" }}</button>
                             </div>
                         </label>
                     </form>
                 })}
-                <Show when=move || info.with(|i| i.is_some())>
+                <When when=rx(move || info.with(|i| i.is_some()))>
                     <form class="auth-form" on:submit=ev_fn(leptos::ev::submit, submit)>
                         <h2>{move || match mode.get() { "setup" => "Create the admin account".to_string(), "register" => "Create your account".to_string(), "join" => format!("Join {}", invite_team()), _ => "Sign in".to_string() }}</h2>
-                        <Show when=move || invite.with(|i| i.is_some())>
+                        <When when=rx(move || invite.with(|i| i.is_some()))>
                             <p class="hint">{move || format!("You were invited to the team \"{}\" as {}. {}", invite_team(),
                                 invite.with(|i| i.as_ref().and_then(|i| i.get("role")).and_then(|r| r.as_str()).unwrap_or("member").to_string()),
                                 if mode.get() == "join" { "Create your account to join." } else { "Sign in to join." })}</p>
-                        </Show>
-                        <Show when=move || mode.get() == "setup">
+                        </When>
+                        <When when=rx(move || mode.get() == "setup")>
                             <p class="hint">"This is a new server. The first account becomes the administrator, who can add your teammates."</p>
-                        </Show>
-                        <Show when=move || mode.get() != "login">
+                        </When>
+                        <When when=rx(move || mode.get() != "login")>
                             <label class="field"><span>"Name"</span>
-                                <input required prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) /></label>
-                        </Show>
+                                <input required prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) /></label>
+                        </When>
                         <label class="field"><span>"Email"</span>
-                            <input type="email" required autocomplete="username" prop:value=move || email.get() on:input=ev_fn(leptos::ev::input, move |ev| email.set(event_target_value(&ev))) /></label>
+                            <input type="email" required autocomplete="username" prop:value=rx(move || email.get()) on:input=ev_fn(leptos::ev::input, move |ev| email.set(event_target_value(&ev))) /></label>
                         <label class="field"><span>"Password"</span>
-                            <input type="password" required minlength="8" autocomplete=move || if mode.get() == "login" { "current-password" } else { "new-password" }
-                                prop:value=move || password.get() on:input=ev_fn(leptos::ev::input, move |ev| password.set(event_target_value(&ev))) /></label>
+                            <input type="password" required minlength="8" autocomplete=rx(move || if mode.get() == "login" { "current-password" } else { "new-password" })
+                                prop:value=rx(move || password.get()) on:input=ev_fn(leptos::ev::input, move |ev| password.set(event_target_value(&ev))) /></label>
                         // Last, and marked as a one-time code: browsers fill the first text box of a
                         // sign-in form with a saved username, which landed in this field.
-                        <Show when=move || mode.get() == "setup" && !info.with(|i| i.as_ref().and_then(|i| i.get("setup_here")).and_then(|x| x.as_bool()).unwrap_or(false))>
+                        <When when=rx(move || mode.get() == "setup" && !info.with(|i| i.as_ref().and_then(|i| i.get("setup_here")).and_then(|x| x.as_bool()).unwrap_or(false)))>
                             <label class="field"><span>"Setup code"</span>
                                 <input required name="setup-code" autocomplete="one-time-code" spellcheck="false" autocapitalize="characters" placeholder="8 letters and digits, e.g. K7MPQ2XR"
-                                    prop:value=move || code.get() on:input=ev_fn(leptos::ev::input, move |ev| code.set(event_target_value(&ev))) /></label>
+                                    prop:value=rx(move || code.get()) on:input=ev_fn(leptos::ev::input, move |ev| code.set(event_target_value(&ev))) /></label>
                             <p class="muted small">"On the server PC, run "<code>"apiferry-server --setup-code"</code>", or open Apiferry there as "<code>"http://localhost:8080"</code>": no code is needed on the server itself."</p>
-                        </Show>
-                        <button class="btn primary wide" type="submit" disabled=move || busy.get()>
+                        </When>
+                        <button class="btn primary wide" type="submit" disabled=rx(move || busy.get())>
                             {move || if busy.get() { "Please wait…" } else if mode.get() == "login" { "Sign in" } else { "Create account" }}
                         </button>
-                        <Show when=move || invite.with(|i| i.is_some())>
+                        <When when=rx(move || invite.with(|i| i.is_some()))>
                             <button type="button" class="link" on:click=ev_fn(leptos::ev::click, move |_| mode.set(if mode.get_untracked() == "join" { "login" } else { "join" }))>
                                 {move || if mode.get() == "join" { "Already have an account? Sign in" } else { "New here? Create an account" }}
                             </button>
-                        </Show>
-                        <Show when=move || mode.get() != "setup" && signup_open() && invite.with(|i| i.is_none())>
+                        </When>
+                        <When when=rx(move || mode.get() != "setup" && signup_open() && invite.with(|i| i.is_none()))>
                             <button type="button" class="link" on:click=ev_fn(leptos::ev::click, move |_| mode.set(if mode.get_untracked() == "login" { "register" } else { "login" }))>
                                 {move || if mode.get() == "login" { "New here? Create an account" } else { "Have an account? Sign in" }}
                             </button>
-                        </Show>
-                        <Show when=move || mode.get() == "login" && !signup_open() && invite.with(|i| i.is_none())>
+                        </When>
+                        <When when=rx(move || mode.get() == "login" && !signup_open() && invite.with(|i| i.is_none()))>
                             <p class="muted small">"No account? Ask your Apiferry admin to add you."</p>
-                        </Show>
+                        </When>
                     </form>
-                </Show>
-                <Show when=move || !err.get().is_empty()><div class="form-error">{move || err.get()}</div></Show>
+                </When>
+                <When when=rx(move || !err.get().is_empty())><div class="form-error">{move || err.get()}</div></When>
             </div>
         </div>
     }
@@ -489,7 +489,7 @@ fn Workspace() -> impl IntoView {
         <div class="shell">
             <Header />
             <div class="main">
-                <Show when=move || !s.sidebar_hidden.get()><Sidebar /></Show>
+                <When when=rx(move || !s.sidebar_hidden.get())><Sidebar /></When>
                 <section class="editor">
                     <TabsBar />
                     {move || match active.get().and_then(|k| s.tab_untracked(k)) {
@@ -498,7 +498,7 @@ fn Workspace() -> impl IntoView {
                     }}
                 </section>
                 <crate::collab::SidePanel />
-                <Show when=move || s.dock.get() && s.notices_on()><crate::updates::UpdatesDock /></Show>
+                <When when=rx(move || s.dock.get() && s.notices_on())><crate::updates::UpdatesDock /></When>
             </div>
             <StatusBar />
             <Modals />
@@ -529,9 +529,9 @@ fn Header() -> impl IntoView {
             <div class="dropdown">
                 <button class="btn ghost ws-btn" on:click=ev_fn(leptos::ev::click, move |_| ws_open.update(|o| *o = !*o))>
                     "Workspaces: " <b>{move || current().map(|w| w.name).unwrap_or_default()}</b> " ▾"
-                    <Show when=elsewhere><span class="dot-new" title="Unread team updates in another workspace"></span></Show>
+                    <When when=rx(elsewhere)><span class="dot-new" title="Unread team updates in another workspace"></span></When>
                 </button>
-                <Show when=move || ws_open.get()>
+                <When when=rx(move || ws_open.get())>
                     <div class="menu-backdrop" on:click=ev_fn(leptos::ev::click, move |_| ws_open.set(false))></div>
                     <div class="dropdown-menu ws-menu">
                         {move || {
@@ -576,7 +576,7 @@ fn Header() -> impl IntoView {
                             }
                         }}
                     </div>
-                </Show>
+                </When>
             </div>
             <span class="spacer"></span>
             <button class="search-box" title="Search requests, collections, environments and commands" on:click=ev_fn(leptos::ev::click, move |_| s.palette.set(true))>
@@ -595,8 +595,8 @@ fn Header() -> impl IntoView {
                     }.into_any(),
                 }
             })}
-            <Show when=move || s.notices_on()>
-                <button class="icon-btn bell" class:on=move || s.dock.get() title="Team updates"
+            <When when=rx(move || s.notices_on())>
+                <button class="icon-btn bell" class:on=rx(move || s.dock.get()) title="Team updates"
                     on:click=ev_fn(leptos::ev::click, move |_| if s.dock.get_untracked() { s.close_dock() } else { s.open_dock() })>
                     {icon("bell")}
                     {move || {
@@ -604,7 +604,7 @@ fn Header() -> impl IntoView {
                         (n > 0).then(|| view! { <span class="badge">{if n > 99 { "99+".to_string() } else { n.to_string() }}</span> })
                     }}
                 </button>
-            </Show>
+            </When>
             <button class="icon-btn" title="Toggle theme" on:click=ev_fn(leptos::ev::click, move |_| {
                 // quick switch between the light and dark families; Settings has every theme
                 let cur = document().document_element().and_then(|e| e.get_attribute("data-theme")).unwrap_or_default();
@@ -615,18 +615,18 @@ fn Header() -> impl IntoView {
             <button class="icon-btn" title="Settings" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Settings)))>{icon("settings")}</button>
             {api::is_desktop().then(|| view! { <ConnSwitcher /> })}
             <div class="dropdown">
-                <button class="avatar" on:click=ev_fn(leptos::ev::click, move |_| user_open.update(|o| *o = !*o)) title=move || s.me.with(|m| m.as_ref().map(|m| m.user.email.clone()).unwrap_or_default())>
+                <button class="avatar" on:click=ev_fn(leptos::ev::click, move |_| user_open.update(|o| *o = !*o)) title=rx(move || s.me.with(|m| m.as_ref().map(|m| m.user.email.clone()).unwrap_or_default()))>
                     {move || s.me.with(|m| m.as_ref().and_then(|m| m.user.name.chars().next()).unwrap_or('?').to_uppercase().to_string())}
                 </button>
-                <Show when=move || user_open.get()>
+                <When when=rx(move || user_open.get())>
                     <div class="menu-backdrop" on:click=ev_fn(leptos::ev::click, move |_| user_open.set(false))></div>
                     <div class="dropdown-menu right">
                         <div class="menu-title">{move || s.me.with(|m| m.as_ref().map(|m| format!("{} · {}", m.user.name, m.user.email)).unwrap_or_default())}</div>
                         <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Account)) })>"Account (name, password)"</button>
-                        <Show when=move || s.me.with(|m| m.as_ref().is_some_and(|m| m.user.is_admin))>
+                        <When when=rx(move || s.me.with(|m| m.as_ref().is_some_and(|m| m.user.is_admin)))>
                             <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Users)) })>"Users (admin)"</button>
                             {(!api::is_local()).then(|| view! { <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Audit)) })>"Audit log (admin)"</button> })}
-                        </Show>
+                        </When>
                         <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Settings)) })>"Settings"</button>
                         <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Shortcuts)) })>"Keyboard shortcuts"</button>
                         // "This computer" has nothing to sign out of
@@ -635,7 +635,7 @@ fn Header() -> impl IntoView {
                             <button class="menu-item danger" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.sign_out() })>"Sign out"</button>
                         })}
                     </div>
-                </Show>
+                </When>
             </div>
         </header>
     }
@@ -647,7 +647,7 @@ fn TabsBar() -> impl IntoView {
     view! {
         <div class="tabsbar">
             <div class="tabs">
-                <For each=move || s.tabs.get() key=|t| t.key let:t>
+                {each(move || s.tabs.get(), |t| t.key, move |t| view! {
                     {
                         let label = move || match t.kind.get_value() {
                             TabKind::Request => {
@@ -660,31 +660,31 @@ fn TabsBar() -> impl IntoView {
                             TabKind::Folder(_) => view! { <span class="tmethod ticon">{icon("folder")}</span> }.into_any(),
                         };
                         view! {
-                            <div class="tab" class:active=move || s.active.get() == Some(t.key) class:preview=move || t.preview.get()
-                                title=move || t.name.get()
+                            <div class="tab" class:active=rx(move || s.active.get() == Some(t.key)) class:preview=rx(move || t.preview.get())
+                                title=rx(move || t.name.get())
                                 on:click=ev_fn(leptos::ev::click, move |_| s.active.set(Some(t.key)))
                                 on:dblclick=ev_fn(leptos::ev::dblclick, move |_| t.preview.set(false))
                                 on:auxclick=ev_fn(leptos::ev::auxclick, move |ev| if ev.button() == 1 { s.close_tab(t.key) })
                                 on:contextmenu=ev_fn(leptos::ev::contextmenu, move |ev: leptos::ev::MouseEvent| { ev.prevent_default(); tab_menu(t, ev.client_x() as f64, ev.client_y() as f64) })>
                                 {label}
                                 <span class="tname">{move || t.name.get()}</span>
-                                <span class="tclose" class:dirty=move || t.dirty()
+                                <span class="tclose" class:dirty=rx(move || t.dirty())
                                     on:click=ev_fn(leptos::ev::click, move |ev| { ev.stop_propagation(); s.close_tab(t.key) })>
                                     <span class="dot-dirty">"●"</span><span class="x">"×"</span>
                                 </span>
                             </div>
                         }
                     }
-                </For>
+                })}
                 <button class="icon-btn newtab" title="New tab" on:click=ev_fn(leptos::ev::click, move |_| s.new_request_tab(RequestData::default(), "Untitled Request"))>"+"</button>
             </div>
             <div class="env-select">
-                <select prop:value=move || { s.envs.track(); s.active_env.get().unwrap_or_default() }
+                <select prop:value=rx(move || { s.envs.track(); s.active_env.get().unwrap_or_default() })
                     on:change=ev_fn(leptos::ev::change, move |ev| { let v = event_target_value(&ev); s.set_env(if v.is_empty() { None } else { Some(v) }) })>
                     <option value="">"No environment"</option>
                     {move || s.envs.get().into_iter().map(|e| view! { <option value=e.id.clone()>{e.name.clone()}</option> }).collect_view()}
                 </select>
-                <button class="icon-btn" title="Environment quick look" disabled=move || s.active_env.get().is_none()
+                <button class="icon-btn" title="Environment quick look" disabled=rx(move || s.active_env.get().is_none())
                     on:click=ev_fn(leptos::ev::click, move |_| if let Some(id) = s.active_env.get_untracked() { s.open_env_tab(&id) })>{icon("eye")}</button>
             </div>
         </div>
@@ -700,11 +700,11 @@ fn Landing() -> impl IntoView {
             <div class="landing-grid">
                 <button class="tile" on:click=ev_fn(leptos::ev::click, move |_| s.new_request_tab(RequestData::default(), "Untitled Request"))>
                     <span class="tile-ico m-get">"GET"</span><span>"New HTTP request"</span></button>
-                <button class="tile" disabled=move || !s.can_edit() on:click=ev_fn(leptos::ev::click, move |_| s.create_collection("New Collection"))>
+                <button class="tile" disabled=rx(move || !s.can_edit()) on:click=ev_fn(leptos::ev::click, move |_| s.create_collection("New Collection"))>
                     <span class="tile-ico">{icon("collection")}</span><span>"New collection"</span></button>
-                <button class="tile" disabled=move || !s.can_edit() on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Import)))>
+                <button class="tile" disabled=rx(move || !s.can_edit()) on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Import)))>
                     <span class="tile-ico">{icon("import")}</span><span>"Import Postman, Insomnia, Hoppscotch, OpenAPI"</span></button>
-                <button class="tile" disabled=move || !s.can_edit() on:click=ev_fn(leptos::ev::click, move |_| s.create_env())>
+                <button class="tile" disabled=rx(move || !s.can_edit()) on:click=ev_fn(leptos::ev::click, move |_| s.create_env())>
                     <span class="tile-ico">{icon("env")}</span><span>"New environment"</span></button>
             </div>
             <p class="muted small">{if api::is_local() {
@@ -720,10 +720,10 @@ fn Landing() -> impl IntoView {
 fn StatusBar() -> impl IntoView {
     let s = store();
     view! {
-        <Show when=move || s.console_open.get()><ConsolePanel /></Show>
-        <Show when=move || s.palette.get()><Palette /></Show>
+        <When when=rx(move || s.console_open.get())><ConsolePanel /></When>
+        <When when=rx(move || s.palette.get())><Palette /></When>
         <footer class="statusbar">
-            <span class=move || if s.online.get() { "sync on" } else { "sync off" }>
+            <span class=rx(move || if s.online.get() { "sync on" } else { "sync off" })>
                 {move || if s.online.get() { "● Synced" } else { "● Offline — reconnecting…" }}
             </span>
             <span class="muted">{move || {
@@ -733,7 +733,7 @@ fn StatusBar() -> impl IntoView {
             <span class="spacer"></span>
             <span class="muted">{move || if api::is_desktop() { "Requests sent from this PC" } else { "Requests sent via server" }}</span>
             {load_ms().map(|ms| view! { <span class="muted load-ms" title="Time from opening to a running app. Rust compiled to WebAssembly.">{format!("ready in {ms} ms")}</span> })}
-            <button class="link small" class:active=move || s.console_open.get() title="Console (Alt+Ctrl+C): requests sent and what scripts logged"
+            <button class="link small" class:active=rx(move || s.console_open.get()) title="Console (Alt+Ctrl+C): requests sent and what scripts logged"
                 on:click=ev_fn(leptos::ev::click, move |_| s.console_open.update(|o| *o = !*o))>
                 {move || {
                     let errors = s.console.with(|c| c.iter().filter(|l| l.level == "error").count());
@@ -795,9 +795,9 @@ fn ConsolePanel() -> impl IntoView {
         <div class="console-panel">
             <div class="console-head">
                 <span class="console-tab active">"Console"</span>
-                <input class="console-filter" placeholder="Search messages" prop:value=move || filter.get() on:input=ev_fn(leptos::ev::input, move |ev| filter.set(event_target_value(&ev))) />
+                <input class="console-filter" placeholder="Search messages" prop:value=rx(move || filter.get()) on:input=ev_fn(leptos::ev::input, move |ev| filter.set(event_target_value(&ev))) />
                 <span class="spacer"></span>
-                <select class="sel console-level" prop:value=move || level.get() on:change=ev_fn(leptos::ev::change, move |ev| level.set(event_target_value(&ev)))>
+                <select class="sel console-level" prop:value=rx(move || level.get()) on:change=ev_fn(leptos::ev::change, move |ev| level.set(event_target_value(&ev)))>
                     <option value="all">"All Logs"</option>
                     <option value="request">"Network"</option>
                     <option value="log">"Log"</option>
@@ -834,9 +834,9 @@ fn ConsolePanel() -> impl IntoView {
                                             <span class="cstatus" class:bad=bad>{if l.status == 0 { "Error".to_string() } else { l.status.to_string() }}</span>
                                             <span class="ctime">{format!("{} ms", d.time_ms)}</span>
                                         </div>
-                                        <Show when=is_open>
+                                        <When when=rx(is_open)>
                                             <ReqLogView d=d.clone() raw=raw />
-                                        </Show>
+                                        </When>
                                     </div>
                                 }.into_any()
                             }
@@ -860,9 +860,9 @@ fn ReqLogView(d: std::sync::Arc<crate::store::ReqLog>, raw: RwSignal<bool>) -> i
         view! {
             <div class="csec">
                 <div class="csec-title" on:click=ev_fn(leptos::ev::click, move |_| open.update(|o| *o = !*o))>{move || if open.get() { "▾ " } else { "▸ " }}{title}</div>
-                <Show when=move || open.get()>
+                <When when=rx(move || open.get())>
                     {rows.iter().map(|(k, v)| view! { <div class="ckv"><span class="ck">{format!("{k}:")}</span><span class="cv">{v.clone()}</span></div> }).collect_view()}
-                </Show>
+                </When>
             </div>
         }
     };
@@ -871,7 +871,7 @@ fn ReqLogView(d: std::sync::Arc<crate::store::ReqLog>, raw: RwSignal<bool>) -> i
         view! {
             <div class="csec">
                 <div class="csec-title" on:click=ev_fn(leptos::ev::click, move |_| open.update(|o| *o = !*o))>{move || if open.get() { "▾ " } else { "▸ " }}{title}</div>
-                <Show when=move || open.get()><pre class="cbody">{text.clone()}</pre></Show>
+                <When when=rx(move || open.get())><pre class="cbody">{text.clone()}</pre></When>
             </div>
         }
     });
@@ -949,7 +949,7 @@ fn Palette() -> impl IntoView {
         for (cmd, label) in [("new", "New Request"), ("import", "Import"), ("console", "Open Console"), ("cookies", "Manage Cookies"), ("settings", "Settings"), ("shortcuts", "Keyboard shortcuts")] {
             if let Some(sc) = score(label) { out.push((sc - 1, "Command", label.to_string(), String::new(), String::new(), Hit::Cmd(cmd))) }
         }
-        out.sort_by(|a, b| b.0.cmp(&a.0));
+        sort_with(&mut out, |a, b| b.0.cmp(&a.0));
         out.truncate(40);
         out.into_iter().map(|(_, k, t, d, m, h)| (k, t, d, m, h)).collect::<Vec<_>>()
     });
@@ -992,7 +992,7 @@ fn Palette() -> impl IntoView {
     view! {
         <div class="palette-backdrop" on:mousedown=ev_fn(leptos::ev::mousedown, move |_| s.palette.set(false))></div>
         <div class="palette" role="dialog" aria-label="Search">
-            <input node_ref=input placeholder="Search requests, collections, environments…" prop:value=move || q.get()
+            <input node_ref=input placeholder="Search requests, collections, environments…" prop:value=rx(move || q.get())
                 on:input=ev_fn(leptos::ev::input, move |ev| { q.set(event_target_value(&ev)); sel.set(0) })
                 on:keydown=ev_fn(leptos::ev::keydown, move |ev: leptos::ev::KeyboardEvent| {
                     let n = results.with_untracked(|r| r.len());
@@ -1013,7 +1013,7 @@ fn Palette() -> impl IntoView {
                         return view! { <li class="muted small empty-hit">"No matches"</li> }.into_any();
                     }
                     r.into_iter().enumerate().map(|(i, (kind, title, detail, method, hit))| view! {
-                        <li class:active=move || sel.get() == i on:mousemove=ev_fn(leptos::ev::mousemove, move |_| if sel.get_untracked() != i { sel.set(i) })
+                        <li class:active=rx(move || sel.get() == i) on:mousemove=ev_fn(leptos::ev::mousemove, move |_| if sel.get_untracked() != i { sel.set(i) })
                             on:mousedown=ev_fn(leptos::ev::mousedown, move |ev| { ev.prevent_default(); pick(hit.clone()) })>
                             {if method.is_empty() {
                                 view! { <span class="kind">{kind}</span> }.into_any()
@@ -1113,7 +1113,7 @@ fn ConnSwitcher() -> impl IntoView {
     view! {
         <div class="dropdown conn-switch">
             <button class="btn ghost conn-btn" title="Where your work is kept: this computer, or a team server" on:click=ev_fn(leptos::ev::click, move |_| open.update(|o| *o = !*o))>{if is_local { icon("laptop").into_any() } else { icon("globe").into_any() }}" "{label}" ▾"</button>
-            <Show when=move || open.get()>
+            <When when=rx(move || open.get())>
                 <div class="menu-backdrop" on:click=ev_fn(leptos::ev::click, move |_| open.set(false))></div>
                 <div class="dropdown-menu right conn-menu">
                     <div class="menu-title">"Work on"</div>
@@ -1137,7 +1137,7 @@ fn ConnSwitcher() -> impl IntoView {
                     <div class="menu-sep"></div>
                     <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { open.set(false); api::add_server() })>{icon("plus")}" Add a team server…"</button>
                 </div>
-            </Show>
+            </When>
         </div>
     }
 }

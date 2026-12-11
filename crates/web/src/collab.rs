@@ -3,7 +3,7 @@
 use crate::api;
 use crate::icons::icon;
 use crate::store::*;
-use crate::util::{ago, ev_fn};
+use crate::util::{ago, ev_fn, rx, When};
 use apiferry_core::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -36,9 +36,9 @@ pub fn toggle_side(s: Store, kind: &'static str, doc_id: Option<String>) {
 /// The header button that opens a document's Changelog.
 pub fn changelog_button(s: Store, doc: impl Fn() -> Option<String> + Copy + Send + Sync + 'static) -> impl IntoView {
     view! {
-        <button class="btn" class:on=move || s.side.with(|p| p.as_ref().is_some_and(|p| p.kind == "changelog" && Some(&p.doc_id) == doc().as_ref()))
+        <button class="btn" class:on=rx(move || s.side.with(|p| p.as_ref().is_some_and(|p| p.kind == "changelog" && Some(&p.doc_id) == doc().as_ref())))
             title="Changelog: who changed this and when; view or restore an earlier version"
-            disabled=move || doc().is_none()
+            disabled=rx(move || doc().is_none())
             on:click=ev_fn(leptos::ev::click, move |_| toggle_side(s, "changelog", doc()))>{icon("history")}</button>
     }
 }
@@ -47,8 +47,8 @@ pub fn changelog_button(s: Store, doc: impl Fn() -> Option<String> + Copy + Send
 pub fn comments_button(s: Store, doc: impl Fn() -> Option<String> + Copy + Send + Sync + 'static) -> impl IntoView {
     let n = move || doc().and_then(|d| s.comment_counts.with(|m| m.get(&d).copied())).unwrap_or(0);
     view! {
-        <button class="btn" class:on=move || s.side.with(|p| p.as_ref().is_some_and(|p| p.kind == "comments" && Some(&p.doc_id) == doc().as_ref()))
-            title="Comments" disabled=move || doc().is_none()
+        <button class="btn" class:on=rx(move || s.side.with(|p| p.as_ref().is_some_and(|p| p.kind == "comments" && Some(&p.doc_id) == doc().as_ref())))
+            title="Comments" disabled=rx(move || doc().is_none())
             on:click=ev_fn(leptos::ev::click, move |_| toggle_side(s, "comments", doc()))>
             {icon("comment")}{move || (n() > 0).then(|| view! { <span class="count">{n()}</span> })}
         </button>
@@ -179,9 +179,9 @@ pub fn ActivityPanel() -> impl IntoView {
                     </div>
                 }
             }).collect_view()}
-            <Show when=move || more.get()>
+            <When when=rx(move || more.get())>
                 <button class="btn small load-more" on:click=ev_fn(leptos::ev::click, move |_| load(list.with_untracked(|l| l.last().map(|v| v.id))))>"Load more"</button>
-            </Show>
+            </When>
         </div>
     }
 }
@@ -210,7 +210,7 @@ fn sorted(v: serde_json::Value) -> serde_json::Value {
                 .filter(|(_, v)| !(v.is_null() || v.as_str() == Some("") || v.as_array().is_some_and(|a| a.is_empty()) || v.as_object().is_some_and(|o| o.is_empty())))
                 .map(|(k, v)| (k, sorted(v)))
                 .collect();
-            kv.sort_by(|a, b| a.0.cmp(&b.0));
+            crate::util::sort_with(&mut kv, |a, b| a.0.cmp(&b.0));
             Value::Object(kv.into_iter().collect())
         }
         Value::Array(a) => Value::Array(a.into_iter().map(sorted).collect()),
@@ -319,7 +319,7 @@ pub fn VersionDialog(id: i64) -> impl IntoView {
         </div>
         <div class="modal-foot">
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Close"</button>
-            <button class="btn primary" disabled=move || busy.get() || !s.can_edit() || !ver.with(|v| matches!(v, Some(Ok(_))))
+            <button class="btn primary" disabled=rx(move || busy.get() || !s.can_edit() || !ver.with(|v| matches!(v, Some(Ok(_)))))
                 on:click=ev_fn(leptos::ev::click, restore)>{move || if ver.with(|v| matches!(v, Some(Ok(v)) if v.action == "delete")) { "Restore" } else { "Restore this version" }}</button>
         </div>
     }
@@ -417,10 +417,10 @@ fn Comments(doc_id: String) -> impl IntoView {
             }}
         </div>
         <div class="comment-new">
-            <textarea class="comment-input" placeholder="Add a comment (Ctrl+Enter to post)" prop:value=move || text.get()
+            <textarea class="comment-input" placeholder="Add a comment (Ctrl+Enter to post)" prop:value=rx(move || text.get())
                 on:input=ev_fn(leptos::ev::input, move |ev| text.set(event_target_value(&ev)))
                 on:keydown=ev_fn(leptos::ev::keydown, move |ev: leptos::ev::KeyboardEvent| if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); post() })></textarea>
-            <button class="btn primary small" disabled=move || busy.get() || text.with(|t| t.trim().is_empty()) on:click=ev_fn(leptos::ev::click, move |_| post())>"Comment"</button>
+            <button class="btn primary small" disabled=rx(move || busy.get() || text.with(|t| t.trim().is_empty())) on:click=ev_fn(leptos::ev::click, move |_| post())>"Comment"</button>
         </div>
     }
 }
@@ -508,7 +508,7 @@ pub fn AuditDialog() -> impl IntoView {
         </div>
         <div class="modal-body audit">
             <div class="inline audit-filters">
-                <input placeholder="Search people, emails, teams, addresses" prop:value=move || q.get() on:input=ev_fn(leptos::ev::input, move |ev| { q.set(event_target_value(&ev)); search() }) />
+                <input placeholder="Search people, emails, teams, addresses" prop:value=rx(move || q.get()) on:input=ev_fn(leptos::ev::input, move |ev| { q.set(event_target_value(&ev)); search() }) />
                 <select on:change=ev_fn(leptos::ev::change, move |ev| { kind.set(event_target_value(&ev)); load(None) })>
                     {AUDIT_KINDS.iter().map(|(k, l)| view! { <option value=*k>{*l}</option> }).collect_view()}
                 </select>
@@ -533,9 +533,9 @@ pub fn AuditDialog() -> impl IntoView {
                 </tbody>
             </table>
             {move || (rows.with(|r| r.is_empty()) && err.with(|e| e.is_empty())).then(|| view! { <p class="muted small pad">"Nothing recorded yet."</p> })}
-            <Show when=move || more.get()>
+            <When when=rx(move || more.get())>
                 <button class="btn small load-more" on:click=ev_fn(leptos::ev::click, move |_| load(rows.with_untracked(|r| r.last().map(|x| x.id))))>"Load more"</button>
-            </Show>
+            </When>
         </div>
     }
 }
@@ -651,7 +651,7 @@ pub fn ForkDialog(id: String) -> impl IntoView {
         <div class="modal-head"><h3>"Create a fork"</h3><button class="icon-btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"×"</button></div>
         <form class="modal-body" on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); go() })>
             <p class="muted small">"A copy you can change on your own. Later, Merge sends your changes back to the original, and Pull brings in what changed there. You see a summary before anything is written."</p>
-            <label class="field"><span>"Name"</span><input prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) /></label>
+            <label class="field"><span>"Name"</span><input prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) /></label>
             <label class="field"><span>"Workspace"</span>
                 <select on:change=ev_fn(leptos::ev::change, move |ev| target.set(event_target_value(&ev)))>
                     {spaces.iter().map(|w| { let sel = w.id == target.get_untracked(); view! { <option value=w.id.clone() selected=sel>{w.name.clone()}</option> } }).collect_view()}
@@ -660,7 +660,7 @@ pub fn ForkDialog(id: String) -> impl IntoView {
         </form>
         <div class="modal-foot">
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Cancel"</button>
-            <button class="btn primary" disabled=move || busy.get() || target.with(|t| t.is_empty()) on:click=ev_fn(leptos::ev::click, move |_| go())>"Fork collection"</button>
+            <button class="btn primary" disabled=rx(move || busy.get() || target.with(|t| t.is_empty())) on:click=ev_fn(leptos::ev::click, move |_| go())>"Fork collection"</button>
         </div>
     }
 }
@@ -746,7 +746,7 @@ pub fn MergeDialog(id: String, pull: bool) -> impl IntoView {
         </div>
         <div class="modal-foot">
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Cancel"</button>
-            <button class="btn primary" disabled=move || busy.get() || empty() on:click=ev_fn(leptos::ev::click, go)>{if pull { "Pull changes" } else { "Merge changes" }}</button>
+            <button class="btn primary" disabled=rx(move || busy.get() || empty()) on:click=ev_fn(leptos::ev::click, go)>{if pull { "Pull changes" } else { "Merge changes" }}</button>
         </div>
     }
 }

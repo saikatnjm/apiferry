@@ -223,16 +223,16 @@ pub fn WsView(tab: Tab) -> impl IntoView {
             </div>
             <div class="url-bar">
                 <span class="method m-other ws-badge" title="WebSocket request">"WS"</span>
-                <input class="url ws-url" spellcheck="false" placeholder="Enter URL (ws:// or wss://)" disabled=move || state.get() != 0
-                    prop:value=move || draft.with(|d| d.url.clone()) on:input=ev_fn(leptos::ev::input, move |ev| set_url(event_target_value(&ev))) on:keydown=ev_fn(leptos::ev::keydown, on_key) />
-                <button class="btn send" class:cancel=move || state.get() != 0
+                <input class="url ws-url" spellcheck="false" placeholder="Enter URL (ws:// or wss://)" disabled=rx(move || state.get() != 0)
+                    prop:value=rx(move || draft.with(|d| d.url.clone())) on:input=ev_fn(leptos::ev::input, move |ev| set_url(event_target_value(&ev))) on:keydown=ev_fn(leptos::ev::keydown, on_key) />
+                <button class="btn send" class:cancel=rx(move || state.get() != 0)
                     on:click=ev_fn(leptos::ev::click, move |_| if state.get_untracked() == 0 { connect(tab) } else { close(tab) })>
                     {move || match state.get() { 0 => "Connect", 1 => "Cancel", _ => "Disconnect" }}
                 </button>
             </div>
             <div class="subtabs">
                 {[("message", "Message"), ("params", "Params"), ("headers", "Headers")].into_iter().map(|(id, label)| view! {
-                    <button class="subtab" class:active=move || section.get() == id on:click=ev_fn(leptos::ev::click, move |_| section.set(id))>{label}
+                    <button class="subtab" class:active=rx(move || section.get() == id) on:click=ev_fn(leptos::ev::click, move |_| section.set(id))>{label}
                         {move || { let n = draft.with(|d| match id { "params" => d.params.iter().filter(|p| p.enabled && !p.key.is_empty()).count(), "headers" => d.headers.iter().filter(|p| p.enabled && !p.key.is_empty()).count(), _ => 0 }); (n > 0).then(|| view! { <sup class="count">{n}</sup> }) }}
                     </button>
                 }).collect_view()}
@@ -253,7 +253,7 @@ pub fn WsView(tab: Tab) -> impl IntoView {
                                     <option value="json">"JSON"</option>
                                 </select>
                                 <span class="spacer"></span>
-                                <button class="btn primary" disabled=move || state.get() != 2 on:click=ev_fn(leptos::ev::click, move |_| send_message(tab)) title="Send (Ctrl+Enter)">"Send"</button>
+                                <button class="btn primary" disabled=rx(move || state.get() != 2) on:click=ev_fn(leptos::ev::click, move |_| send_message(tab)) title="Send (Ctrl+Enter)">"Send"</button>
                             </div>
                         </div>
                     }.into_any(),
@@ -262,17 +262,17 @@ pub fn WsView(tab: Tab) -> impl IntoView {
             <div class="ws-log">
                 <div class="ws-log-head">
                     <b>"Response"</b>
-                    <span class=move || format!("ws-dot s{}", state.get())></span>
+                    <span class=rx(move || format!("ws-dot s{}", state.get()))></span>
                     <span class="muted small">{move || match state.get() { 0 => "Not connected", 1 => "Connecting…", _ => "Connected" }}</span>
                     <span class="spacer"></span>
-                    <input class="json-filter" placeholder="Search messages" prop:value=move || filter.get() on:input=ev_fn(leptos::ev::input, move |ev| filter.set(event_target_value(&ev))) />
+                    <input class="json-filter" placeholder="Search messages" prop:value=rx(move || filter.get()) on:input=ev_fn(leptos::ev::input, move |ev| filter.set(event_target_value(&ev))) />
                     <button class="btn small" on:click=ev_fn(leptos::ev::click, move |_| { tab.ws_log.set(vec![]); open_row.set(None) })>"Clear"</button>
                 </div>
-                <Show when=move || tab.ws_log.with(|l| l.is_empty())>
+                <When when=rx(move || tab.ws_log.with(|l| l.is_empty()))>
                     <p class="muted center">"Messages you send and receive appear here."</p>
-                </Show>
+                </When>
                 <ul class="ws-msgs">
-                    <For each=move || rows.get() key=|(i, m)| (*i, m.at.to_bits()) let:row>
+                    {each(move || rows.get(), |(i, m)| (*i, m.at.to_bits()), move |row| view! {
                         {
                             let (i, m) = row;
                             let (cls, arrow) = match m.dir { Dir::Sent => ("sent", "↑"), Dir::Received => ("recv", "↓"), Dir::Info => ("info", "•"), Dir::Error => ("err", "!") };
@@ -280,20 +280,20 @@ pub fn WsView(tab: Tab) -> impl IntoView {
                             let full = if m.binary { format!("Binary message ({} bytes, base64):\n{}", m.text.len() * 3 / 4, m.text) } else { pretty(&m.text) };
                             let size = fmt_size(m.text.len() as u64);
                             view! {
-                                <li class=format!("ws-msg {cls}") class:open=move || open_row.get() == Some(i)>
+                                <li class=format!("ws-msg {cls}") class:open=rx(move || open_row.get() == Some(i))>
                                     <div class="ws-row" on:click=ev_fn(leptos::ev::click, move |_| open_row.update(|o| *o = if *o == Some(i) { None } else { Some(i) }))>
                                         <span class="ws-arrow">{arrow}</span>
                                         <span class="ws-text">{if m.binary { "Binary message".to_string() } else { first }}</span>
                                         <span class="muted small">{size}</span>
                                         <span class="muted small">{clock(m.at)}</span>
                                     </div>
-                                    <Show when=move || open_row.get() == Some(i)>
+                                    <When when=rx(move || open_row.get() == Some(i))>
                                         <pre class="ws-full">{full.clone()}</pre>
-                                    </Show>
+                                    </When>
                                 </li>
                             }
                         }
-                    </For>
+                    })}
                 </ul>
             </div>
         </div>

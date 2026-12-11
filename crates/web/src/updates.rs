@@ -100,10 +100,10 @@ pub fn UpdatesDock() -> impl IntoView {
                 })
             }}
             <div class="dock-list" node_ref=list>
-                <Show when=move || s.notices_more.get()>
+                <When when=rx(move || s.notices_more.get())>
                     <button class="link small dock-more" on:click=ev_fn(leptos::ev::click, move |_| s.load_earlier())>"Show earlier"</button>
-                </Show>
-                <Show when=move || s.notices.with(|n| n.is_empty())>
+                </When>
+                <When when=rx(move || s.notices.with(|n| n.is_empty()))>
                     <p class="muted small dock-empty">
                         {move || if s.workspace().is_some_and(|w| w.personal()) {
                             "This is a personal workspace: only you see what is posted here. Team workspaces have a feed everyone in them sees."
@@ -111,8 +111,8 @@ pub fn UpdatesDock() -> impl IntoView {
                             "Nothing yet. Changed an API? Tell the team here, or press Notify team on a request so they can open it with one click."
                         }}
                     </p>
-                </Show>
-                <For each=move || s.notices.get() key=|n| n.id let:n>
+                </When>
+                {each(move || s.notices.get(), |n| n.id, move |n| view! {
                     {
                         let id = n.id;
                         let mine = n.user_id == me_id.get_value();
@@ -149,7 +149,7 @@ pub fn UpdatesDock() -> impl IntoView {
                             </div>
                         }
                     }
-                </For>
+                })}
             </div>
             <form class="dock-compose" on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); send() })>
                 {move || attached().map(|it| {
@@ -169,13 +169,13 @@ pub fn UpdatesDock() -> impl IntoView {
                     view! { <button type="button" class="link small" on:click=ev_fn(leptos::ev::click, move |_| s.compose_item.set(Some(id.clone())))>{format!("+ Attach \"{}\"", it.name)}</button> }
                 })}
                 <textarea node_ref=input rows="3" maxlength="4000" placeholder="What changed? Enter sends, Shift+Enter makes a new line."
-                    prop:value=move || text.get()
+                    prop:value=rx(move || text.get())
                     on:input=ev_fn(leptos::ev::input, move |ev| text.set(event_target_value(&ev)))
                     on:keydown=ev_fn(leptos::ev::keydown, move |ev| if ev.key() == "Enter" && !ev.shift_key() && !ev.is_composing() { ev.prevent_default(); send() })></textarea>
                 <div class="inline">
                     <span class="muted small">{move || s.workspace().map(|w| if w.personal() { "Only you see this".to_string() } else { "Everyone in this workspace is notified".to_string() }).unwrap_or_default()}</span>
                     <span class="spacer"></span>
-                    <button class="btn primary small" type="submit" disabled=move || busy.get() || (text.with(|t| t.trim().is_empty()) && s.compose_item.with(|c| c.is_none()))>
+                    <button class="btn primary small" type="submit" disabled=rx(move || busy.get() || (text.with(|t| t.trim().is_empty()) && s.compose_item.with(|c| c.is_none())))>
                         {move || if busy.get() { "Posting…" } else { "Post" }}
                     </button>
                 </div>

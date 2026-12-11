@@ -14,7 +14,15 @@ if [[ "${1:-}" == "--dev" ]]; then PROFILE=dev; DIR=debug; fi
 # Gentle on the machine: low priority, limited parallel jobs (see .cargo/config.toml).
 # erase_components: Leptos type-erases its views, so far less generic code is generated:
 # about 13% smaller (gzipped) and a faster build. Same UI. Only for the optimised build.
-if [[ "$PROFILE" != dev ]]; then export RUSTFLAGS="${RUSTFLAGS:-} --cfg erase_components"; fi
+# remap-path-prefix: panic messages carry source paths. Short, fixed ones instead of this PC's
+# home folder and checkout path: nothing personal in the shipped file, and it is smaller.
+# (Passed as CARGO_ENCODED_RUSTFLAGS so a checkout path with spaces still works.)
+if [[ "$PROFILE" != dev ]]; then
+  FLAGS=(--cfg erase_components "--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/deps" "--remap-path-prefix=$PWD=/apiferry")
+  if [[ -n "${RUSTFLAGS:-}" ]]; then read -ra EXTRA <<< "$RUSTFLAGS"; FLAGS=("${EXTRA[@]}" "${FLAGS[@]}"); fi
+  export CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${FLAGS[*]}")"
+  unset RUSTFLAGS
+fi
 nice -n 19 cargo build -p apiferry-web --target wasm32-unknown-unknown --profile "$PROFILE"
 
 OUT=crates/server/web-dist

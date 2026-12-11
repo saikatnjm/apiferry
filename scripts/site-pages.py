@@ -306,7 +306,7 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
     ''' + head("why it's this light", 'No bundled browser. <span class="grad">No garbage collector.</span>') + '''
     <div class="stacks">
       ''' + stack(False, "Postman &amp; Insomnia (Electron)", [("Private copy of Chromium", "in every install"), ("Node.js runtime", "GC heap per process"), ("Large JavaScript UI", "parsed on every start")], "<span>bundled browser</span><span>garbage collector</span>") + '''
-      ''' + stack(True, "Apiferry (Rust)", [("System web engine (Tauri)", "already on your OS"), ("Native Rust, no GC", "memory freed instantly"), ("UI compiled to WebAssembly", "0.5 MB gzipped")], "<span>no bundled browser</span><span>no garbage collector</span>") + '''
+      ''' + stack(True, "Apiferry (Rust)", [("System web engine (Tauri)", "already on your OS"), ("Native Rust, no GC", "memory freed instantly"), ("UI compiled to WebAssembly", "under 0.6 MB compressed")], "<span>no bundled browser</span><span>no garbage collector</span>") + '''
     </div>
     <p class="rv after"><a href="why-rust.html">Why Rust makes the difference →</a></p>
   </section>
@@ -472,7 +472,7 @@ page("why-rust.html", "Why Rust — how Apiferry stays this light",
     <div class="features">
       <div class="feature rv"><h3>No garbage collector</h3><p>Rust frees memory the moment it's no longer used. No GC heaps growing in the background, no pauses while you type.</p></div>
       <div class="feature rv"><h3>No bundled browser</h3><p>The desktop app uses the web engine already on your OS (Tauri). Electron apps ship their own Chromium in every install.</p></div>
-      <div class="feature rv"><h3>UI in WebAssembly</h3><p>The interface is Rust compiled to WebAssembly (Leptos): about 0.5 MB gzipped, with fine-grained updates instead of re-rendering whole screens.</p></div>
+      <div class="feature rv"><h3>UI in WebAssembly</h3><p>The interface is Rust compiled to WebAssembly (Leptos): under 0.6 MB compressed, with fine-grained updates instead of re-rendering whole screens.</p></div>
       <div class="feature rv"><h3>One 13 MB file</h3><p>The server, the web app and the database engine (SQLite) are one binary. No Node, no PostgreSQL, no Docker required.</p></div>
       <div class="feature rv"><h3>Async all the way</h3><p>Tokio and Axum handle thousands of connections on a couple of threads. Saves reach teammates in about 2 ms.</p></div>
       <div class="feature rv"><h3>Memory safe</h3><p>Whole classes of crashes and security bugs (use-after-free, data races) are ruled out by the compiler before the app ever runs.</p></div>
@@ -482,7 +482,7 @@ page("why-rust.html", "Why Rust — how Apiferry stays this light",
     ''' + head("the stack", "What you're running") + '''
     <div class="stacks">
       ''' + stack(False, "Electron client", [("Bundled Chromium", "per app"), ("Node.js main process", "GC"), ("Renderer + GPU + utility processes", "GC each"), ("Large JS bundle", "parsed at start")], '<span>Postman: <span data-v="disk:Postman:0">—</span> MB · Insomnia: <span data-v="disk:Insomnia:0">—</span> MB on disk</span>') + '''
-      ''' + stack(True, "Apiferry", [("OS web engine", "shared, already installed"), ("Rust core", "no GC"), ("WebAssembly UI", "0.5 MB gz"), ("Embedded SQLite", "no DB server")], '<span>Apiferry: <span data-v="disk::0">—</span> MB on disk</span>') + '''
+      ''' + stack(True, "Apiferry", [("OS web engine", "shared, already installed"), ("Rust core", "no GC"), ("WebAssembly UI", "under 0.6 MB compressed"), ("Embedded SQLite", "no DB server")], '<span>Apiferry: <span data-v="disk::0">—</span> MB on disk</span>') + '''
     </div>
   </section>
   <section>

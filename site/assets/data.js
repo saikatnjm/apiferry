@@ -30,5 +30,5 @@ window.RESULTS = {
     ["158", "ms", "import 5,000 requests"],
     ["13", "MB", "the whole server + web app, one file"],
   ],
-  wasmKB: 527,
+  wasmKB: 593, // web app (WebAssembly), Brotli, as the server sends it
 };

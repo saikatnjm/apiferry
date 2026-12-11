@@ -291,3 +291,81 @@ pub fn ev_fn<E: leptos::tachys::html::event::EventDescriptor>(
 ) -> Box<dyn FnMut(E::EventType)> {
     Box::new(f)
 }
+
+/// The same idea for reactive attributes (`class:x=rx(move || ..)`, `prop:value`, `disabled`,
+/// `<When when>`): one boxed closure type per value type, so the update code is shared.
+pub fn rx<T: 'static>(f: impl Fn() -> T + Send + Sync + 'static) -> Box<dyn Fn() -> T + Send + Sync> {
+    Box::new(f)
+}
+
+/// Stable sort that shares one copy of the standard sort across the app: it sorts a list of
+/// positions through a `dyn` comparator, then moves the items into place. Calling `sort_by`
+/// directly compiles the whole sort again for every call site (about 5 KB each).
+pub fn sort_with<T>(v: &mut Vec<T>, cmp: impl Fn(&T, &T) -> std::cmp::Ordering) {
+    let order = sorted_positions(v.len(), &mut |a, b| cmp(&v[a], &v[b]));
+    let mut old: Vec<Option<T>> = std::mem::take(v).into_iter().map(Some).collect();
+    v.extend(order.into_iter().filter_map(|i| old[i].take()));
+}
+
+#[inline(never)]
+fn sorted_positions(n: usize, cmp: &mut dyn FnMut(usize, usize) -> std::cmp::Ordering) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|a, b| cmp(*a, *b));
+    order
+}
+
+/// Leptos's `<Show>`, with its parts type-erased: the condition is a boxed closure (see `rx`) and
+/// the children are `ChildrenFn`. `<Show>` is generic over both, so it was compiled again for
+/// each of its ~90 uses; this is compiled once. Same behaviour: the condition is memoised, and
+/// the children are only built while it is true.
+#[leptos::component]
+pub fn When(
+    children: leptos::children::ChildrenFn,
+    when: Box<dyn Fn() -> bool + Send + Sync>,
+    #[prop(optional, into)] fallback: leptos::prelude::ViewFn,
+) -> impl leptos::IntoView {
+    use leptos::prelude::Get;
+    let memo = leptos::prelude::ArcMemo::new(move |_| when());
+    move || if memo.get() { leptos::either::Either::Left(children()) } else { leptos::either::Either::Right(fallback.run()) }
+}
+
+/// One row of a keyed list: its key (hashed) and a builder for its view.
+pub struct Row {
+    key: u64,
+    build: Box<dyn FnOnce() -> leptos::prelude::AnyView + Send>,
+}
+
+/// Leptos's `<For>` as a function: `{each(move || items, |item| key, move |item| view! {..})}`.
+/// `<For>` is generic over the item, key and view types, so its keyed-diff code was compiled again
+/// for every list (~8 KB each). Here each item becomes a `Row` and a single `<For>` over rows does
+/// the work. Same keyed updates: a row's view is only built when its key is new.
+pub fn each<T, I, K, V>(
+    items: impl Fn() -> I + Send + Sync + 'static,
+    key: impl Fn(&T) -> K + Send + Sync + 'static,
+    view: impl Fn(T) -> V + Send + Clone + 'static,
+) -> leptos::prelude::AnyView
+where
+    I: IntoIterator<Item = T>,
+    T: Send + 'static,
+    K: std::hash::Hash,
+    V: leptos::IntoView + 'static,
+{
+    use leptos::prelude::IntoAny;
+    use std::hash::Hasher;
+    keyed(Box::new(move || {
+        items()
+            .into_iter()
+            .map(|t| {
+                let mut h = std::hash::DefaultHasher::new();
+                key(&t).hash(&mut h);
+                let view = view.clone();
+                Row { key: h.finish(), build: Box::new(move || view(t).into_any()) }
+            })
+            .collect()
+    }))
+}
+
+fn keyed(rows: Box<dyn Fn() -> Vec<Row> + Send>) -> leptos::prelude::AnyView {
+    use leptos::prelude::*;
+    view! { <For each=move || rows() key=|r: &Row| r.key children=|r: Row| (r.build)() /> }.into_any()
+}

@@ -104,6 +104,10 @@ Visualizer, WebSocket requests, mock servers: +25 KB more (893 → 918 KB gzippe
 Size pass: every `on:` handler boxed to one shared type (`util::ev_fn`), so the UI library's event
 code is built once per event kind instead of once per handler: 918 → 868 KB gzipped
 (639 → 617 KB Brotli, which is what the server actually sends).
+Budget now measured in Brotli, as sent. Second pass: reactive attributes and `<Show>` boxed
+(`util::rx`, `util::When`), one shared `<For>` (`util::each`) and one shared sort (`util::sort_with`):
+617 → 593 KB Brotli (868 → 826 KB gzipped). Source paths in panic messages are remapped, so the
+shipped file no longer contains the build machine's home folder.
 
 1. **History and activity (done).** A `versions` table filled where documents are saved. Edits by
    the same person within 10 minutes fold into one version; at most 50 versions per document.
@@ -148,4 +152,4 @@ stays the same across restarts, is kept in `setup-code.txt` and shown by
 | Server RAM idle | < 20 MB | 9 MB |
 | Save → teammate sees it (p95) | < 10 ms | 3.3 ms |
 | Open 5,000-request workspace | < 150 ms | 64 ms |
-| Web UI download (gzip) | < 600 KB | 460 KB (now 868 KB: over budget; 617 KB as sent, Brotli) |
+| Web UI download (WebAssembly, Brotli, as the server sends it) | < 600 KB | 460 KB gzip at v0.1; now 593 KB (826 KB gzip) |

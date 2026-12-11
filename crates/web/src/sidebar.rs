@@ -54,10 +54,10 @@ fn cb(f: impl Fn() + Send + Sync + 'static) -> Callback<()> {
 pub fn ContextMenu() -> impl IntoView {
     let m = menu_signal();
     view! {
-        <Show when=move || m.with(|m| m.is_some())>
+        <When when=rx(move || m.with(|m| m.is_some()))>
             <div class="menu-backdrop" on:click=ev_fn(leptos::ev::click, move |_| m.set(None)) on:contextmenu=ev_fn(leptos::ev::contextmenu, move |ev| { ev.prevent_default(); m.set(None) })></div>
-            <div class="menu" style:left=move || format!("{}px", m.with(|m| m.as_ref().map(|m| m.x).unwrap_or(0.0)))
-                style:top=move || format!("{}px", m.with(|m| m.as_ref().map(|m| m.y).unwrap_or(0.0)))>
+            <div class="menu" style:left=rx(move || format!("{}px", m.with(|m| m.as_ref().map(|m| m.x).unwrap_or(0.0))))
+                style:top=rx(move || format!("{}px", m.with(|m| m.as_ref().map(|m| m.y).unwrap_or(0.0))))>
                 {move || m.get().map(|menu| menu.entries.into_iter().map(|(label, f, danger)| {
                     if label == "-" {
                         view! { <div class="menu-sep"></div> }.into_any()
@@ -66,7 +66,7 @@ pub fn ContextMenu() -> impl IntoView {
                     }
                 }).collect_view())}
             </div>
-        </Show>
+        </When>
     }
 }
 
@@ -75,7 +75,7 @@ pub fn Sidebar() -> impl IntoView {
     let s = store();
     let rail = move |p: Panel, ico: &'static str, label: &'static str| {
         view! {
-            <button class="rail-btn" class:active=move || s.panel.get() == p on:click=ev_fn(leptos::ev::click, move |_| { if s.panel.get_untracked() != p { s.filter.set(String::new()) } s.panel.set(p) }) title=label>
+            <button class="rail-btn" class:active=rx(move || s.panel.get() == p) on:click=ev_fn(leptos::ev::click, move |_| { if s.panel.get_untracked() != p { s.filter.set(String::new()) } s.panel.set(p) }) title=label>
                 <span class="rail-ico">{icon(ico)}</span>
                 <span class="rail-label">{label}</span>
             </button>
@@ -101,12 +101,12 @@ pub fn Sidebar() -> impl IntoView {
                 {rail(Panel::History, "history", "History")}
                 {rail(Panel::Activity, "activity", "Activity")}
             </nav>
-            <div class="panel" style:width=move || format!("{}px", s.sidebar_w.get())>
+            <div class="panel" style:width=rx(move || format!("{}px", s.sidebar_w.get()))>
                 <div class="panel-top">
                     <span class="ws-name" title="Workspace">{move || s.workspace().map(|w| w.name).unwrap_or_default()}</span>
                     <span class="spacer"></span>
-                    <button class="btn small" disabled=move || !s.can_edit() on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::NewMenu)))>"New"</button>
-                    <button class="btn small" disabled=move || !s.can_edit() on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Import)))>"Import"</button>
+                    <button class="btn small" disabled=rx(move || !s.can_edit()) on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::NewMenu)))>"New"</button>
+                    <button class="btn small" disabled=rx(move || !s.can_edit()) on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Import)))>"Import"</button>
                 </div>
                 {move || match s.panel.get() {
                     Panel::Collections => view! { <CollectionsPanel /> }.into_any(),
@@ -115,7 +115,7 @@ pub fn Sidebar() -> impl IntoView {
                     Panel::Activity => view! { <crate::collab::ActivityPanel /> }.into_any(),
                 }}
             </div>
-            <div class="vsplit" class:active=move || dragging.get() on:pointerdown=ev_fn(leptos::ev::pointerdown, move |ev| { ev.prevent_default(); crate::request::capture(&ev); dragging.set(true) })
+            <div class="vsplit" class:active=rx(move || dragging.get()) on:pointerdown=ev_fn(leptos::ev::pointerdown, move |ev| { ev.prevent_default(); crate::request::capture(&ev); dragging.set(true) })
                 on:pointermove=ev_fn(leptos::ev::pointermove, moved) on:pointerup=ev_fn(leptos::ev::pointerup, end) on:pointercancel=ev_fn(leptos::ev::pointercancel, end)></div>
         </aside>
     }
@@ -126,8 +126,8 @@ fn PanelSearch(#[prop(into)] placeholder: String, on_add: Callback<()>) -> impl 
     let s = store();
     view! {
         <div class="panel-search">
-            <button class="icon-btn add" title="Create new" disabled=move || !s.can_edit() on:click=ev_fn(leptos::ev::click, move |_| on_add.run(()))>"+"</button>
-            <input class="search" placeholder=placeholder prop:value=move || s.filter.get() on:input=ev_fn(leptos::ev::input, move |ev| s.filter.set(event_target_value(&ev))) />
+            <button class="icon-btn add" title="Create new" disabled=rx(move || !s.can_edit()) on:click=ev_fn(leptos::ev::click, move |_| on_add.run(()))>"+"</button>
+            <input class="search" placeholder=placeholder prop:value=rx(move || s.filter.get()) on:input=ev_fn(leptos::ev::input, move |ev| s.filter.set(event_target_value(&ev))) />
         </div>
     }
 }
@@ -177,22 +177,20 @@ fn CollectionsPanel() -> impl IntoView {
     view! {
         <PanelSearch placeholder="Search collections" on_add=Callback::new(move |_| s.create_collection("New Collection")) />
         <div class="tree">
-            <Show when=move || s.collections.with(|c| c.is_empty())>
+            <When when=rx(move || s.collections.with(|c| c.is_empty()))>
                 <div class="panel-empty">
                     <p>"Create a collection for your requests"</p>
                     <p class="muted small">"A collection lets you group related requests and share them with your team."</p>
-                    <button class="btn" disabled=move || !s.can_edit() on:click=ev_fn(leptos::ev::click, move |_| s.create_collection("New Collection"))>"Create Collection"</button>
-                    <button class="btn" disabled=move || !s.can_edit() on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Import)))>"Import"</button>
+                    <button class="btn" disabled=rx(move || !s.can_edit()) on:click=ev_fn(leptos::ev::click, move |_| s.create_collection("New Collection"))>"Create Collection"</button>
+                    <button class="btn" disabled=rx(move || !s.can_edit()) on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Import)))>"Import"</button>
                 </div>
-            </Show>
-            <For each=move || {
+            </When>
+            {each(move || {
                     let vis = visible.get();
                     s.collections.with(|cs| cs.iter().filter(|c| vis.as_ref().is_none_or(|v| v.contains(&c.id))).map(|c| c.id.clone()).collect::<Vec<_>>())
-                }
-                key=|id| id.clone()
-                let:id>
+                }, |id| id.clone(), move |id| view! {
                 <CollectionNode id=id />
-            </For>
+            })}
         </div>
     }
 }
@@ -263,7 +261,7 @@ fn CollectionNode(id: String) -> impl IntoView {
     let key = id_s.with_value(|id| format!("c:{id}"));
     view! {
         <div class="node collection">
-            <div class="row" class:selected=move || s.selected.get().as_ref() == Some(&id_s.get_value())
+            <div class="row" class:selected=rx(move || s.selected.get().as_ref() == Some(&id_s.get_value()))
                 on:click=ev_fn(leptos::ev::click, toggle) on:contextmenu=ev_fn(leptos::ev::contextmenu, menu)
                 class:drop-into=col_over
                 on:dragover=ev_fn(leptos::ev::dragover, move |ev| { ev.prevent_default(); if ctx.drag.with_untracked(|d| d.is_some()) { ctx.over.set(Some((id_s.get_value(), "into"))) } })
@@ -273,15 +271,15 @@ fn CollectionNode(id: String) -> impl IntoView {
                 <span class="name">{name}</span>
                 <button class="icon-btn more" title="View more actions" on:click=ev_fn(leptos::ev::click, menu)>"⋯"</button>
             </div>
-            <Show when=open>
+            <When when=rx(open)>
                 <Children parent=key.clone() depth=1 collection=id_s.get_value() />
-                <Show when=move || s.children.with(|c| c.get(&id_s.with_value(|id| format!("c:{id}"))).is_none_or(|v| v.is_empty()))>
+                <When when=rx(move || s.children.with(|c| c.get(&id_s.with_value(|id| format!("c:{id}"))).is_none_or(|v| v.is_empty())))>
                     <div class="row empty-hint" style="padding-left:28px">
                         <span class="muted small">"This collection is empty. "</span>
-                        <button class="link small" disabled=move || !s.can_edit_col(&id_s.get_value()) on:click=ev_fn(leptos::ev::click, move |_| s.add_item(&id_s.get_value(), None, false))>"Add a request"</button>
+                        <button class="link small" disabled=rx(move || !s.can_edit_col(&id_s.get_value())) on:click=ev_fn(leptos::ev::click, move |_| s.add_item(&id_s.get_value(), None, false))>"Add a request"</button>
                     </div>
-                </Show>
-            </Show>
+                </When>
+            </When>
         </div>
     }
 }
@@ -293,15 +291,13 @@ fn Children(parent: String, depth: usize, collection: String) -> AnyView {
     let parent = StoredValue::new(parent);
     let collection = StoredValue::new(collection);
     view! {
-        <For each=move || {
+        {each(move || {
                 let vis = ctx.visible.get();
                 s.children.with(|c| parent.with_value(|p| c.get(p).cloned().unwrap_or_default()))
                     .into_iter().filter(|id| vis.as_ref().is_none_or(|v| v.contains(id))).collect::<Vec<_>>()
-            }
-            key=|id| id.clone()
-            let:id>
+            }, |id| id.clone(), move |id| view! {
             <ItemNode id=id depth=depth collection=collection.get_value() />
-        </For>
+        })}
     }
     .into_any()
 }
@@ -409,7 +405,7 @@ fn ItemNode(id: String, depth: usize, collection: String) -> AnyView {
     view! {
         <div class="node">
             <div class="row" style=pad class:selected=open_tab
-                draggable=move || if s.can_edit() { "true" } else { "false" }
+                draggable=rx(move || if s.can_edit() { "true" } else { "false" })
                 on:dragstart=ev_fn(leptos::ev::dragstart, move |ev: leptos::ev::DragEvent| {
                     // Firefox only starts a drag that carries data.
                     if let Some(dt) = ev.data_transfer() {
@@ -420,9 +416,9 @@ fn ItemNode(id: String, depth: usize, collection: String) -> AnyView {
                 })
                 on:dragend=ev_fn(leptos::ev::dragend, move |_| { ctx.drag.set(None); ctx.over.set(None) })
                 on:dragover=ev_fn(leptos::ev::dragover, on_over)
-                class:drop-before=move || over_zone("before")
-                class:drop-after=move || over_zone("after")
-                class:drop-into=move || over_zone("into")
+                class:drop-before=rx(move || over_zone("before"))
+                class:drop-after=rx(move || over_zone("after"))
+                class:drop-into=rx(move || over_zone("into"))
                 on:drop=ev_fn(leptos::ev::drop, on_drop)
                 on:click=ev_fn(leptos::ev::click, click) on:dblclick=ev_fn(leptos::ev::dblclick, dbl) on:contextmenu=ev_fn(leptos::ev::contextmenu, menu)>
                 {move || if is_folder() {
@@ -434,9 +430,9 @@ fn ItemNode(id: String, depth: usize, collection: String) -> AnyView {
                 <span class="name">{move || item.with(|i| i.as_ref().map(|i| i.0.clone()).unwrap_or_default())}</span>
                 <button class="icon-btn more" title="View more actions" on:click=ev_fn(leptos::ev::click, menu)>"⋯"</button>
             </div>
-            <Show when=move || is_folder() && open()>
+            <When when=rx(move || is_folder() && open())>
                 <Children parent=id_s.get_value() depth=depth + 1 collection=col.get_value() />
-            </Show>
+            </When>
         </div>
     }
     .into_any()
@@ -452,16 +448,14 @@ fn EnvironmentsPanel() -> impl IntoView {
                 <span class="check">{icon("globe")}</span>
                 <span class="name">"Globals"</span>
             </div>
-            <div class="row" class:selected=move || s.active_env.get().is_none() on:click=ev_fn(leptos::ev::click, move |_| s.set_env(None))>
+            <div class="row" class:selected=rx(move || s.active_env.get().is_none()) on:click=ev_fn(leptos::ev::click, move |_| s.set_env(None))>
                 <span class="check">{move || if s.active_env.get().is_none() { "✓" } else { "" }}</span>
                 <span class="name muted">"No environment"</span>
             </div>
-            <For each=move || {
+            {each(move || {
                     let q = s.filter.get().to_lowercase();
                     s.envs.with(|es| es.iter().filter(|e| e.name.to_lowercase().contains(&q)).map(|e| (e.id.clone(), e.name.clone())).collect::<Vec<_>>())
-                }
-                key=|e| e.clone()
-                let:e>
+                }, |e| e.clone(), move |e| view! {
                 {
                     let (id, name) = e;
                     let id = StoredValue::new(id);
@@ -485,7 +479,7 @@ fn EnvironmentsPanel() -> impl IntoView {
                         open_menu(&ev, entries);
                     };
                     view! {
-                        <div class="row" class:selected=move || s.active_env.get() == Some(id.get_value())
+                        <div class="row" class:selected=rx(move || s.active_env.get() == Some(id.get_value()))
                             on:click=ev_fn(leptos::ev::click, move |_| s.open_env_tab(&id.get_value())) on:contextmenu=ev_fn(leptos::ev::contextmenu, menu)>
                             <span class="check" title="Set active"
                                 on:click=ev_fn(leptos::ev::click, move |ev| { ev.stop_propagation(); s.set_env(Some(id.get_value())) })>
@@ -496,7 +490,7 @@ fn EnvironmentsPanel() -> impl IntoView {
                         </div>
                     }
                 }
-            </For>
+            })}
         </div>
     }
 }
@@ -523,13 +517,13 @@ fn HistoryPanel() -> impl IntoView {
     });
     view! {
         <div class="panel-search">
-            <input class="search" placeholder="Search history" prop:value=move || s.filter.get() on:input=ev_fn(leptos::ev::input, move |ev| s.filter.set(event_target_value(&ev))) />
+            <input class="search" placeholder="Search history" prop:value=rx(move || s.filter.get()) on:input=ev_fn(leptos::ev::input, move |ev| s.filter.set(event_target_value(&ev))) />
             <button class="icon-btn" title="Clear all" on:click=ev_fn(leptos::ev::click, move |_| { s.history.set(vec![]); crate::api::ls_del(&s.history_key()) })>{icon("trash")}</button>
         </div>
         <div class="tree">
-            <Show when=move || s.history.with(|h| h.is_empty())>
+            <When when=rx(move || s.history.with(|h| h.is_empty()))>
                 <div class="panel-empty"><p class="muted">"Requests you send are saved here on this device."</p></div>
-            </Show>
+            </When>
             {move || groups.get().into_iter().map(|(day, entries)| view! {
                 <div class="hist-day">{day}</div>
                 {entries.into_iter().map(|(_, e)| {

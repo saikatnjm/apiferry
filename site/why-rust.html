@@ -37,7 +37,7 @@
     <div class="features">
       <div class="feature rv"><h3>No garbage collector</h3><p>Rust frees memory the moment it's no longer used. No GC heaps growing in the background, no pauses while you type.</p></div>
       <div class="feature rv"><h3>No bundled browser</h3><p>The desktop app uses the web engine already on your OS (Tauri). Electron apps ship their own Chromium in every install.</p></div>
-      <div class="feature rv"><h3>UI in WebAssembly</h3><p>The interface is Rust compiled to WebAssembly (Leptos): about 0.5 MB gzipped, with fine-grained updates instead of re-rendering whole screens.</p></div>
+      <div class="feature rv"><h3>UI in WebAssembly</h3><p>The interface is Rust compiled to WebAssembly (Leptos): under 0.6 MB compressed, with fine-grained updates instead of re-rendering whole screens.</p></div>
       <div class="feature rv"><h3>One 13 MB file</h3><p>The server, the web app and the database engine (SQLite) are one binary. No Node, no PostgreSQL, no Docker required.</p></div>
       <div class="feature rv"><h3>Async all the way</h3><p>Tokio and Axum handle thousands of connections on a couple of threads. Saves reach teammates in about 2 ms.</p></div>
       <div class="feature rv"><h3>Memory safe</h3><p>Whole classes of crashes and security bugs (use-after-free, data races) are ruled out by the compiler before the app ever runs.</p></div>
@@ -47,7 +47,7 @@
     <div class="sh rv"><p class="eyebrow">the stack</p><h2>What you're running</h2></div>
     <div class="stacks">
       <div class="term stack hud rv"><div class="tbar"><i class="led"></i><h3>Electron client</h3></div><ul class="tree"><li><span>Bundled Chromium</span><i></i><span>per app</span></li><li><span>Node.js main process</span><i></i><span>GC</span></li><li><span>Renderer + GPU + utility processes</span><i></i><span>GC each</span></li><li><span>Large JS bundle</span><i></i><span>parsed at start</span></li></ul><p class="sbar"><b>ELECTRON</b><span>Postman: <span data-v="disk:Postman:0">—</span> MB · Insomnia: <span data-v="disk:Insomnia:0">—</span> MB on disk</span></p></div>
-      <div class="term stack us hud rv"><div class="tbar"><i class="led"></i><h3>Apiferry</h3></div><ul class="tree"><li><span>OS web engine</span><i></i><span>shared, already installed</span></li><li><span>Rust core</span><i></i><span>no GC</span></li><li><span>WebAssembly UI</span><i></i><span>0.5 MB gz</span></li><li><span>Embedded SQLite</span><i></i><span>no DB server</span></li></ul><p class="sbar"><b>RUST</b><span>Apiferry: <span data-v="disk::0">—</span> MB on disk</span></p></div>
+      <div class="term stack us hud rv"><div class="tbar"><i class="led"></i><h3>Apiferry</h3></div><ul class="tree"><li><span>OS web engine</span><i></i><span>shared, already installed</span></li><li><span>Rust core</span><i></i><span>no GC</span></li><li><span>WebAssembly UI</span><i></i><span>under 0.6 MB compressed</span></li><li><span>Embedded SQLite</span><i></i><span>no DB server</span></li></ul><p class="sbar"><b>RUST</b><span>Apiferry: <span data-v="disk::0">—</span> MB on disk</span></p></div>
     </div>
   </section>
   <section>

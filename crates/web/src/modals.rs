@@ -1,5 +1,5 @@
 //! Dialogs: New, Import, Rename, Confirm, Save As, teams and workspaces, Users (admin), Account, Settings.
-use crate::util::ev_fn;
+use crate::util::{each, ev_fn, rx, When};
 use crate::icons::icon;
 use crate::api;
 use crate::editors::KvTable;
@@ -198,7 +198,7 @@ fn ImportDialog() -> impl IntoView {
                 over.set(false);
                 if let Some(files) = ev.data_transfer().and_then(|d| d.files()) { if files.length() > 0 { read_files(files) } }
             })>
-            <div class="dropzone" class:over=move || over.get() on:dragleave=ev_fn(leptos::ev::dragleave, move |_| over.set(false))>
+            <div class="dropzone" class:over=rx(move || over.get()) on:dragleave=ev_fn(leptos::ev::dragleave, move |_| over.set(false))>
                 <p><b>"Drop anywhere to import"</b></p>
                 <p class="muted small">"Postman collections & environments (v2.0 / v2.1, data dumps), Insomnia v4 JSON, Hoppscotch, OpenAPI 3 / Swagger 2 (JSON or YAML). From Apidog, export as Postman or OpenAPI."</p>
                 <label class="btn">
@@ -212,7 +212,7 @@ fn ImportDialog() -> impl IntoView {
             </div>
             <div class="sub-label">"…or paste raw text or a link"</div>
             <textarea class="code short" placeholder="Paste raw text, or a link: an OpenAPI / Swagger spec URL, a Swagger UI or ReDoc docs page, a Postman collection link"
-                prop:value=move || text.get() on:input=ev_fn(leptos::ev::input, move |ev| text.set(event_target_value(&ev)))></textarea>
+                prop:value=rx(move || text.get()) on:input=ev_fn(leptos::ev::input, move |ev| text.set(event_target_value(&ev)))></textarea>
             <div class="results">
                 {move || results.get().into_iter().map(|(r, ok)| view! { <div class:ok=ok class:bad=!ok>{r}</div> }).collect_view()}
             </div>
@@ -221,7 +221,7 @@ fn ImportDialog() -> impl IntoView {
             <span class="muted small">{move || if busy.get() { "Importing…" } else { "" }}</span>
             <span class="spacer"></span>
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| close())>"Close"</button>
-            <button class="btn primary" disabled=move || busy.get() || text.with(|t| t.trim().is_empty())
+            <button class="btn primary" disabled=rx(move || busy.get() || text.with(|t| t.trim().is_empty()))
                 on:click=ev_fn(leptos::ev::click, move |_| {
                     let t = text.get_untracked();
                     let link = is_link(&t);
@@ -256,7 +256,7 @@ fn RenameDialog(kind: &'static str, id: String, name: String) -> impl IntoView {
     view! {
         <ModalHead title="Rename".into() />
         <form class="modal-body" on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); go() })>
-            <input node_ref=input class="wide" prop:value=move || value.get() on:input=ev_fn(leptos::ev::input, move |ev| value.set(event_target_value(&ev))) />
+            <input node_ref=input class="wide" prop:value=rx(move || value.get()) on:input=ev_fn(leptos::ev::input, move |ev| value.set(event_target_value(&ev))) />
         </form>
         <div class="modal-foot">
             <span class="spacer"></span>
@@ -305,7 +305,7 @@ fn SaveAsDialog(tab: u64) -> impl IntoView {
         let items = s.items.get();
         fn walk(items: &[Item], cid: &str, parent: Option<&str>, depth: usize, out: &mut Vec<(String, Option<String>, String, usize)>) {
             let mut kids: Vec<&Item> = items.iter().filter(|i| i.collection_id == cid && i.parent_id.as_deref() == parent && i.data.is_folder()).collect();
-            kids.sort_by(|a, b| a.sort.partial_cmp(&b.sort).unwrap_or(std::cmp::Ordering::Equal));
+            crate::util::sort_with(&mut kids, |a, b| a.sort.partial_cmp(&b.sort).unwrap_or(std::cmp::Ordering::Equal));
             for k in kids {
                 out.push((cid.to_string(), Some(k.id.clone()), k.name.clone(), depth));
                 walk(items, cid, Some(&k.id), depth + 1, out);
@@ -326,7 +326,7 @@ fn SaveAsDialog(tab: u64) -> impl IntoView {
         <ModalHead title="Save request".into() />
         <div class="modal-body">
             <label class="field"><span>"Request name"</span>
-                <input class="wide" prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev)))
+                <input class="wide" prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev)))
                     on:keydown=ev_fn(leptos::ev::keydown, move |ev| if ev.key() == "Enter" && !ev.is_composing() { save() }) /></label>
             <div class="sub-label">"Save to"</div>
             <div class="picker">
@@ -334,7 +334,7 @@ fn SaveAsDialog(tab: u64) -> impl IntoView {
                     let key = (cid.clone(), fid.clone());
                     let key2 = key.clone();
                     view! {
-                        <div class="row" class:selected=move || target.get().as_ref() == Some(&key)
+                        <div class="row" class:selected=rx(move || target.get().as_ref() == Some(&key))
                             style=format!("padding-left:{}px", 10 + depth * 16)
                             on:click=ev_fn(leptos::ev::click, move |_| target.set(Some(key2.clone())))>
                             {if fid.is_some() { icon("folder").into_any() } else { icon("collection").into_any() }}" "{label}
@@ -354,14 +354,14 @@ fn SaveAsDialog(tab: u64) -> impl IntoView {
                     }
                 });
             })>
-                <input placeholder="New collection name" prop:value=move || new_col.get() on:input=ev_fn(leptos::ev::input, move |ev| new_col.set(event_target_value(&ev))) />
+                <input placeholder="New collection name" prop:value=rx(move || new_col.get()) on:input=ev_fn(leptos::ev::input, move |ev| new_col.set(event_target_value(&ev))) />
                 <button class="btn" type="submit">"+ Create collection"</button>
             </form>
         </div>
         <div class="modal-foot">
             <span class="spacer"></span>
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| close())>"Cancel"</button>
-            <button class="btn primary" disabled=move || target.get().is_none() || t.saving.get() on:click=ev_fn(leptos::ev::click, move |_| save())>"Save"</button>
+            <button class="btn primary" disabled=rx(move || target.get().is_none() || t.saving.get()) on:click=ev_fn(leptos::ev::click, move |_| save())>"Save"</button>
         </div>
     }
     .into_any()
@@ -406,10 +406,10 @@ fn TeamDialog(id: String) -> impl IntoView {
     view! {
         <ModalHead title=format!("Team: {}", team.get_untracked().map(|t| t.name).unwrap_or_default()) />
         <div class="modal-body">
-            <Show when=move || team.get().is_none()>
+            <When when=rx(move || team.get().is_none())>
                 <p class="muted">"You are no longer in this team."</p>
-            </Show>
-            <Show when=can_manage>
+            </When>
+            <When when=rx(can_manage)>
                 <form class="inline" on:submit=ev_fn(leptos::ev::submit, move |ev| {
                     ev.prevent_default();
                     let body = serde_json::json!({ "email": email.get_untracked(), "role": role.get_untracked() });
@@ -430,8 +430,8 @@ fn TeamDialog(id: String) -> impl IntoView {
                         }
                     });
                 })>
-                    <input type="email" required placeholder="teammate@company.com" prop:value=move || email.get() on:input=ev_fn(leptos::ev::input, move |ev| email.set(event_target_value(&ev))) />
-                    <select prop:value=move || role.get() on:change=ev_fn(leptos::ev::change, move |ev| role.set(event_target_value(&ev)))>
+                    <input type="email" required placeholder="teammate@company.com" prop:value=rx(move || email.get()) on:input=ev_fn(leptos::ev::input, move |ev| email.set(event_target_value(&ev))) />
+                    <select prop:value=rx(move || role.get()) on:change=ev_fn(leptos::ev::change, move |ev| role.set(event_target_value(&ev)))>
                         {ROLES.iter().map(|(v, l)| view! { <option value=*v>{*l}</option> }).collect_view()}
                     </select>
                     <button class="btn primary" type="submit">"Add to team"</button>
@@ -444,12 +444,12 @@ fn TeamDialog(id: String) -> impl IntoView {
                 }}</p>
                 {move || fresh.get().map(|(em, pw)| view! { <TempPassword email=em password=pw /> })}
                 <InviteLinks team=tid.get_value() />
-            </Show>
+            </When>
             <div class="sub-label">"Members"</div>
             <table class="kv readonly members">
                 <thead><tr><th>"Name"</th><th>"Email"</th><th>"Role in the team"</th><th></th></tr></thead>
                 <tbody>
-                    <For each=move || members.get() key=|m| (m.user_id.clone(), m.role, m.name.clone()) let:m>
+                    {each(move || members.get(), |m| (m.user_id.clone(), m.role, m.name.clone()), move |m| view! {
                         {
                             let uid = StoredValue::new(m.user_id.clone());
                             let is_me = m.user_id == me_id.get_value();
@@ -458,7 +458,7 @@ fn TeamDialog(id: String) -> impl IntoView {
                                     <td>{m.name.clone()}{is_me.then_some(" (you)")}</td>
                                     <td>{m.email.clone()}</td>
                                     <td>
-                                        <select disabled=move || !can_manage() prop:value=m.role.as_str()
+                                        <select disabled=rx(move || !can_manage()) prop:value=m.role.as_str()
                                             on:change=ev_fn(leptos::ev::change, move |ev| {
                                                 let body = serde_json::json!({ "role": event_target_value(&ev) });
                                                 let path = format!("/teams/{}/members/{}", tid.get_value(), uid.get_value());
@@ -471,7 +471,7 @@ fn TeamDialog(id: String) -> impl IntoView {
                                         </select>
                                     </td>
                                     <td>
-                                        <Show when=move || can_manage() || is_me>
+                                        <When when=rx(move || can_manage() || is_me)>
                                             <button class="btn small danger" on:click=ev_fn(leptos::ev::click, move |_| {
                                                 let path = format!("/teams/{}/members/{}", tid.get_value(), uid.get_value());
                                                 if is_me {
@@ -485,12 +485,12 @@ fn TeamDialog(id: String) -> impl IntoView {
                                                     }
                                                 });
                                             })>{if is_me { "Leave" } else { "Remove" }}</button>
-                                        </Show>
+                                        </When>
                                     </td>
                                 </tr>
                             }
                         }
-                    </For>
+                    })}
                 </tbody>
             </table>
             <div class="sub-label">"Workspaces of this team"</div>
@@ -512,12 +512,12 @@ fn TeamDialog(id: String) -> impl IntoView {
                 </tbody>
             </table>
             <div class="inline">
-                <Show when=move || team.get().is_some_and(|t| t.role.can_edit())>
+                <When when=rx(move || team.get().is_some_and(|t| t.role.can_edit()))>
                     <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::NewWorkspace { team: Some(tid.get_value()) })))>"+ New workspace"</button>
-                </Show>
+                </When>
                 <span class="muted small">"Your own workspace joins a team from its Workspace settings → Move."</span>
             </div>
-            <Show when=can_manage>
+            <When when=rx(can_manage)>
                 <div class="sub-label">"Team settings"</div>
                 <form class="inline" on:submit=ev_fn(leptos::ev::submit, move |ev| {
                     ev.prevent_default();
@@ -530,10 +530,10 @@ fn TeamDialog(id: String) -> impl IntoView {
                         }
                     });
                 })>
-                    <input prop:value=move || team_name.get() on:input=ev_fn(leptos::ev::input, move |ev| team_name.set(event_target_value(&ev))) />
+                    <input prop:value=rx(move || team_name.get()) on:input=ev_fn(leptos::ev::input, move |ev| team_name.set(event_target_value(&ev))) />
                     <button class="btn" type="submit">"Rename team"</button>
                     <span class="spacer"></span>
-                    <Show when=move || team.get().is_some_and(|t| t.role == Role::Owner)>
+                    <When when=rx(move || team.get().is_some_and(|t| t.role == Role::Owner))>
                         <button type="button" class="btn danger" on:click=ev_fn(leptos::ev::click, move |_| {
                             let ok = window().confirm_with_message("Delete this team with ALL its workspaces, collections and environments, for everyone? This can't be undone.").unwrap_or(false);
                             if !ok { return }
@@ -546,9 +546,9 @@ fn TeamDialog(id: String) -> impl IntoView {
                                 }
                             });
                         })>"Delete team"</button>
-                    </Show>
+                    </When>
                 </form>
-            </Show>
+            </When>
         </div>
     }
 }
@@ -594,7 +594,7 @@ fn InviteLinks(team: String) -> impl IntoView {
     view! {
         <div class="sub-label">"Invite link"</div>
         <div class="inline">
-            <select prop:value=move || role.get() on:change=ev_fn(leptos::ev::change, move |ev| role.set(event_target_value(&ev)))>
+            <select prop:value=rx(move || role.get()) on:change=ev_fn(leptos::ev::change, move |ev| role.set(event_target_value(&ev)))>
                 {ROLES.iter().filter(|(v, _)| *v != "owner").map(|(v, l)| view! { <option value=*v>{*l}</option> }).collect_view()}
             </select>
             <button class="btn" on:click=ev_fn(leptos::ev::click, create)>"Create invite link"</button>
@@ -606,7 +606,7 @@ fn InviteLinks(team: String) -> impl IntoView {
             </div>
             <p class="muted small">"Valid for 7 days, up to 25 people. It's shown only once."</p>
         })}
-        <Show when=move || invites.with(|i| !i.is_empty())>
+        <When when=rx(move || invites.with(|i| !i.is_empty()))>
             <table class="kv readonly">
                 <thead><tr><th>"Role"</th><th>"Created by"</th><th>"Used"</th><th>"Expires"</th><th></th></tr></thead>
                 <tbody>
@@ -631,7 +631,7 @@ fn InviteLinks(team: String) -> impl IntoView {
                     }).collect_view()}
                 </tbody>
             </table>
-        </Show>
+        </When>
     }
 }
 
@@ -676,12 +676,12 @@ fn NewTeamDialog() -> impl IntoView {
         <form class="modal-body" on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); go() })>
             <p class="muted">"A team is a group of people with shared workspaces: everything saved there syncs to every member instantly. It starts with one workspace; add more, or move your own workspaces into it, any time."</p>
             <label class="field"><span>"Team name"</span>
-                <input class="wide" placeholder="e.g. Backend" prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) /></label>
+                <input class="wide" placeholder="e.g. Backend" prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) /></label>
         </form>
         <div class="modal-foot">
             <span class="spacer"></span>
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| close())>"Cancel"</button>
-            <button class="btn primary" disabled=move || name.with(|n| n.trim().is_empty()) on:click=ev_fn(leptos::ev::click, move |_| go())>"Create team"</button>
+            <button class="btn primary" disabled=rx(move || name.with(|n| n.trim().is_empty())) on:click=ev_fn(leptos::ev::click, move |_| go())>"Create team"</button>
         </div>
     }
 }
@@ -730,9 +730,9 @@ fn NewWorkspaceDialog(team: Option<String>) -> impl IntoView {
         <ModalHead title="Create workspace".into() />
         <form class="modal-body" on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); go() })>
             <label class="field"><span>"Workspace name"</span>
-                <input class="wide" placeholder="e.g. Payments API" prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) /></label>
+                <input class="wide" placeholder="e.g. Payments API" prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) /></label>
             <label class="field"><span>"Who is it for"</span>
-                <select prop:value=move || place.get() on:change=ev_fn(leptos::ev::change, move |ev| place.set(event_target_value(&ev)))>
+                <select prop:value=rx(move || place.get()) on:change=ev_fn(leptos::ev::change, move |ev| place.set(event_target_value(&ev)))>
                     <option value="">"Only me (personal)"</option>
                     {move || teams_i_can_add_to(s).into_iter().map(|t| {
                         let sel = place.get_untracked() == t.id;
@@ -740,10 +740,10 @@ fn NewWorkspaceDialog(team: Option<String>) -> impl IntoView {
                     }).collect_view()}
                 </select>
             </label>
-            <Show when=move || !place.get().is_empty()>
-                <label class="radio"><input type="checkbox" prop:checked=move || private.get() on:change=ev_fn(leptos::ev::change, move |ev| private.set(event_target_checked(&ev))) />
+            <When when=rx(move || !place.get().is_empty())>
+                <label class="radio"><input type="checkbox" prop:checked=rx(move || private.get()) on:change=ev_fn(leptos::ev::change, move |ev| private.set(event_target_checked(&ev))) />
                     "Private: only the people I add (and the team's admins)"</label>
-            </Show>
+            </When>
             <p class="muted small">{move || if place.get().is_empty() {
                 "Only you can see a personal workspace. You can move it into a team later."
             } else if private.get() {
@@ -755,7 +755,7 @@ fn NewWorkspaceDialog(team: Option<String>) -> impl IntoView {
         <div class="modal-foot">
             <span class="spacer"></span>
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| close())>"Cancel"</button>
-            <button class="btn primary" disabled=move || name.with(|n| n.trim().is_empty()) on:click=ev_fn(leptos::ev::click, move |_| go())>"Create workspace"</button>
+            <button class="btn primary" disabled=rx(move || name.with(|n| n.trim().is_empty())) on:click=ev_fn(leptos::ev::click, move |_| go())>"Create workspace"</button>
         </div>
     }
 }
@@ -833,13 +833,13 @@ fn WorkspaceDialog(id: String) -> impl IntoView {
     view! {
         <ModalHead title=format!("Workspace: {}", ws.get_untracked().map(|w| w.name).unwrap_or_default()) />
         <div class="modal-body">
-            <Show when=move || ws.get().is_none()>
+            <When when=rx(move || ws.get().is_none())>
                 <p class="muted">"You no longer have access to this workspace."</p>
-            </Show>
-            <Show when=move || ws.get().is_some()>
+            </When>
+            <When when=rx(move || ws.get().is_some())>
                 <form class="inline" on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); update(serde_json::json!({ "name": name.get_untracked() }), "Workspace renamed") })>
-                    <input disabled=move || !can_manage() prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
-                    <button class="btn" type="submit" disabled=move || !can_manage()>"Rename"</button>
+                    <input disabled=rx(move || !can_manage()) prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
+                    <button class="btn" type="submit" disabled=rx(move || !can_manage())>"Rename"</button>
                 </form>
 
                 <div class="sub-label">"Who can see it"</div>
@@ -848,22 +848,22 @@ fn WorkspaceDialog(id: String) -> impl IntoView {
                     Some(_) => {
                         let private = ws.get().is_some_and(|w| w.private);
                         view! {
-                            <label class="radio block"><input type="radio" name="vis" prop:checked=!private disabled=move || !can_manage()
+                            <label class="radio block"><input type="radio" name="vis" prop:checked=!private disabled=rx(move || !can_manage())
                                 on:change=ev_fn(leptos::ev::change, move |_| update(serde_json::json!({ "private": false }), "Now open to the whole team")) />
                                 {format!("Everyone in the team \"{}\"", team_name())}</label>
-                            <label class="radio block"><input type="radio" name="vis" prop:checked=private disabled=move || !can_manage()
+                            <label class="radio block"><input type="radio" name="vis" prop:checked=private disabled=rx(move || !can_manage())
                                 on:change=ev_fn(leptos::ev::change, move |_| update(serde_json::json!({ "private": true }), "Now private")) />
                                 "Private: only the people listed below (and the team's admins)"</label>
                         }.into_any()
                     }
                 }}
 
-                <Show when=move || team_id().is_some()>
+                <When when=rx(move || team_id().is_some())>
                     <div class="sub-label">"People"</div>
                     <table class="kv readonly members">
                         <thead><tr><th>"Name"</th><th>"Email"</th><th>"Role here"</th><th></th></tr></thead>
                         <tbody>
-                            <For each=move || members.get() key=|m| (m.user_id.clone(), m.role, m.via_team, m.name.clone()) let:m>
+                            {each(move || members.get(), |m| (m.user_id.clone(), m.role, m.via_team, m.name.clone()), move |m| view! {
                                 {
                                     let uid = StoredValue::new(m.user_id.clone());
                                     let is_me = m.user_id == me_id.get_value();
@@ -873,14 +873,14 @@ fn WorkspaceDialog(id: String) -> impl IntoView {
                                             <td>{m.name.clone()}{is_me.then_some(" (you)")}</td>
                                             <td>{m.email.clone()}</td>
                                             <td>
-                                                <select disabled=move || !can_manage() prop:value=m.role.as_str()
+                                                <select disabled=rx(move || !can_manage()) prop:value=m.role.as_str()
                                                     on:change=ev_fn(leptos::ev::change, move |ev| set_member(uid.get_value(), event_target_value(&ev)))>
                                                     {ROLES.iter().map(|(v, _)| view! { <option value=*v>{*v}</option> }).collect_view()}
                                                 </select>
                                                 {via_team.then(|| view! { <span class="muted small">" from the team"</span> })}
                                             </td>
                                             <td>
-                                                <Show when=move || !via_team && (can_manage() || is_me)>
+                                                <When when=rx(move || !via_team && (can_manage() || is_me))>
                                                     <button class="btn small danger" title="Take away the role given here. In a workspace open to the team they keep their team role."
                                                         on:click=ev_fn(leptos::ev::click, move |_| {
                                                             let path = format!("/workspaces/{}/members/{}", wid.get_value(), uid.get_value());
@@ -889,15 +889,15 @@ fn WorkspaceDialog(id: String) -> impl IntoView {
                                                                 load();
                                                             });
                                                         })>"Remove"</button>
-                                                </Show>
+                                                </When>
                                             </td>
                                         </tr>
                                     }
                                 }
-                            </For>
+                            })}
                         </tbody>
                     </table>
-                    <Show when=move || can_manage() && !addable().is_empty()>
+                    <When when=rx(move || can_manage() && !addable().is_empty())>
                         <form class="inline" on:submit=ev_fn(leptos::ev::submit, move |ev| {
                             ev.prevent_default();
                             let uid = add_user.get_untracked();
@@ -912,24 +912,24 @@ fn WorkspaceDialog(id: String) -> impl IntoView {
                                 load();
                             });
                         })>
-                            <select prop:value=move || add_user.get() on:change=ev_fn(leptos::ev::change, move |ev| add_user.set(event_target_value(&ev)))>
+                            <select prop:value=rx(move || add_user.get()) on:change=ev_fn(leptos::ev::change, move |ev| add_user.set(event_target_value(&ev)))>
                                 <option value="">"Choose a teammate…"</option>
                                 {move || addable().into_iter().map(|m| view! { <option value=m.user_id.clone()>{format!("{} ({})", m.name, m.email)}</option> }).collect_view()}
                             </select>
-                            <select prop:value=move || add_role.get() on:change=ev_fn(leptos::ev::change, move |ev| add_role.set(event_target_value(&ev)))>
+                            <select prop:value=rx(move || add_role.get()) on:change=ev_fn(leptos::ev::change, move |ev| add_role.set(event_target_value(&ev)))>
                                 {ROLES.iter().filter(|(v, _)| *v != "owner").map(|(v, l)| view! { <option value=*v>{*l}</option> }).collect_view()}
                             </select>
-                            <button class="btn" type="submit" disabled=move || add_user.with(|u| u.is_empty())>"Add to workspace"</button>
+                            <button class="btn" type="submit" disabled=rx(move || add_user.with(|u| u.is_empty()))>"Add to workspace"</button>
                         </form>
-                    </Show>
+                    </When>
                     <p class="muted small">{move || if ws.get().is_some_and(|w| w.private) {
                         "Only these people can open this workspace. New people join the team first (Workspaces → the team's Members & invites)."
                     } else {
                         "Everyone in the team has their team role here. Give someone their own role to raise it in this workspace only."
                     }}</p>
-                </Show>
+                </When>
 
-                <Show when=is_owner>
+                <When when=rx(is_owner)>
                     <div class="sub-label">{move || if team_id().is_none() { "Share with a team" } else { "Move" }}</div>
                     <form class="inline" on:submit=ev_fn(leptos::ev::submit, move |ev| {
                         ev.prevent_default();
@@ -942,12 +942,12 @@ fn WorkspaceDialog(id: String) -> impl IntoView {
                         }
                         move_to.set(String::new());
                     })>
-                        <select prop:value=move || move_to.get() on:change=ev_fn(leptos::ev::change, move |ev| move_to.set(event_target_value(&ev)))>
+                        <select prop:value=rx(move || move_to.get()) on:change=ev_fn(leptos::ev::change, move |ev| move_to.set(event_target_value(&ev)))>
                             <option value="">"Move to…"</option>
                             {move || team_id().is_some().then(|| view! { <option value="personal">"Personal (only me)"</option> })}
                             {move || targets().into_iter().map(|t| view! { <option value=t.id.clone()>{format!("Team: {}", t.name)}</option> }).collect_view()}
                         </select>
-                        <button class="btn" type="submit" disabled=move || move_to.with(|m| m.is_empty())>"Move"</button>
+                        <button class="btn" type="submit" disabled=rx(move || move_to.with(|m| m.is_empty()))>"Move"</button>
                     </form>
                     <p class="muted small">{move || if team_id().is_none() {
                         if targets().is_empty() {
@@ -973,8 +973,8 @@ fn WorkspaceDialog(id: String) -> impl IntoView {
                             }
                         });
                     })>"Delete workspace"</button>
-                </Show>
-            </Show>
+                </When>
+            </When>
         </div>
     }
 }
@@ -992,13 +992,13 @@ fn AccountDialog() -> impl IntoView {
     view! {
         <div class="modal-head">
             <h3>{move || if must.get() { "Choose your own password" } else { "Account" }}</h3>
-            <Show when=move || !must.get()><button class="icon-btn" on:click=ev_fn(leptos::ev::click, move |_| close())>"×"</button></Show>
+            <When when=rx(move || !must.get())><button class="icon-btn" on:click=ev_fn(leptos::ev::click, move |_| close())>"×"</button></When>
         </div>
         <div class="modal-body">
-            <Show when=move || must.get()>
+            <When when=rx(move || must.get())>
                 <p class="hint">"Your account was set up for you with a temporary password. Choose your own to continue."</p>
-            </Show>
-            <Show when=move || !must.get()>
+            </When>
+            <When when=rx(move || !must.get())>
                 <form class="inline" on:submit=ev_fn(leptos::ev::submit, move |ev| {
                     ev.prevent_default();
                     let body = serde_json::json!({ "name": name.get_untracked() });
@@ -1012,12 +1012,12 @@ fn AccountDialog() -> impl IntoView {
                         }
                     });
                 })>
-                    <input required maxlength="200" placeholder="Your name" prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
+                    <input required maxlength="200" placeholder="Your name" prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
                     <button class="btn" type="submit">"Save name"</button>
                 </form>
                 <p class="muted small">{format!("You sign in as {email}. Teammates see your name on what you save and post.")}</p>
                 <div class="sub-label">"Password"</div>
-            </Show>
+            </When>
             <form class="inline wrap" on:submit=ev_fn(leptos::ev::submit, move |ev| {
                 ev.prevent_default();
                 if busy.get_untracked() { return }
@@ -1038,16 +1038,16 @@ fn AccountDialog() -> impl IntoView {
                     busy.set(false);
                 });
             })>
-                <input type="password" required autocomplete="current-password" placeholder=move || if must.get() { "Temporary password" } else { "Current password" }
-                    prop:value=move || cur.get() on:input=ev_fn(leptos::ev::input, move |ev| cur.set(event_target_value(&ev))) />
+                <input type="password" required autocomplete="current-password" placeholder=rx(move || if must.get() { "Temporary password" } else { "Current password" })
+                    prop:value=rx(move || cur.get()) on:input=ev_fn(leptos::ev::input, move |ev| cur.set(event_target_value(&ev))) />
                 <input type="password" required minlength="8" autocomplete="new-password" placeholder="New password (8+ characters)"
-                    prop:value=move || new.get() on:input=ev_fn(leptos::ev::input, move |ev| new.set(event_target_value(&ev))) />
-                <button class="btn primary" type="submit" disabled=move || busy.get()>"Change password"</button>
+                    prop:value=rx(move || new.get()) on:input=ev_fn(leptos::ev::input, move |ev| new.set(event_target_value(&ev))) />
+                <button class="btn primary" type="submit" disabled=rx(move || busy.get())>"Change password"</button>
             </form>
             <p class="muted small">"Changing it signs you out everywhere else."</p>
-            <Show when=move || must.get()>
+            <When when=rx(move || must.get())>
                 <button class="link" on:click=ev_fn(leptos::ev::click, move |_| s.sign_out())>"Sign out instead"</button>
-            </Show>
+            </When>
         </div>
     }
 }
@@ -1095,10 +1095,10 @@ fn UsersDialog() -> impl IntoView {
                     }
                 });
             })>
-                <input required type="email" placeholder="Email" prop:value=move || email.get() on:input=ev_fn(leptos::ev::input, move |ev| email.set(event_target_value(&ev))) />
-                <input placeholder="Name (optional)" prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
-                <input minlength="8" placeholder="Password (optional)" title="Leave empty and a temporary password is made for you to pass on" prop:value=move || pw.get() on:input=ev_fn(leptos::ev::input, move |ev| pw.set(event_target_value(&ev))) />
-                <label class="radio"><input type="checkbox" prop:checked=move || admin.get() on:change=ev_fn(leptos::ev::change, move |ev| admin.set(event_target_checked(&ev))) />"Server admin"</label>
+                <input required type="email" placeholder="Email" prop:value=rx(move || email.get()) on:input=ev_fn(leptos::ev::input, move |ev| email.set(event_target_value(&ev))) />
+                <input placeholder="Name (optional)" prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
+                <input minlength="8" placeholder="Password (optional)" title="Leave empty and a temporary password is made for you to pass on" prop:value=rx(move || pw.get()) on:input=ev_fn(leptos::ev::input, move |ev| pw.set(event_target_value(&ev))) />
+                <label class="radio"><input type="checkbox" prop:checked=rx(move || admin.get()) on:change=ev_fn(leptos::ev::change, move |ev| admin.set(event_target_checked(&ev))) />"Server admin"</label>
                 <button class="btn primary" type="submit">"Add user"</button>
             </form>
             <p class="muted small">"Only the email is needed: a temporary password is made, and the person chooses their own at first sign-in. No limit on users. Each gets a personal \"My Workspace\"; add them to a team from Workspaces → the team's Members & invites."</p>
@@ -1106,7 +1106,7 @@ fn UsersDialog() -> impl IntoView {
             <table class="kv readonly fit">
                 <thead><tr><th>"Name"</th><th>"Email"</th><th>"Role"</th><th></th></tr></thead>
                 <tbody>
-                    <For each=move || users.get() key=|u| (u.id.clone(), u.is_admin, u.name.clone()) let:u>
+                    {each(move || users.get(), |u| (u.id.clone(), u.is_admin, u.name.clone()), move |u| view! {
                         {
                             let uid = StoredValue::new(u.id.clone());
                             let me = u.id == me_id;
@@ -1143,7 +1143,7 @@ fn UsersDialog() -> impl IntoView {
                                 </tr>
                             }
                         }
-                    </For>
+                    })}
                 </tbody>
             </table>
         </div>
@@ -1183,36 +1183,36 @@ fn SettingsDialog() -> impl IntoView {
             <div class="sub-label">"REQUESTS"</div>
             <label class="setting">
                 <span><b>"Autosave"</b><br /><span class="muted small">"Save changes to requests, collections and environments by themselves. Off: you save with Ctrl+S, like Postman."</span></span>
-                <input type="checkbox" prop:checked=move || settings.get().autosave on:change=ev_fn(leptos::ev::change, move |ev| { let c = event_target_checked(&ev); save(&|st| st.autosave = c) }) />
+                <input type="checkbox" prop:checked=rx(move || settings.get().autosave) on:change=ev_fn(leptos::ev::change, move |ev| { let c = event_target_checked(&ev); save(&|st| st.autosave = c) }) />
             </label>
-            <Show when=move || settings.get().autosave>
+            <When when=rx(move || settings.get().autosave)>
                 <label class="setting">
                     <span><b>"Autosave delay (seconds)"</b><br /><span class="muted small">"How long after your last change. Short keeps the team current; long means fewer saves while you type."</span></span>
-                    <input type="number" min="0.5" max="600" step="0.5" class="num" prop:value=move || (settings.get().autosave_ms as f64 / 1000.0).to_string()
+                    <input type="number" min="0.5" max="600" step="0.5" class="num" prop:value=rx(move || (settings.get().autosave_ms as f64 / 1000.0).to_string())
                         on:change=ev_fn(leptos::ev::change, move |ev| {
                             let secs = event_target_value(&ev).parse::<f64>().unwrap_or(2.0);
                             let v = ((secs * 1000.0).round().max(0.0) as u64).clamp(AUTOSAVE_MIN_MS, AUTOSAVE_MAX_MS);
                             save(&|st| st.autosave_ms = v)
                         }) />
                 </label>
-            </Show>
+            </When>
             <label class="setting">
                 <span><b>"SSL certificate verification"</b><br /><span class="muted small">"Turn off to call internal servers with self-signed certificates."</span></span>
-                <input type="checkbox" prop:checked=move || !settings.get().insecure on:change=ev_fn(leptos::ev::change, move |ev| { let c = event_target_checked(&ev); save(&|st| st.insecure = !c) }) />
+                <input type="checkbox" prop:checked=rx(move || !settings.get().insecure) on:change=ev_fn(leptos::ev::change, move |ev| { let c = event_target_checked(&ev); save(&|st| st.insecure = !c) }) />
             </label>
             <label class="setting">
                 <span><b>"Request timeout (ms)"</b><br /><span class="muted small">"How long to wait for a response."</span></span>
-                <input type="number" min="1000" step="1000" class="num" prop:value=move || settings.get().timeout_ms.to_string()
+                <input type="number" min="1000" step="1000" class="num" prop:value=rx(move || settings.get().timeout_ms.to_string())
                     on:change=ev_fn(leptos::ev::change, move |ev| { let v = event_target_value(&ev).parse().unwrap_or(60_000u64).max(1000); save(&|st| st.timeout_ms = v) }) />
             </label>
             <NetSettings />
-            <Show when=move || is_admin || s.notices_on()>
+            <When when=rx(move || is_admin || s.notices_on())>
                 <div class="sub-label">"TEAM UPDATES"</div>
-            </Show>
+            </When>
             {is_admin.then(|| view! {
                 <label class="setting">
                     <span><b>"Team updates on this server"</b><br /><span class="muted small">"A feed in every workspace where people tell the team what they changed, with a notification for everyone in it. For all users of this server; only admins see this switch."</span></span>
-                    <input type="checkbox" prop:checked=move || s.notices_on() on:change=ev_fn(leptos::ev::change, move |ev| {
+                    <input type="checkbox" prop:checked=rx(move || s.notices_on()) on:change=ev_fn(leptos::ev::change, move |ev| {
                         let on = event_target_checked(&ev);
                         spawn_local(async move {
                             match api::put::<serde_json::Value>("/admin/settings", &serde_json::json!({ "notices": on })).await {
@@ -1226,10 +1226,10 @@ fn SettingsDialog() -> impl IntoView {
                     }) />
                 </label>
             })}
-            <Show when=move || s.notices_on()>
+            <When when=rx(move || s.notices_on())>
                 <label class="setting">
                     <span><b>"System notification"</b><br /><span class="muted small">"When a teammate posts while Apiferry is in the background. "{move || notify_hint(&notify_state.get())}</span></span>
-                    <input type="checkbox" prop:checked=move || settings.get().notify on:change=ev_fn(leptos::ev::change, move |ev| {
+                    <input type="checkbox" prop:checked=rx(move || settings.get().notify) on:change=ev_fn(leptos::ev::change, move |ev| {
                         let c = event_target_checked(&ev);
                         save(&|st| st.notify = c);
                         if c { api::js_call("afNotifyAsk", &[]); }
@@ -1237,13 +1237,13 @@ fn SettingsDialog() -> impl IntoView {
                 </label>
                 <label class="setting">
                     <span><b>"Sound"</b><br /><span class="muted small">"A short, quiet tone when a teammate posts."</span></span>
-                    <input type="checkbox" prop:checked=move || settings.get().sound on:change=ev_fn(leptos::ev::change, move |ev| {
+                    <input type="checkbox" prop:checked=rx(move || settings.get().sound) on:change=ev_fn(leptos::ev::change, move |ev| {
                         let c = event_target_checked(&ev);
                         save(&|st| st.sound = c);
                         if c { api::js_call("afBeep", &[]); }
                     }) />
                 </label>
-            </Show>
+            </When>
             {api::is_desktop().then(|| view! {
                 <div class="sub-label">"SERVER"</div>
                 <p class="muted">{if api::is_local() {
@@ -1296,7 +1296,7 @@ fn Appearance() -> impl IntoView {
             {THEMES.iter().map(|(id, label, c)| {
                 let id = *id;
                 view! {
-                    <button class="theme-chip" class:on=move || theme.get() == id on:click=ev_fn(leptos::ev::click, move |_| { api::ls_set("af.theme", id); theme.set(id.into()) })>
+                    <button class="theme-chip" class:on=rx(move || theme.get() == id) on:click=ev_fn(leptos::ev::click, move |_| { api::ls_set("af.theme", id); theme.set(id.into()) })>
                         <div class="sw">{c.iter().map(|c| view! { <i style=format!("background:{c}")></i> }).collect_view()}</div>
                         {*label}
                     </button>
@@ -1305,11 +1305,11 @@ fn Appearance() -> impl IntoView {
         </div>
         <label class="setting">
             <span><b>"Glow effects"</b><br /><span class="muted small">"Soft highlights on Send, the active tab, focus and methods. Off by default: shadows make every repaint a little heavier."</span></span>
-            <input type="checkbox" prop:checked=move || glow.get() on:change=ev_fn(leptos::ev::change, move |ev| set_glow(event_target_checked(&ev))) />
+            <input type="checkbox" prop:checked=rx(move || glow.get()) on:change=ev_fn(leptos::ev::change, move |ev| set_glow(event_target_checked(&ev))) />
         </label>
         <label class="setting">
             <span><b>"Opening animation"</b><br /><span class="muted small">"Play the ferry intro on every start (about a second; click to skip). Off: it only shows when loading is slow."</span></span>
-            <input type="checkbox" prop:checked=move || intro.get() on:change=ev_fn(leptos::ev::change, move |ev| set_intro(event_target_checked(&ev))) />
+            <input type="checkbox" prop:checked=rx(move || intro.get()) on:change=ev_fn(leptos::ev::change, move |ev| set_intro(event_target_checked(&ev))) />
         </label>
     }
 }
@@ -1344,7 +1344,7 @@ fn ApiTokens() -> impl IntoView {
                 }
             });
         })>
-            <input required placeholder="Token name" prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
+            <input required placeholder="Token name" prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
             <button class="btn" type="submit">"Create token"</button>
         </form>
         {move || fresh.get().map(|t| {
@@ -1359,7 +1359,7 @@ fn ApiTokens() -> impl IntoView {
                 <p class="muted small">"Other MCP clients: URL " <code>{move || format!("{}/mcp", share.get())}</code> ", header " <code>"Authorization: Bearer <token>"</code></p>
             }
         })}
-        <Show when=move || tokens.with(|t| !t.is_empty())>
+        <When when=rx(move || tokens.with(|t| !t.is_empty()))>
             <table class="kv readonly">
                 <thead><tr><th>"Name"</th><th>"Last used"</th><th></th></tr></thead>
                 <tbody>
@@ -1379,7 +1379,7 @@ fn ApiTokens() -> impl IntoView {
                     }).collect_view()}
                 </tbody>
             </table>
-        </Show>
+        </When>
     }
 }
 
@@ -1432,7 +1432,7 @@ fn CodeDialog(tab: u64) -> impl IntoView {
         <ModalHead title="Code snippet".into() />
         <div class="modal-body code-dialog">
             <div class="inline">
-                <select prop:value=move || lang.get() on:change=ev_fn(leptos::ev::change, move |ev| {
+                <select prop:value=rx(move || lang.get()) on:change=ev_fn(leptos::ev::change, move |ev| {
                     let v = event_target_value(&ev);
                     api::ls_set("af.snippet", &v);
                     lang.set(v);
@@ -1478,9 +1478,9 @@ fn CookiesDialog() -> impl IntoView {
         <ModalHead title="Manage Cookies".into() />
         <div class="modal-body cookies">
             <form class="inline cookie-add" on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); add() })>
-                <input placeholder="Domain, e.g. api.example.com" prop:value=move || domain.get() on:input=ev_fn(leptos::ev::input, move |ev| domain.set(event_target_value(&ev))) />
-                <input placeholder="Name" prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
-                <input placeholder="Value" prop:value=move || value.get() on:input=ev_fn(leptos::ev::input, move |ev| value.set(event_target_value(&ev))) />
+                <input placeholder="Domain, e.g. api.example.com" prop:value=rx(move || domain.get()) on:input=ev_fn(leptos::ev::input, move |ev| domain.set(event_target_value(&ev))) />
+                <input placeholder="Name" prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
+                <input placeholder="Value" prop:value=rx(move || value.get()) on:input=ev_fn(leptos::ev::input, move |ev| value.set(event_target_value(&ev))) />
                 <button class="btn primary" type="submit">"Add"</button>
             </form>
             {move || {
@@ -1489,7 +1489,7 @@ fn CookiesDialog() -> impl IntoView {
                     return view! { <p class="muted small">"No cookies yet. Cookies a response sets are kept here and sent with later requests to the same domain."</p> }.into_any();
                 }
                 let mut domains: Vec<String> = l.iter().map(|c| c.domain.clone()).collect();
-                domains.sort();
+                crate::util::sort_with(&mut domains, |a, b| a.cmp(b));
                 domains.dedup();
                 domains.into_iter().map(|d| {
                     let d2 = d.clone();
@@ -1580,25 +1580,25 @@ fn NetSettings() -> impl IntoView {
                 <option value="custom">"Custom proxy"</option>
             </select>
         </label>
-        <Show when=move || mode() == "custom">
+        <When when=rx(move || mode() == "custom")>
             <div class="net-rows">
                 <label class="field"><span>"Proxy URL"</span>
-                    <input spellcheck="false" placeholder="http://user:password@proxy.local:3128" prop:value=move || custom.get()
+                    <input spellcheck="false" placeholder="http://user:password@proxy.local:3128" prop:value=rx(move || custom.get())
                         on:change=ev_fn(leptos::ev::change, move |ev| { let v = event_target_value(&ev); custom.set(v.clone()); save(&|st| st.proxy = if v.trim().is_empty() { "http://".into() } else { v.trim().to_string() }) }) /></label>
                 <label class="field"><span>"Bypass proxy for"</span>
-                    <input spellcheck="false" placeholder="localhost,127.0.0.1,.corp.local" prop:value=move || settings.with(|st| st.no_proxy.clone())
+                    <input spellcheck="false" placeholder="localhost,127.0.0.1,.corp.local" prop:value=rx(move || settings.with(|st| st.no_proxy.clone()))
                         on:change=ev_fn(leptos::ev::change, move |ev| { let v = event_target_value(&ev); save(&|st| st.no_proxy = v.clone()) }) /></label>
             </div>
-        </Show>
+        </When>
         <div class="sub-label">"CERTIFICATES"</div>
         <label class="setting">
             <span><b>"CA certificates"</b><br /><span class="muted small">"Trust servers signed by your own certificate authority (a PEM file). The usual public CAs stay trusted."</span></span>
             <span class="inline">
                 <span class="muted small">{move || if settings.with(|st| st.ca_pem.trim().is_empty()) { "None".to_string() } else { format!("{} certificate(s)", settings.with(|st| st.ca_pem.matches("BEGIN CERTIFICATE").count())) }}</span>
                 <label class="btn small">"Select File"<input type="file" accept=".pem,.crt,.cer" style="display:none" on:change=ev_fn(leptos::ev::change, ca_pick) /></label>
-                <Show when=move || settings.with(|st| !st.ca_pem.is_empty())>
+                <When when=rx(move || settings.with(|st| !st.ca_pem.is_empty()))>
                     <button class="btn small" on:click=ev_fn(leptos::ev::click, move |_| save(&|st| st.ca_pem.clear()))>"Remove"</button>
-                </Show>
+                </When>
             </span>
         </label>
         <div class="setting col">

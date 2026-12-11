@@ -507,7 +507,7 @@ impl Store {
                 m.into_iter()
                     .map(|(k, mut v)| {
                         // manual order, folders and requests mixed (like Postman)
-                        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        crate::util::sort_with(&mut v, |a, b| a.0.total_cmp(&b.0));
                         (k, v.into_iter().map(|x| x.2).collect())
                     })
                     .collect()
@@ -1170,7 +1170,7 @@ impl Store {
                     }
                     None => {
                         cs.push(collection);
-                        cs.sort_by_key(|c| c.name.to_lowercase());
+                        crate::util::sort_with(cs, |a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
                     }
                 });
                 // keep the collection's tab name in sync
@@ -1263,7 +1263,7 @@ impl Store {
                     }
                     None => {
                         es.push(environment);
-                        es.sort_by_key(|e| e.name.to_lowercase());
+                        crate::util::sort_with(es, |a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
                     }
                 });
                 for t in self.tabs.get_untracked() {
@@ -2527,7 +2527,7 @@ impl Store {
         let it = self.item(id)?;
         self.items.with_untracked(|is| {
             let mut v: Vec<&Item> = is.iter().filter(|i| i.collection_id == it.collection_id && i.parent_id == it.parent_id).collect();
-            v.sort_by(|a, b| a.sort.total_cmp(&b.sort));
+            crate::util::sort_with(&mut v, |a, b| a.sort.total_cmp(&b.sort));
             let p = v.iter().position(|i| i.id == id)?;
             v.get(p + 1).map(|i| i.id.clone())
         })
@@ -2538,7 +2538,7 @@ impl Store {
         let cross = it.collection_id != collection_id;
         let siblings: Vec<Item> = self.items.with_untracked(|is| {
             let mut v: Vec<Item> = is.iter().filter(|i| i.collection_id == collection_id && i.parent_id == parent && i.id != id).cloned().collect();
-            v.sort_by(|a, b| a.sort.partial_cmp(&b.sort).unwrap_or(std::cmp::Ordering::Equal));
+            crate::util::sort_with(&mut v, |a, b| a.sort.partial_cmp(&b.sort).unwrap_or(std::cmp::Ordering::Equal));
             v
         });
         let sort = match before.and_then(|b| siblings.iter().position(|s| s.id == b)) {

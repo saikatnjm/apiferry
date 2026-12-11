@@ -3,7 +3,7 @@
 //! Each step goes through `Store::execute`, so scripts, auth and variables work as on Send.
 use crate::scripts::TestResult;
 use crate::store::*;
-use crate::util::{ev_fn, fmt_size, method_class, method_short};
+use crate::util::{ev_fn, rx, fmt_size, method_class, method_short};
 use apiferry_core::datafile::Row;
 use apiferry_core::*;
 use leptos::prelude::*;
@@ -285,7 +285,7 @@ fn RunConfig(r: Runner) -> impl IntoView {
                                 _ => (id.clone(), String::new()),
                             };
                             view! {
-                                <li draggable="true" class:off=!on class:drag-over=move || drag.get() == Some(i)
+                                <li draggable="true" class:off=!on class:drag-over=rx(move || drag.get() == Some(i))
                                     on:dragstart=ev_fn(leptos::ev::dragstart, move |ev| { if let Some(dt) = ev.data_transfer() { let _ = dt.set_data("text/plain", &i.to_string()); } })
                                     on:dragover=ev_fn(leptos::ev::dragover, move |ev| { ev.prevent_default(); drag.set(Some(i)) })
                                     on:dragleave=ev_fn(leptos::ev::dragleave, move |_| drag.set(None))
@@ -310,10 +310,10 @@ fn RunConfig(r: Runner) -> impl IntoView {
             <div class="run-settings">
                 <h3>"Run configuration"</h3>
                 <label class="field"><span>"Iterations"</span>
-                    <input type="number" min="1" max="10000" prop:value=move || r.iterations.get().to_string()
+                    <input type="number" min="1" max="10000" prop:value=rx(move || r.iterations.get().to_string())
                         on:input=ev_fn(leptos::ev::input, move |ev| r.iterations.set(event_target_value(&ev).parse::<usize>().unwrap_or(1).clamp(1, 10_000))) /></label>
                 <label class="field"><span>"Delay"</span>
-                    <div class="with-unit"><input type="number" min="0" max="600000" prop:value=move || r.delay.get().to_string()
+                    <div class="with-unit"><input type="number" min="0" max="600000" prop:value=rx(move || r.delay.get().to_string())
                         on:input=ev_fn(leptos::ev::input, move |ev| r.delay.set(event_target_value(&ev).parse::<u32>().unwrap_or(0).min(600_000))) /><span class="muted">"ms"</span></div></label>
                 <div class="field"><span>"Data"</span>
                     <div class="inline">
@@ -333,12 +333,12 @@ fn RunConfig(r: Runner) -> impl IntoView {
                     </div>
                     <p class="muted small">"CSV with a header row, or a JSON array of objects. Use values as {{column}} or pm.iterationData.get(\"column\")."</p>
                 </div>
-                <label class="run-check"><input type="checkbox" prop:checked=move || r.stop_on_error.get() on:change=ev_fn(leptos::ev::change, move |_| r.stop_on_error.update(|x| *x = !*x)) />" Stop run if an error occurs"</label>
+                <label class="run-check"><input type="checkbox" prop:checked=rx(move || r.stop_on_error.get()) on:change=ev_fn(leptos::ev::change, move |_| r.stop_on_error.update(|x| *x = !*x)) />" Stop run if an error occurs"</label>
                 <p class="muted small">{move || match s.active_env.get().and_then(|id| s.envs.with(|es| es.iter().find(|e| e.id == id).map(|e| e.name.clone()))) {
                     Some(n) => format!("Environment: {n}"),
                     None => "Environment: none (select one at the top right)".to_string(),
                 }}</p>
-                <button class="btn send run-btn" disabled=move || selected() == 0 on:click=ev_fn(leptos::ev::click, move |_| r.start(s))>
+                <button class="btn send run-btn" disabled=rx(move || selected() == 0) on:click=ev_fn(leptos::ev::click, move |_| r.start(s))>
                     {move || format!("Run {}", s.collection(&r.collection.get_value()).map(|c| c.name).unwrap_or_default())}
                 </button>
                 {move || (!r.results.with(|x| x.is_empty())).then(|| view! {
@@ -397,7 +397,7 @@ fn RunResults(r: Runner) -> impl IntoView {
             </div>
             <div class="subtabs">
                 {[("all", "All Tests"), ("passed", "Passed"), ("failed", "Failed"), ("skipped", "Skipped")].into_iter().map(|(k, label)| view! {
-                    <button class="subtab" class:active=move || filter.get() == k on:click=ev_fn(leptos::ev::click, move |_| filter.set(k))>
+                    <button class="subtab" class:active=rx(move || filter.get() == k) on:click=ev_fn(leptos::ev::click, move |_| filter.set(k))>
                         {label}
                         <span class="count">{move || { let (p, f, sk, _, _) = stats.get(); match k { "passed" => p, "failed" => f, "skipped" => sk, _ => p + f + sk } }}</span>
                     </button>

@@ -1,5 +1,5 @@
 //! Re-sync a collection from its OpenAPI / Swagger link: a summary first, then the write.
-use crate::util::ev_fn;
+use crate::util::{ev_fn, rx, When};
 use crate::api;
 use crate::store::*;
 use crate::util::ago;
@@ -67,8 +67,8 @@ pub fn ResyncDialog(id: String) -> impl IntoView {
             <form class="field" on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); check() })>
                 <span>"OpenAPI / Swagger link"</span>
                 <div class="inline">
-                    <input placeholder="https://api.example.com/openapi.json, or its Swagger UI page" prop:value=move || url.get() on:input=ev_fn(leptos::ev::input, move |ev| url.set(event_target_value(&ev))) />
-                    <button class="btn" type="submit" disabled=move || busy.get() || url.with(|u| u.trim().is_empty())>"Check"</button>
+                    <input placeholder="https://api.example.com/openapi.json, or its Swagger UI page" prop:value=rx(move || url.get()) on:input=ev_fn(leptos::ev::input, move |ev| url.set(event_target_value(&ev))) />
+                    <button class="btn" type="submit" disabled=rx(move || busy.get() || url.with(|u| u.trim().is_empty()))>"Check"</button>
                 </div>
             </form>
             {move || (synced.get() > 0).then(|| view! { <p class="muted small">{format!("Last synced {}", ago(synced.get()))}</p> })}
@@ -84,7 +84,7 @@ pub fn ResyncDialog(id: String) -> impl IntoView {
                         {group("New endpoints", added, "merge-added")}
                         {group("Changed in the spec", changed, "")}
                         {has_changed.then(|| view! {
-                            <label class="check"><input type="checkbox" prop:checked=move || update.get() on:change=ev_fn(leptos::ev::change, move |ev| update.set(event_target_checked(&ev))) />
+                            <label class="check"><input type="checkbox" prop:checked=rx(move || update.get()) on:change=ev_fn(leptos::ev::change, move |ev| update.set(event_target_checked(&ev))) />
                                 " Update the changed requests too (method, URL, params, headers and body; their examples, scripts and docs stay)"</label>
                         })}
                         {group("No longer in the spec (kept)", missing, "muted")}
@@ -96,7 +96,7 @@ pub fn ResyncDialog(id: String) -> impl IntoView {
         <div class="modal-foot">
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Cancel"</button>
             <button class="btn primary" on:click=ev_fn(leptos::ev::click, apply)
-                disabled=move || busy.get() || !plan.with(|p| matches!(p, Some(Ok(v)) if ["added", "new_variables"].iter().any(|k| v[*k].as_array().is_some_and(|a| !a.is_empty())) || (update.get() && v["changed"].as_array().is_some_and(|a| !a.is_empty()))))>"Re-sync"</button>
+                disabled=rx(move || busy.get() || !plan.with(|p| matches!(p, Some(Ok(v)) if ["added", "new_variables"].iter().any(|k| v[*k].as_array().is_some_and(|a| !a.is_empty())) || (update.get() && v["changed"].as_array().is_some_and(|a| !a.is_empty())))))>"Re-sync"</button>
         </div>
     }
 }
@@ -175,14 +175,14 @@ pub fn ShareDialog(id: String) -> impl IntoView {
             {(!can).then(|| view! { <p class="muted small">"Editors of this collection can make or revoke the link."</p> })}
         </div>
         <div class="modal-foot">
-            <Show when=move || can && token.with(|t| t.is_some())>
-                <button class="btn danger" disabled=move || busy.get() on:click=ev_fn(leptos::ev::click, revoke)>"Revoke link"</button>
-            </Show>
+            <When when=rx(move || can && token.with(|t| t.is_some()))>
+                <button class="btn danger" disabled=rx(move || busy.get()) on:click=ev_fn(leptos::ev::click, revoke)>"Revoke link"</button>
+            </When>
             <span class="spacer"></span>
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Close"</button>
-            <Show when=move || can && token.with(|t| t.is_none())>
-                <button class="btn primary" disabled=move || busy.get() on:click=ev_fn(leptos::ev::click, make)>"Create link"</button>
-            </Show>
+            <When when=rx(move || can && token.with(|t| t.is_none()))>
+                <button class="btn primary" disabled=rx(move || busy.get()) on:click=ev_fn(leptos::ev::click, make)>"Create link"</button>
+            </When>
         </div>
     }
 }
@@ -255,28 +255,28 @@ pub fn MockDialog(id: String) -> impl IntoView {
                         </div>
                         <p class="small">"To call it from your requests, set " <code>"baseUrl"</code> " to the mock URL in an environment"
                             {if has_base { "." } else { " and use {{baseUrl}} at the start of the request URLs." }}</p>
-                        <Show when=move || can>
+                        <When when=rx(move || can)>
                             {
                                 let u = u3.clone();
                                 view! { <button class="btn small" on:click=ev_fn(leptos::ev::click, move |_| {
                                     s.create_env_with(format!("{} (mock)", env_name.get_value()), vec![KV { key: "baseUrl".into(), value: u.clone(), enabled: true, ..Default::default() }]);
                                 })>"Create an environment with baseUrl = mock URL"</button> }
                             }
-                        </Show>
+                        </When>
                     }.into_any()
                 }
                 (true, None) => view! { <p>"No mock server yet."</p> }.into_any(),
             }}
         </div>
         <div class="modal-foot">
-            <Show when=move || can && token.with(|t| t.is_some())>
-                <button class="btn danger" disabled=move || busy.get() on:click=ev_fn(leptos::ev::click, remove)>"Delete mock server"</button>
-            </Show>
+            <When when=rx(move || can && token.with(|t| t.is_some()))>
+                <button class="btn danger" disabled=rx(move || busy.get()) on:click=ev_fn(leptos::ev::click, remove)>"Delete mock server"</button>
+            </When>
             <span class="spacer"></span>
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Close"</button>
-            <Show when=move || can && token.with(|t| t.is_none())>
-                <button class="btn primary" disabled=move || busy.get() on:click=ev_fn(leptos::ev::click, make)>"Create mock server"</button>
-            </Show>
+            <When when=rx(move || can && token.with(|t| t.is_none()))>
+                <button class="btn primary" disabled=rx(move || busy.get()) on:click=ev_fn(leptos::ev::click, make)>"Create mock server"</button>
+            </When>
         </div>
     }
 }
