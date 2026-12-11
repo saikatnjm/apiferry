@@ -63,18 +63,6 @@ def tty(name, lines):
     return f'<pre class="tty" data-term="{name}">' + "\n".join(out) + "\n" + PROMPT + "</pre>"
 
 
-def bench_block(k, title, unit, d, attr=""):
-    """One block of the hero terminal: a title and one row per app. site.js writes each row's text and bar."""
-    rows = "\n".join(f'<span class="l {"t-us" if us else "t-them"}" data-row="{k}:{n}:{unit}:{d}">  {n.lower():<9} {"— " + unit:>8}  <i class="tb"></i></span>' for n, us in APPS)
-    return f'<span{attr}><span class="l t-hl">  {title}</span>\n{rows}\n\n</span>'
-
-
-HERO_TTY = ('<pre class="tty" data-term="hero"><span class="l p">❯ apiferry-bench --same-pc</span>\n'
-            '<span class="l dim">  Postman 11.71.7 · Insomnia 13.5.0 · Apiferry 0.1.0</span>\n\n'
-            + bench_block("disk", "installed size", "MB", 0) + bench_block("idle", "memory at idle", "MB", 0) + bench_block("cpu", "CPU while idle", "%", 1, ' data-all="cpu"')
-            + "\n".join(f'<span class="l ok" data-sum="{k}:{w}">  ✓ {"—×":>4} {w}</span>' for k, w in [("disk", "smaller"), ("idle", "lighter"), ("ready", "faster to ready")])
-            + "\n" + PROMPT + "</pre>")
-
 SETUP_TTY = tty("setup", [
     ("p", "❯ ./apiferry-server"), None,
     ("", "  Apiferry server 0.1.0"),
@@ -104,6 +92,26 @@ def charts(keys):
         cards += (f'<div class="card chart hud rv" data-k="{k}"><h3>{title}</h3><p class="hint">{hint}</p>{bars}'
                   f'<p class="x">Apiferry: <b class="grad" data-x="{k}">—×</b> {"faster" if k == "ready" else "less"} than the next best</p></div>')
     return f'<div class="charts">{cards}</div>'
+
+
+def board():
+    """The home page's benchmark board: installed size drawn to scale (square areas), then the ratio and
+    bars for memory, CPU and start-up. site.js sizes the squares (--q) and bars (--w) from data.js."""
+    def sq(n, us):
+        return (f'<div class="blk{" us" if us else ""}"><i data-sq="disk:{n}"></i><b>{n}</b>'
+                f'<span><span data-v="disk:{n}:0">—</span> MB</span></div>')
+    def vs(k, what):
+        _, _, d = CHARTS[k]
+        bars = "".join(f'<div class="bar{" us" if us else ""}"><span class="n">{n}</span><span class="rail"><i class="b" data-w="{k}:{n}"></i></span><span class="v" data-v="{k}:{n}:{d}">—</span></div>' for n, us in APPS)
+        unit = {"idle": "MB", "cpu": "% CPU", "ready": "s"}[k]
+        return (f'<div class="vs" data-k="{k}"><div class="vs-h"><p class="x grad" data-x="{k}" data-cu>—×</p>'
+                f'<p class="k">{what}<small>{unit}, lower is better</small></p></div>{bars}</div>')
+    blocks = "".join(sq(n, us) for n, us in APPS)
+    return (f'<div class="board term hud rv"><div class="tbar">{LED}<b>apiferry-bench --same-pc</b><span>Postman 11.71.7 · Insomnia 13.5.0 · Apiferry 0.1.0 · real measurements</span></div>'
+            f'<div class="board-grid"><div class="scale"><p class="lab">installed size · drawn to scale</p>'
+            f'<p class="x grad" data-x="disk" data-cu>—×</p><p class="k">smaller than Postman, the lighter of the two</p>'
+            f'<div class="blocks">{blocks}</div></div>'
+            f'<div class="vs-list">{vs("idle", "less memory at idle")}{vs("cpu", "less CPU while idle")}{vs("ready", "faster to a usable window")}</div></div></div>')
 
 
 def race(caption):
@@ -141,35 +149,6 @@ def stack(us, title, layers, status):
             f'<ul class="tree">{rows}</ul><p class="sbar"><b>{"RUST" if us else "ELECTRON"}</b>{status}</p></div>')
 
 
-MORE = '''
-  <section>
-    ''' + head("go deeper", 'Compare it <span class="grad">yourself.</span>') + '''
-    <div class="morelinks">
-      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
-      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
-      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
-      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
-    </div>
-  </section>'''
-
-GET = '''
-  <section id="get">
-    ''' + head("free. really.", 'Try it in <span class="grad">one command.</span>') + '''
-    <div class="setup">
-      <div class="term hud rv"><div class="tbar">''' + LED + '''<b>~/apiferry</b></div>''' + SETUP_TTY + '''</div>
-      <div class="rv">
-        <ul class="pts">
-          <li><b>Alone?</b> Run it on your own PC. Nothing leaves your machine.</li>
-          <li><b>Team?</b> Run it on any box, even a Raspberry Pi, and invite people with a link.</li>
-          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
-          <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
-        </ul>
-        <div class="cta"><a class="btn primary" href="install.html">Install guide</a><a class="btn" href="connect.html">Connect to a server</a><a class="btn" href="[[REPO]]">Star on GitHub</a><a class="btn" href="[[REPO]]/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="[[REPO]]/blob/main/docs/single-user.md">Use it alone</a></div>
-      </div>
-    </div>
-  </section>'''
-
-
 DL = REPO + "/releases/latest/download/"
 OS_ICON = {
     "windows": '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M3 5.5 10.5 4.5v6.6H3zM11.5 4.4 21 3v8.1h-9.5zM3 12.1h7.5v6.5L3 17.6zM11.5 12.1H21V21l-9.5-1.3z"/></svg>',
@@ -191,6 +170,42 @@ def downloads(kind="home"):
             f'<span data-os="linux"><a href="{DL}Apiferry-linux-x86_64.deb" download>.deb (Ubuntu, Mint, Debian)</a></span>')
     return (f'<div class="dls" id="downloads"><p class="dl-h">Desktop app · free</p><div class="dlrow">{btns}</div>'
             f'<p class="small dlmore">Also: {more}<a href="{REL}">Other downloads (all releases)</a></p></div>')
+
+
+MORE = '''
+  <section>
+    ''' + head("go deeper", 'Compare it <span class="grad">yourself.</span>') + '''
+    <div class="morelinks">
+      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
+      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
+      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
+    </div>
+  </section>'''
+
+# the home page's last section also carries the downloads and the install command
+GET_HOME_DL = ('''<div class="rv getdl">''' + downloads() + '''
+      <pre class="cmd">curl -fsSL [[SITE_URL]]install.sh | sh</pre>
+      <p class="small">Installs the server on Linux and macOS. <a href="install.html">Windows, macOS and Docker →</a></p>
+    </div>
+    ''')
+
+GET = '''
+  <section id="get">
+    ''' + head("free. really.", 'Try it in <span class="grad">one command.</span>') + '''
+    <div class="setup">
+      <div class="term hud rv"><div class="tbar">''' + LED + '''<b>~/apiferry</b></div>''' + SETUP_TTY + '''</div>
+      <div class="rv">
+        <ul class="pts">
+          <li><b>Alone?</b> Run it on your own PC. Nothing leaves your machine.</li>
+          <li><b>Team?</b> Run it on any box, even a Raspberry Pi, and invite people with a link.</li>
+          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
+        </ul>
+        <div class="cta"><a class="btn primary" href="install.html">Install guide</a><a class="btn" href="connect.html">Connect to a server</a><a class="btn" href="[[REPO]]">Star on GitHub</a><a class="btn" href="[[REPO]]/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="[[REPO]]/blob/main/docs/single-user.md">Use it alone</a></div>
+      </div>
+    </div>
+  </section>'''
 
 
 def ostabs(group, tabs):
@@ -256,26 +271,18 @@ def page(file, title, desc, body, num=True):
 page("index.html", "Apiferry — open-source Postman alternative, written in Rust",
      "Apiferry is a free, open-source, self-hosted Postman alternative with a Postman-style interface, written in Rust. 50x smaller and 13x less idle CPU than Postman, measured on the same PC.",
      '''
-  <header class="hero2">
-    <div>
-      <p class="eyebrow">open-source Postman alternative · written in Rust · free</p>
-      <h1>The API client you already know.<br><span class="grad">Rewritten in Rust.</span></h1>
-      <p class="lead">A Postman-style interface you already know how to use: collections, folders, environments, <code>{{variables}}</code> and the same shortcuts. Your Postman habits work on day one. It just weighs <b data-x="disk">—×</b> less on disk and starts before you finish blinking.</p>
-      <div class="cta"><a class="btn primary" href="install.html">Install it free</a><a class="btn" href="benchmarks.html">See every number →</a></div>
-      ''' + downloads() + '''
-      <pre class="cmd">curl -fsSL [[SITE_URL]]install.sh | sh</pre>
-      <p class="small">Installs the server on Linux and macOS. <a href="install.html">Windows, macOS and Docker →</a></p>
-      <ul class="badges"><li>MIT</li><li>Rust</li><li>self-hosted</li><li>no telemetry</li></ul>
-    </div>
-    <div class="term hud"><div class="tbar">''' + LED + '''<b>apiferry-bench</b><span>same PC · real measurements</span></div>''' + HERO_TTY + '''</div>
+  <header class="hero3">
+    <a class="pill" href="why-rust.html">''' + LED + '''<b>100% Rust</b><span>no Electron · no bundled Chromium · no garbage collector</span><em>Why it matters →</em></a>
+    <h1>The API client you already know.<br><span class="grad">Rewritten in Rust.</span></h1>
+    <p class="lead">Postman's layout, shortcuts and <code>pm.*</code> scripts, in a <b><span data-v="disk::0">—</span> MB</b> app that starts before you finish blinking. Same habits. A fraction of the weight.</p>
+    <div class="cta"><a class="btn primary big" id="dl-main" href="install.html">Download free</a><a class="btn big" href="#bench">See the numbers ↓</a></div>
+    <p class="small">Free and open source · MIT · Windows, macOS and Linux · <a href="install.html">Self-host it for your team</a></p>
   </header>
 
-  <div class="multis">
-    ''' + multi("disk", "disk", "smaller install<br>" + v("disk") + " MB vs " + v("disk", "Postman") + " MB (Postman)") + '''
-    ''' + multi("memory", "idle", "less memory at idle<br>" + v("idle") + " MB vs " + v("idle", "Postman") + " MB (Postman)") + '''
-    ''' + multi("cpu", "cpu", "less CPU while idle<br>easier on fans and laptop batteries") + '''
-    ''' + multi("startup", "ready", "faster to a usable window<br>" + v("ready", "", 1) + " s vs " + v("ready", "Postman", 1) + " s (Postman)") + '''
-  </div>
+  <section id="bench" class="first">
+    ''' + board() + '''
+    <p class="small machine rv" data-machine>—</p>
+  </section>
 
   <section id="race">
     ''' + head("live replay · real timings", 'Cold start, same PC, <span class="grad">side by side.</span>', "Launch until the app is up and has settled, replayed at real speed. Median of three launches each.") + '''
@@ -283,32 +290,22 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
   </section>
 
   <section>
-    ''' + head('"Postman already does all this. Why switch?"', 'Same habits. <span class="grad">None of the weight.</span>') + '''
-    <div class="reasons">
-      <div class="reason rv"><p class="big grad" data-x="idle" data-cu>—×</p><h3>Leave it open all day</h3><p>Less memory, near-zero CPU at idle. No fans spinning because an API client is open in the background.</p></div>
-      <div class="reason rv"><p class="big grad">∞</p><h3>Your whole team, free</h3><p>Unlimited members, teams and workspaces on your own server. Add people by email or a link. No seats, no plans, no vendor cloud.</p></div>
-      <div class="reason rv"><p class="big grad">0</p><h3>Lines of script for the usual stuff</h3><p>Click a token in the response and it becomes a variable. Import any API docs link. Your old <code>pm.environment.set</code> lines still work.</p></div>
-      <div class="reason rv"><p class="big grad">0</p><h3>Things to relearn</h3><p>A Postman-style layout with the same names and shortcuts. Export from Postman, drop the file in, carry on.</p></div>
-      <div class="reason rv"><p class="big grad"><span data-v="disk::0">—</span> MB</p><h3>Runs on any PC</h3><p>Old office laptops included. The team server is happy on a Raspberry Pi or the smallest VPS. Teammates can even use it from a browser tab, with nothing to install.</p></div>
-      <div class="reason rv"><p class="big grad">100%</p><h3>Your data stays in your network</h3><p>Collections, tokens and API keys live on your own server. No vendor account, and it works on an office LAN with no internet at all.</p></div>
-      <div class="reason rv"><p class="big grad">0</p><h3>Tracking</h3><p>No analytics, no telemetry, no ads. It only talks to your own server and the APIs you call. Check the source: it's all open.</p></div>
-      <div class="reason rv"><p class="big grad">MIT</p><h3>No lock-in</h3><p>Open source and free forever. Your collections export to Postman's format any time, so you can always leave.</p></div>
-    </div>
-  </section>
-
-  <section>
-    ''' + head("memory · disk · CPU · time", 'The difference, <span class="grad">at a glance.</span>') + '''
-    ''' + charts(["disk", "idle", "cpu", "ready"]) + '''
-    <p class="small machine rv" data-machine>—</p>
-  </section>
-
-  <section>
-    ''' + head("why it's this light", 'No bundled browser. <span class="grad">No garbage collector.</span>') + '''
+    ''' + head("why it's this light", 'Rust all the way down. <span class="grad">No browser inside.</span>', "Postman and Insomnia ship a private copy of Chromium and Node.js in every install. Apiferry is native Rust: it uses the web engine your system already has and frees memory the moment it is done with it.") + '''
     <div class="stacks">
       ''' + stack(False, "Postman &amp; Insomnia (Electron)", [("Private copy of Chromium", "in every install"), ("Node.js runtime", "GC heap per process"), ("Large JavaScript UI", "parsed on every start")], "<span>bundled browser</span><span>garbage collector</span>") + '''
       ''' + stack(True, "Apiferry (Rust)", [("System web engine (Tauri)", "already on your OS"), ("Native Rust, no GC", "memory freed instantly"), ("UI compiled to WebAssembly", "under 0.6 MB compressed")], "<span>no bundled browser</span><span>no garbage collector</span>") + '''
     </div>
     <p class="rv after"><a href="why-rust.html">Why Rust makes the difference →</a></p>
+  </section>
+
+  <section>
+    ''' + head('"Postman already does all this. Why switch?"', 'Same habits. <span class="grad">None of the weight.</span>') + '''
+    <div class="reasons">
+      <div class="reason rv"><p class="big grad">∞</p><h3>Your whole team, free</h3><p>Unlimited members, teams and workspaces on your own server. No seats, no plans, no vendor cloud.</p></div>
+      <div class="reason rv"><p class="big grad">0</p><h3>Things to relearn</h3><p>A Postman-style layout with the same names and shortcuts. Export from Postman, drop the file in, carry on.</p></div>
+      <div class="reason rv"><p class="big grad">100%</p><h3>Your data stays in your network</h3><p>Collections, tokens and keys live on your own server. Works on an office LAN with no internet at all.</p></div>
+      <div class="reason rv"><p class="big grad">MIT</p><h3>No lock-in, no tracking</h3><p>Open source, no telemetry. Your collections export to Postman's format any time.</p></div>
+    </div>
   </section>
 
   <section id="features">
@@ -326,7 +323,7 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
       <div class="feature rv"><h3>Built for AI</h3><p>A built-in MCP server lets Claude read, document, import and send your requests, and tell the team what it changed.</p></div>
     </div>
   </section>
-''' + MORE + GET)
+''' + MORE + GET.replace('<div class="setup">', GET_HOME_DL + '<div class="setup">', 1))
 
 # ------------------------------------------------------------------ benchmarks
 page("benchmarks.html", "Apiferry benchmarks — measured against Postman and Insomnia",

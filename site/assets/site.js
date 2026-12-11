@@ -40,6 +40,8 @@
     });
     /* [data-v="metric:App:decimals"] → the raw value */
     $$("[data-v]").forEach((el) => { const [k, n, d] = el.dataset.v.split(":"); el.textContent = fmt((n ? app(n) : us)?.[k], +d || 0); });
+    /* [data-sq="metric:App"] → --q, a square's side, so its AREA is the value (honest for sizes this far apart) */
+    $$("[data-sq]").forEach((el) => { const [k, n] = el.dataset.sq.split(":"), a = app(n), m = Math.max(...R.apps.map((b) => b[k] || 0)); el.style.setProperty("--q", a && a[k] && m ? Math.sqrt(a[k] / m) : 0); });
     /* [data-w="metric:App"] → --w, the bar length */
     $$("[data-w]").forEach((el) => { const [k, n] = el.dataset.w.split(":"); el.style.setProperty("--w", share(k, app(n))); });
 
@@ -209,6 +211,9 @@
   $$(`input.os[data-os="${mine}"]`).forEach((i) => (i.checked = true));
   // download buttons: highlight the visitor's OS and show only its extra links
   $$(".dls").forEach((d) => { d.classList.add("js"); $$(`[data-os="${mine}"]`, d).forEach((e) => e.classList.add("mine")); });
+  // the home page's main button downloads the desktop app for this OS (without script: the install guide)
+  const main = $("#dl-main"), pick = $(`.dl[data-os="${mine}"]`);
+  if (main && pick) { main.href = pick.href; main.setAttribute("download", ""); main.textContent = $("b", pick).textContent; }
 
   console.log("%c\n   _          _  __\n  /_\\  _ __  (_)/ _|___ _ _ _ _ _  _\n / _ \\| '_ \\ | |  _/ -_) '_| '_| || |\n/_/ \\_\\ .__/ |_|_| \\___|_| |_|  \\_, |\n      |_|                       |__/\n   (\\_/)  slow sloth, fast client  🦀\n   (o.o)  https://buymeacoffee.com/njmsaikat\n", "color:#22d3ee;font-family:monospace");
 })();
