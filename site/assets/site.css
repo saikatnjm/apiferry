@@ -621,3 +621,13 @@ footer .coffee { margin-left: auto; border-left: 1px solid var(--line); }
   .fcmp { min-width: 560px; font-size: 13.5px; }
   .fcmp th[scope="row"] { min-width: 132px; max-width: 150px; font-size: 13px; }
 }
+
+/* ---------- small phones: nothing may be wider than the screen ----------
+   (a page wider than the screen makes phone browsers zoom out and leave blank space on the right) */
+html, body { overflow-x: clip; }
+.fcore { overflow: clip; overflow-clip-margin: 24px; }
+@media (max-width: 560px) {
+  .tree li { flex-wrap: wrap; row-gap: 0; }
+  .tree span:last-child { flex: 1 1 100%; padding-left: 26px; min-width: 0; }
+  .reqs span { flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
+}
