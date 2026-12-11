@@ -121,7 +121,9 @@ def board():
     blocks = "".join(sq(n, us) for n, us in APPS)
     return (f'<div class="board term hud rv" data-anim><i class="orbit" aria-hidden="true"></i><div class="tbar">{LED}<b>apiferry-bench --same-pc</b><span><span data-vers>Apiferry · Postman · Insomnia · Yaak</span> · real measurements</span></div>'
             f'<div class="board-grid"><div class="scale"><p class="lab">installed size · drawn to scale</p>'
-            f'<p class="x grad" data-x="disk" data-cu>—×</p><p class="k">smaller than <span data-best="disk">the next smallest</span>, the smallest of the others</p>'
+            f'<p class="x grad" data-x="disk:Postman" data-cu>—×</p><p class="k">smaller than Postman'
+            f'<small><span data-app="Insomnia"><b data-x="disk:Insomnia">—×</b> smaller than Insomnia</span>'
+            f'<span data-app="Yaak"> · <b data-x="disk:Yaak">—×</b> smaller than Yaak</span></small></p>'
             f'<div class="blocks">{blocks}</div></div>'
             f'<div class="vs-list">{vs("idle", "less memory at idle")}{vs("cpu", "less CPU while idle")}{vs("ready", "faster to a usable window")}</div></div></div>')
 
