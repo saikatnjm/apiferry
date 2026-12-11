@@ -32,14 +32,14 @@ Measured 2026-12-11 on the full app (commit f4398f1: team sync, `pm.*` scripts, 
 server, WebSocket / GraphQL / gRPC / MQTT / SSE), Linux x86_64, release build. Size is the file in bytes.
 Idle memory is PSS from `/proc/<pid>/smaps_rollup` 10 s after start, with the demo collection open in a
 "This computer" workspace; start-up is launch to window on screen. Each build was made from the same source,
-changing one thing at a time.
+changing one thing at a time. Memory and start-up: median of 3 launches on 2 cores (2026-12-12).
 
 | Build | Program size | Idle memory (PSS) | Start-up |
 |---|---|---|---|
-| Before: `opt-level = "s"`, fat LTO, 1 codegen unit, stripped | 18.02 MB | 79 MB (86 to 87 MB on a busier machine) | 0.10 s |
-| Built-in server without response compression | 17.07 MB (-0.95 MB) | not measured yet | not measured yet |
-| ...and `opt-level = "z"` | **15.82 MB** (-2.20 MB in total) | not measured yet | not measured yet |
-| Same settings, later source with more features (2026-12-11 evening) | **16.12 MB** | not measured yet | not measured yet |
+| Before: `opt-level = "s"`, fat LTO, 1 codegen unit, stripped | 18.02 MB | 79 MB (median of 3) | 0.10 s |
+| Built-in server without response compression | 17.07 MB (-0.95 MB) | not measured separately | not measured separately |
+| ...and `opt-level = "z"` | **15.82 MB** (-2.20 MB in total) | not measured separately | not measured separately |
+| Same settings, later source with more features (2026-12-11 evening) | **16.12 MB** | **82 MB** (median of 3) | **0.10 s** |
 
 Kept:
 

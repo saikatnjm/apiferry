@@ -26,7 +26,7 @@ and every save syncs to your whole team instantly.
 ## Install
 
 **Native Rust. No Electron. No WebView.** The desktop app is one 16 MB program that opens its window in
-0.1 s and uses about 80 MB of memory while idle ([how this was measured](docs/native-ui.md#size-and-memory)).
+0.1 s and uses about 82 MB of memory while idle ([how this was measured](docs/native-ui.md#size-and-memory)).
 
 **Desktop app**
 
