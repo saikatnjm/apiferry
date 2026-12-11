@@ -122,6 +122,21 @@ pub struct RequestData {
     /// variables (e.g. a login's token into {{token}}).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub captures: Vec<Capture>,
+    /// Saved responses ("Save as example"), as in Postman.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<Example>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Example {
+    pub name: String,
+    pub status: u16,
+    #[serde(default)]
+    pub status_text: String,
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
+    #[serde(default)]
+    pub body: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -147,6 +162,7 @@ impl Default for RequestData {
             pre_request_script: String::new(),
             test_script: String::new(),
             captures: vec![],
+            examples: vec![],
         }
     }
 }
@@ -157,6 +173,11 @@ pub struct FolderData {
     pub auth: Auth,
     #[serde(default)]
     pub description: String,
+    /// Run before / after every request in the folder (Postman's folder scripts).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pre_request_script: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub test_script: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -199,6 +220,11 @@ pub struct Collection {
     pub auth: Auth,
     #[serde(default)]
     pub variables: Vec<KV>,
+    /// Run before / after every request in the collection.
+    #[serde(default)]
+    pub pre_request_script: String,
+    #[serde(default)]
+    pub test_script: String,
     pub rev: i64,
     #[serde(default)]
     pub updated_by: String,

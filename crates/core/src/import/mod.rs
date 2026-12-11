@@ -33,6 +33,9 @@ pub struct ImportedCollection {
     pub auth: Auth,
     pub variables: Vec<KV>,
     pub items: Vec<ImportedItem>,
+    /// Collection-level scripts (Postman's collection "event"s).
+    pub pre_request_script: String,
+    pub test_script: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

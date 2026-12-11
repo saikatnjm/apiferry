@@ -230,6 +230,7 @@ fn CollectionNode(id: String) -> impl IntoView {
                 ("Duplicate", { let id = id.clone(); cb(move || s.duplicate_collection(&id)) }, false),
             ]);
         }
+        entries.push(("Run collection", { let id = id.clone(); cb(move || s.open_runner(&id, None)) }, false));
         entries.push(("Export", { let id = id.clone(); cb(move || s.export("collection", &id, &s.collection(&id).map(|c| c.name).unwrap_or_default())) }, false));
         if edit {
             entries.push(("-", cb(|| {}), false));
@@ -328,7 +329,10 @@ fn ItemNode(id: String, depth: usize, collection: String) -> AnyView {
         let name = item.with_untracked(|i| i.as_ref().map(|i| i.0.clone()).unwrap_or_default());
         let folder = is_folder();
         let mut entries = vec![];
-        if !folder {
+        if folder {
+            entries.push(("Edit", { let id = id.clone(); cb(move || s.open_folder_tab(&id)) }, false));
+            entries.push(("Run folder", { let id = id.clone(); cb(move || s.open_runner(&col.get_value(), Some(id.clone()))) }, false));
+        } else {
             entries.push(("Open in new tab", { let id = id.clone(); cb(move || s.open_item(&id, false)) }, false));
         }
         if s.can_edit() {
@@ -437,7 +441,7 @@ fn EnvironmentsPanel() -> impl IntoView {
         <div class="tree">
             <div class="row" class:selected=move || s.active_env.get().is_none() on:click=move |_| s.set_env(None)>
                 <span class="check">{move || if s.active_env.get().is_none() { "✓" } else { "" }}</span>
-                <span class="name muted">"No Environment"</span>
+                <span class="name muted">"No environment"</span>
             </div>
             <For each=move || {
                     let q = s.filter.get().to_lowercase();
@@ -507,7 +511,7 @@ fn HistoryPanel() -> impl IntoView {
     view! {
         <div class="panel-search">
             <input class="search" placeholder="Search history" prop:value=move || s.filter.get() on:input=move |ev| s.filter.set(event_target_value(&ev)) />
-            <button class="icon-btn" title="Clear all" on:click=move |_| { s.history.set(vec![]); crate::api::ls_del("af.history") }>"🗑"</button>
+            <button class="icon-btn" title="Clear all" on:click=move |_| { s.history.set(vec![]); crate::api::ls_del(&s.history_key()) }>"🗑"</button>
         </div>
         <div class="tree">
             <Show when=move || s.history.with(|h| h.is_empty())>

@@ -170,6 +170,29 @@ GET = '''
   </section>'''
 
 
+DL = REPO + "/releases/latest/download/"
+OS_ICON = {
+    "windows": '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M3 5.5 10.5 4.5v6.6H3zM11.5 4.4 21 3v8.1h-9.5zM3 12.1h7.5v6.5L3 17.6zM11.5 12.1H21V21l-9.5-1.3z"/></svg>',
+    "mac": '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9s-1.800-.8-3-.8C6.900 7.400 5.500 8.300 4.700 9.700c-1.600 2.800-.4 6.900 1.200 9.200.8 1.100 1.700 2.300 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7 2-1.100 2.800-2.200c.9-1.300 1.200-2.500 1.200-2.600-.1 0-2.400-.9-2.400-3.800zM14.100 5.800c.6-.8 1.100-1.900.9-3-.9 0-2.100.6-2.700 1.400-.6.700-1.100 1.800-1 2.900 1.100.1 2.200-.5 2.800-1.300z"/></svg>',
+    "linux": '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="m7 9 3 3-3 3M12.500 15H17"/></svg>',
+}
+
+
+def downloads(kind="home"):
+    """One-click desktop downloads. File names are stable copies made by .github/workflows/release.yml, so
+    releases/latest/download/<name> always points at the newest release. site.js highlights the visitor's OS."""
+    def b(os_, name, label, sub, file):
+        return f'<a class="dl" data-os="{os_}" href="{DL}{file}" download><span class="dli">{OS_ICON[os_]}</span><span><b>{label}</b><small>{sub}</small></span></a>'
+    btns = (b("windows", "Windows", "Download for Windows", "64-bit · .exe installer", "Apiferry-windows-x64-setup.exe")
+            + b("mac", "macOS", "Download for macOS", "Apple Silicon · .dmg", "Apiferry-macos-aarch64.dmg")
+            + b("linux", "Linux", "Download for Linux", "x86_64 · .AppImage", "Apiferry-linux-x86_64.AppImage"))
+    more = (f'<span data-os="windows"><a href="{DL}Apiferry-windows-x64.msi" download>.msi</a></span>'
+            f'<span data-os="mac"><a href="{DL}Apiferry-macos-x64.dmg" download>Intel Mac (.dmg)</a></span>'
+            f'<span data-os="linux"><a href="{DL}Apiferry-linux-x86_64.deb" download>.deb (Ubuntu, Mint, Debian)</a></span>')
+    return (f'<div class="dls" id="downloads"><p class="dl-h">Desktop app · free</p><div class="dlrow">{btns}</div>'
+            f'<p class="small dlmore">Also: {more}<a href="{REL}">Other downloads (all releases)</a></p></div>')
+
+
 def ostabs(group, tabs):
     """OS tabs that work without JavaScript: radio buttons pick the panel in CSS. site.js only preselects your OS.
     `tabs` is [(os, label, panel html)]. Put the result directly inside a .card."""
@@ -239,6 +262,7 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
       <h1>The API client you already know.<br><span class="grad">Rewritten in Rust.</span></h1>
       <p class="lead">A Postman-style interface you already know how to use: collections, folders, environments, <code>{{variables}}</code> and the same shortcuts. Your Postman habits work on day one. It just weighs <b data-x="disk">—×</b> less on disk and starts before you finish blinking.</p>
       <div class="cta"><a class="btn primary" href="install.html">Install it free</a><a class="btn" href="benchmarks.html">See every number →</a></div>
+      ''' + downloads() + '''
       <pre class="cmd">curl -fsSL [[SITE_URL]]install.sh | sh</pre>
       <p class="small">Installs the server on Linux and macOS. <a href="install.html">Windows, macOS and Docker →</a></p>
       <ul class="badges"><li>MIT</li><li>Rust</li><li>self-hosted</li><li>no telemetry</li></ul>
@@ -548,6 +572,7 @@ page("install.html", "Install Apiferry — desktop app, browser and server",
         <p><a class="btn primary" href="[[REL]]">Download the latest release</a></p></div>
     </div>
     <div class="card rv gap">
+      ''' + downloads() + '''
       ''' + ostabs("app", [
          ("windows", "Windows", '''<ol class="steps">
         <li><h3>Download</h3><p>From <a href="[[REL]]">the latest release</a>: <code>Apiferry_…_x64-setup.exe</code> (or the <code>.msi</code>).</p></li>

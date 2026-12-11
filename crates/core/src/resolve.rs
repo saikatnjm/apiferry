@@ -4,7 +4,7 @@ use base64::Engine;
 use std::collections::HashMap;
 
 /// Variable scopes, highest priority first (environment beats collection, as in Postman).
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Vars {
     map: HashMap<String, String>,
 }
@@ -42,6 +42,18 @@ impl Vars {
 
     pub fn remove(&mut self, key: &str) {
         self.map.remove(key);
+    }
+
+    /// Every variable name with a value (not the dynamic `$…` ones), sorted.
+    pub fn names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.map.keys().cloned().collect();
+        v.sort();
+        v
+    }
+
+    /// The stored value, without generating dynamic ones (for hover hints).
+    pub fn peek(&self, key: &str) -> Option<&str> {
+        self.map.get(key).map(|s| s.as_str())
     }
 
     pub fn has(&self, key: &str) -> bool {
@@ -512,5 +524,56 @@ mod tests {
     fn iso() {
         assert_eq!(iso_time(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_time(1_700_000_000_123), "2023-11-14T22:13:20.123Z");
+    }
+}
+
+/// Split text into plain parts and `{{name}}` parts: (text, Some(name) for a variable).
+pub fn var_segments(s: &str) -> Vec<(String, Option<String>)> {
+    let mut out = vec![];
+    let mut rest = s;
+    while let Some(i) = rest.find("{{") {
+        match rest[i + 2..].find("}}") {
+            Some(j) => {
+                if i > 0 {
+                    out.push((rest[..i].to_string(), None));
+                }
+                let name = rest[i + 2..i + 2 + j].trim().to_string();
+                out.push((rest[i..i + 4 + j].to_string(), Some(name)));
+                rest = &rest[i + 4 + j..];
+            }
+            None => break,
+        }
+    }
+    if !rest.is_empty() {
+        out.push((rest.to_string(), None));
+    }
+    out
+}
+
+/// When the caret is inside an unfinished `{{name`, the byte where `{{` starts and what is typed.
+pub fn open_var_at(text: &str, caret: usize) -> Option<(usize, String)> {
+    let before = text.get(..caret)?;
+    let start = before.rfind("{{")?;
+    let typed = &before[start + 2..];
+    if typed.contains("}}") || typed.chars().any(|c| c.is_whitespace() || c == '{' || c == '}') {
+        return None;
+    }
+    Some((start, typed.to_string()))
+}
+
+#[cfg(test)]
+mod var_ui_tests {
+    use super::*;
+    #[test]
+    fn segments_and_open_var() {
+        let s = var_segments("https://{{host}}/u/{{ id }}?x=1");
+        assert_eq!(s.len(), 5);
+        assert_eq!(s[1], ("{{host}}".to_string(), Some("host".to_string())));
+        assert_eq!(s[3], ("{{ id }}".to_string(), Some("id".to_string())));
+        assert_eq!(var_segments("a {{b"), vec![("a {{b".to_string(), None)]);
+        assert_eq!(open_var_at("x/{{ba", 6), Some((2, "ba".into())));
+        assert_eq!(open_var_at("x/{{ba}}", 8), None);
+        assert_eq!(open_var_at("{{a}} {{", 8), Some((6, String::new())));
+        assert_eq!(open_var_at("{{a b", 5), None);
     }
 }

@@ -98,7 +98,7 @@ pub fn import(v: &Value) -> Result<ImportResult, String> {
             .filter_map(|r| match s(r, "_type").as_str() {
                 "request_group" => Some(ImportedItem {
                     name: s(r, "name"),
-                    data: ItemData::Folder(FolderData { auth: auth(r.get("authentication")), description: s(r, "description") }),
+                    data: ItemData::Folder(FolderData { auth: auth(r.get("authentication")), description: s(r, "description"), ..Default::default() }),
                     children: children(&s(r, "_id"), res, depth + 1),
                 }),
                 "request" => {
@@ -128,6 +128,7 @@ pub fn import(v: &Value) -> Result<ImportResult, String> {
                             pre_request_script: s(r, "preRequestScript"),
                             test_script: s(r, "afterResponseScript"),
                             captures: vec![],
+                            examples: vec![],
                         }),
                         children: vec![],
                     })
@@ -154,6 +155,7 @@ pub fn import(v: &Value) -> Result<ImportResult, String> {
             auth: Auth::None,
             variables,
             items: children(&ws_id, res, 0),
+            ..Default::default()
         });
     }
     if out.collections.is_empty() && out.environments.is_empty() {
@@ -182,7 +184,7 @@ fn v5_items(list: &[Value], depth: u32) -> Vec<ImportedItem> {
             if r.get("children").is_some() || r.get("url").is_none() && r.get("method").is_none() {
                 ImportedItem {
                     name: name_or(r, "Folder"),
-                    data: ItemData::Folder(FolderData { auth: auth(r.get("authentication")), description: s(r, "description") }),
+                    data: ItemData::Folder(FolderData { auth: auth(r.get("authentication")), description: s(r, "description"), ..Default::default() }),
                     children: v5_items(arr(r, "children"), depth + 1),
                 }
             } else {
@@ -207,6 +209,7 @@ fn v5_items(list: &[Value], depth: u32) -> Vec<ImportedItem> {
                         pre_request_script: r.pointer("/scripts/preRequest").and_then(|x| x.as_str()).unwrap_or("").into(),
                         test_script: r.pointer("/scripts/afterResponse").and_then(|x| x.as_str()).unwrap_or("").into(),
                         captures: vec![],
+                        examples: vec![],
                     }),
                     children: vec![],
                 }
@@ -234,6 +237,7 @@ pub fn import_v5(v: &Value) -> Result<ImportResult, String> {
             auth: Auth::None,
             variables,
             items: v5_items(arr(v, "collection"), 0),
+            ..Default::default()
         });
     } else if !variables.is_empty() {
         out.environments.insert(0, ImportedEnvironment { name: name_or(v, "Base environment"), variables });

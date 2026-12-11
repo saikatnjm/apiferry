@@ -172,7 +172,7 @@ pub fn import(spec: &Value, source_url: Option<&str>) -> Result<ImportResult, St
     let warnings = audit(spec, swagger2, &base_url);
     Ok(ImportResult {
         format: if swagger2 { "Swagger 2.0" } else { "OpenAPI 3" },
-        collections: vec![ImportedCollection { name: title, description, auth, variables, items }],
+        collections: vec![ImportedCollection { name: title, description, auth, variables, items, ..Default::default() }],
         environments: vec![],
         warnings,
     })

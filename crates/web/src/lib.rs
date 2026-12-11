@@ -6,6 +6,8 @@ mod editors;
 mod modals;
 mod request;
 mod scripts;
+mod runner;
+mod cookies;
 mod sidebar;
 mod store;
 mod updates;

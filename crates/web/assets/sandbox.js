@@ -9,7 +9,7 @@ self.onmessage = function (e) {
 };
 
 function run(input) {
-  var out = { tests: [], logs: [], vars: { environment: {}, collection: {}, globals: {} }, request: null, error: null };
+  var out = { tests: [], logs: [], vars: { environment: {}, collection: {}, globals: {}, local: {} }, request: null, error: null };
   var pending = [];
 
   // ---------- variables ----------
@@ -36,8 +36,8 @@ function run(input) {
   var environment = Scope("environment", v.environment, true);
   var collectionVariables = Scope("collection", v.collection, true);
   var globals = Scope("globals", v.globals, true);
-  var local = Scope("local", {}, false);
-  var iterationData = Scope("data", {}, false);
+  var local = Scope("local", v.local, true);
+  var iterationData = Scope("data", v.data, false);
   function lookup(k) {
     var scopes = [local, iterationData, environment, collectionVariables, globals];
     for (var i = 0; i < scopes.length; i++) if (scopes[i].has(k)) return scopes[i].get(k);
@@ -291,10 +291,10 @@ function run(input) {
   var pm = {
     environment: environment, collectionVariables: collectionVariables, globals: globals, variables: variables, iterationData: iterationData,
     request: request, response: res, test: test, expect: expect, sendRequest: sendRequest,
-    info: { eventName: input.phase === "test" ? "test" : "prerequest", requestName: request.name, requestId: (input.info || {}).requestId || "", iteration: 0, iterationCount: 1 },
+    info: { eventName: input.phase === "test" ? "test" : "prerequest", requestName: request.name, requestId: (input.info || {}).requestId || "", iteration: (input.info || {}).iteration || 0, iterationCount: (input.info || {}).iterationCount || 1 },
     cookies: { get: function (k) { var c = (res && res.headers.get("set-cookie")) || ""; var m = new RegExp("(?:^|[;,]\\s*)" + k + "=([^;]*)").exec(c); return m ? m[1] : undefined; }, has: function (k) { return pm.cookies.get(k) !== undefined; } },
     visualizer: { set: function () { con.info("pm.visualizer isn't supported yet."); } },
-    execution: { skipRequest: function () { out.skip = true; }, setNextRequest: function (n) { out.next = n; } },
+    execution: { skipRequest: function () { out.skip = true; }, setNextRequest: function (n) { out.next = n === null || n === undefined ? null : String(n); } },
   };
   // Legacy Postman API (older collections still use it)
   var tests = {};
@@ -309,16 +309,23 @@ function run(input) {
   }
 
   var started = Date.now();
-  try {
-    var body = res ? res.text() : undefined;
-    var f = new Function("pm", "postman", "tests", "console", "require", "responseBody", "responseCode", "responseTime", "responseHeaders", "environment", "globals", "request", "importScripts", "self", "postMessage",
-      String(input.code || ""));
-    f(pm, postman, tests, con, req2, body, res ? { code: res.code, name: res.status } : undefined, res ? res.responseTime : undefined,
-      res ? res.headers.toObject() : undefined, environment.toObject(), globals.toObject(),
-      { url: reqUrl, method: reqMethod, headers: reqHeaders.toObject() }, undefined, undefined, undefined);
-  } catch (e) {
-    out.error = (e && e.name ? e.name + ": " : "") + (e && e.message ? e.message : String(e));
-  }
+  // Collection, folder and request scripts run one after another, as in Postman, sharing
+  // variables; an error in one doesn't stop the next.
+  var chain = Array.isArray(input.chain) ? input.chain : [{ label: "", code: input.code }];
+  var body = res ? res.text() : undefined;
+  var errors = [];
+  chain.forEach(function (sc) {
+    try {
+      var f = new Function("pm", "postman", "tests", "console", "require", "responseBody", "responseCode", "responseTime", "responseHeaders", "environment", "globals", "request", "importScripts", "self", "postMessage",
+        String(sc.code || ""));
+      f(pm, postman, tests, con, req2, body, res ? { code: res.code, name: res.status } : undefined, res ? res.responseTime : undefined,
+        res ? res.headers.toObject() : undefined, environment.toObject(), globals.toObject(),
+        { url: reqUrl, method: reqMethod, headers: reqHeaders.toObject() }, undefined, undefined, undefined);
+    } catch (e) {
+      errors.push((sc.label ? sc.label + ": " : "") + (e && e.name ? e.name + ": " : "") + (e && e.message ? e.message : String(e)));
+    }
+  });
+  if (errors.length) out.error = errors.join("\n");
   return Promise.all(pending.map(function (p) { return Promise.resolve(p).then(null, function () {}); })).then(function () {
     Object.keys(tests).forEach(function (k) { out.tests.push({ name: k, passed: !!tests[k], error: tests[k] ? null : "tests[\"" + k + "\"] is false" }); });
     if (reqChanged) out.request = { url: reqUrl, method: reqMethod, headers: reqHeaders._items().map(function (h) { return { key: h.key, value: h.value, enabled: !h.disabled }; }) };

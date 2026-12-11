@@ -141,6 +141,7 @@ fn request(r: &Value) -> ImportedItem {
             pre_request_script: s(r, "preRequestScript"),
             test_script: s(r, "testScript"),
             captures: vec![],
+            examples: vec![],
         }),
         children: vec![],
     }
@@ -151,7 +152,7 @@ fn folder(f: &Value) -> ImportedItem {
     children.extend(arr(f, "requests").iter().map(request));
     ImportedItem {
         name: s(f, "name"),
-        data: ItemData::Folder(FolderData { auth: auth(f.get("auth")), description: String::new() }),
+        data: ItemData::Folder(FolderData { auth: auth(f.get("auth")), description: String::new(), ..Default::default() }),
         children,
     }
 }
@@ -170,6 +171,7 @@ fn collection(c: &Value) -> ImportedCollection {
             .map(|v| KV::new(s(v, "key"), vars(&any_str(v.get("currentValue").filter(|x| x.as_str() != Some("")).or(v.get("initialValue")).or(v.get("value"))))))
             .collect(),
         items: f.children,
+        ..Default::default()
     }
 }
 

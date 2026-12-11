@@ -265,6 +265,7 @@ fn Workspace() -> impl IntoView {
             }
         }
         if key == "escape" {
+            s.palette.set(false);
             if !s.must_change() {
                 s.modal.set(None);
             }
@@ -280,6 +281,11 @@ fn Workspace() -> impl IntoView {
         let tab = s.active_tab_untracked();
         let req_tab = tab.filter(|t| t.kind.with_value(|k| *k == TabKind::Request));
         match (m, ev.alt_key(), key.as_str()) {
+            // Postman: Ctrl+F searches the response
+            (true, false, "f") if req_tab.is_some_and(|t| t.response.with_untracked(|r| matches!(r, Some(RespState::Done(_))))) => {
+                ev.prevent_default();
+                s.find_open.set(true);
+            }
             // Postman: Alt+Ctrl+C opens the Console
             (true, true, "c") => {
                 ev.prevent_default();
@@ -348,6 +354,14 @@ fn Workspace() -> impl IntoView {
             (true, _, "o") => {
                 ev.prevent_default();
                 s.modal.set(Some(Modal::Import));
+            }
+            (true, false, ",") => {
+                ev.prevent_default();
+                s.modal.set(Some(Modal::Settings));
+            }
+            (true, false, "k") => {
+                ev.prevent_default();
+                s.palette.set(true);
             }
             (true, _, "/") => {
                 ev.prevent_default();
@@ -515,6 +529,10 @@ fn Header() -> impl IntoView {
                 </Show>
             </div>
             <span class="spacer"></span>
+            <button class="search-box" title="Search requests, collections, environments and commands" on:click=move |_| s.palette.set(true)>
+                <span class="ico">"⌕"</span><span class="ph">"Search Apiferry"</span><kbd>"Ctrl K"</kbd>
+            </button>
+            <span class="spacer"></span>
             {move || current().map(|w| {
                 let wid = w.id.clone();
                 match w.team_id {
@@ -581,6 +599,8 @@ fn TabsBar() -> impl IntoView {
                             }
                             TabKind::Collection(_) => view! { <span class="tmethod">"📁"</span> }.into_any(),
                             TabKind::Environment(_) => view! { <span class="tmethod">"🌐"</span> }.into_any(),
+                            TabKind::Runner(..) => view! { <span class="tmethod">"▶"</span> }.into_any(),
+                            TabKind::Folder(_) => view! { <span class="tmethod">"🗀"</span> }.into_any(),
                         };
                         view! {
                             <div class="tab" class:active=move || s.active.get() == Some(t.key) class:preview=move || t.preview.get()
@@ -603,7 +623,7 @@ fn TabsBar() -> impl IntoView {
             <div class="env-select">
                 <select prop:value=move || { s.envs.track(); s.active_env.get().unwrap_or_default() }
                     on:change=move |ev| { let v = event_target_value(&ev); s.set_env(if v.is_empty() { None } else { Some(v) }) }>
-                    <option value="">"No Environment"</option>
+                    <option value="">"No environment"</option>
                     {move || s.envs.get().into_iter().map(|e| view! { <option value=e.id.clone()>{e.name.clone()}</option> }).collect_view()}
                 </select>
                 <button class="icon-btn" title="Environment quick look" disabled=move || s.active_env.get().is_none()
@@ -639,6 +659,7 @@ fn StatusBar() -> impl IntoView {
     let s = store();
     view! {
         <Show when=move || s.console_open.get()><ConsolePanel /></Show>
+        <Show when=move || s.palette.get()><Palette /></Show>
         <footer class="statusbar">
             <span class=move || if s.online.get() { "sync on" } else { "sync off" }>
                 {move || if s.online.get() { "● Synced" } else { "● Offline — reconnecting…" }}
@@ -657,6 +678,7 @@ fn StatusBar() -> impl IntoView {
                     if errors > 0 { format!("Console ({errors} ⚠)") } else { "Console".to_string() }
                 }}
             </button>
+            <button class="link small" title="Manage Cookies" on:click=move |_| s.modal.set(Some(Modal::Cookies))>"Cookies"</button>
             <button class="link small" on:click=move |_| s.modal.set(Some(Modal::Shortcuts))>"Shortcuts"</button>
             <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a>
         </footer>
@@ -716,6 +738,126 @@ fn ConsolePanel() -> impl IntoView {
                     }).collect_view().into_any()
                 }}
             </div>
+        </div>
+    }
+}
+
+/// Search everything, like Postman's search bar (Ctrl+K): requests (by name or URL), folders,
+/// collections, environments, and a few commands. ↑ ↓ Enter, Esc.
+#[component]
+fn Palette() -> impl IntoView {
+    let s = store();
+    let q = RwSignal::new(String::new());
+    let sel = RwSignal::new(0usize);
+    let input = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| if let Some(i) = input.get() { let _ = i.focus(); });
+    #[derive(Clone, PartialEq)]
+    enum Hit { Item(String), Col(String), Env(String), Cmd(&'static str) }
+    // (kind label, title, detail, method, hit)
+    let results = Memo::new(move |_| {
+        let t = q.get().trim().to_lowercase();
+        let mut out: Vec<(i32, &'static str, String, String, String, Hit)> = vec![];
+        let score = |name: &str| -> Option<i32> {
+            let n = name.to_lowercase();
+            if t.is_empty() { Some(0) } else if n.starts_with(&t) { Some(3) } else if n.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(&t)) { Some(2) } else if n.contains(&t) { Some(1) } else { None }
+        };
+        let cols = s.collections.get();
+        let col_name = |id: &str| cols.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
+        for it in s.items.get().iter() {
+            match &it.data {
+                ItemData::Request(d) => {
+                    let sc = score(&it.name).or_else(|| (!t.is_empty() && d.url.to_lowercase().contains(&t)).then_some(1));
+                    if let Some(sc) = sc { out.push((sc, "Request", it.name.clone(), format!("{} · {}", col_name(&it.collection_id), d.url), d.method.clone(), Hit::Item(it.id.clone()))) }
+                }
+                ItemData::Folder(_) => if let (Some(sc), false) = (score(&it.name), t.is_empty()) { out.push((sc, "Folder", it.name.clone(), col_name(&it.collection_id), String::new(), Hit::Item(it.id.clone()))) },
+            }
+        }
+        for c in cols.iter() {
+            if let Some(sc) = score(&c.name) { out.push((sc, "Collection", c.name.clone(), String::new(), String::new(), Hit::Col(c.id.clone()))) }
+        }
+        for e in s.envs.get().iter() {
+            if let Some(sc) = score(&e.name) { out.push((sc, "Environment", e.name.clone(), String::new(), String::new(), Hit::Env(e.id.clone()))) }
+        }
+        for (cmd, label) in [("new", "New Request"), ("import", "Import"), ("console", "Open Console"), ("cookies", "Manage Cookies"), ("settings", "Settings"), ("shortcuts", "Keyboard shortcuts")] {
+            if let Some(sc) = score(label) { out.push((sc - 1, "Command", label.to_string(), String::new(), String::new(), Hit::Cmd(cmd))) }
+        }
+        out.sort_by(|a, b| b.0.cmp(&a.0));
+        out.truncate(40);
+        out.into_iter().map(|(_, k, t, d, m, h)| (k, t, d, m, h)).collect::<Vec<_>>()
+    });
+    let pick = move |h: Hit| {
+        s.palette.set(false);
+        match h {
+            Hit::Item(id) => {
+                match s.item(&id) {
+                    Some(it) if it.data.is_folder() => {
+                        s.expand_to(&it);
+                        s.expanded.update(|e| { e.insert(id.clone()); });
+                        s.selected.set(Some(id));
+                        s.panel.set(Panel::Collections);
+                    }
+                    Some(_) => s.open_item(&id, false),
+                    None => {}
+                }
+            }
+            Hit::Col(id) => s.open_collection_tab(&id),
+            Hit::Env(id) => s.open_env_tab(&id),
+            Hit::Cmd(c) => match c {
+                "new" => s.new_request_tab(RequestData::default(), "Untitled Request"),
+                "import" => s.modal.set(Some(Modal::Import)),
+                "console" => s.console_open.set(true),
+                "cookies" => s.modal.set(Some(Modal::Cookies)),
+                "settings" => s.modal.set(Some(Modal::Settings)),
+                _ => s.modal.set(Some(Modal::Shortcuts)),
+            },
+        }
+    };
+    let list = NodeRef::<leptos::html::Ul>::new();
+    Effect::new(move |_| {
+        let i = sel.get();
+        if let Some(ul) = list.get() {
+            if let Some(el) = ul.children().item(i as u32) {
+                el.scroll_into_view_with_bool(false);
+            }
+        }
+    });
+    view! {
+        <div class="palette-backdrop" on:mousedown=move |_| s.palette.set(false)></div>
+        <div class="palette" role="dialog" aria-label="Search">
+            <input node_ref=input placeholder="Search requests, collections, environments…" prop:value=move || q.get()
+                on:input=move |ev| { q.set(event_target_value(&ev)); sel.set(0) }
+                on:keydown=move |ev: leptos::ev::KeyboardEvent| {
+                    let n = results.with_untracked(|r| r.len());
+                    match ev.key().as_str() {
+                        "ArrowDown" if n > 0 => { ev.prevent_default(); sel.update(|x| *x = (*x + 1) % n) }
+                        "ArrowUp" if n > 0 => { ev.prevent_default(); sel.update(|x| *x = (*x + n - 1) % n) }
+                        "Enter" => {
+                            ev.prevent_default();
+                            if let Some(h) = results.with_untracked(|r| r.get(sel.get_untracked()).map(|x| x.4.clone())) { pick(h) }
+                        }
+                        _ => {}
+                    }
+                } />
+            <ul class="palette-list" node_ref=list>
+                {move || {
+                    let r = results.get();
+                    if r.is_empty() {
+                        return view! { <li class="muted small empty-hit">"No matches"</li> }.into_any();
+                    }
+                    r.into_iter().enumerate().map(|(i, (kind, title, detail, method, hit))| view! {
+                        <li class:active=move || sel.get() == i on:mousemove=move |_| if sel.get_untracked() != i { sel.set(i) }
+                            on:mousedown=move |ev| { ev.prevent_default(); pick(hit.clone()) }>
+                            {if method.is_empty() {
+                                view! { <span class="kind">{kind}</span> }.into_any()
+                            } else {
+                                view! { <span class=format!("mbadge {}", method_class(&method))>{method_short(&method)}</span> }.into_any()
+                            }}
+                            <span class="title">{title}</span>
+                            <span class="detail muted">{detail}</span>
+                        </li>
+                    }).collect_view().into_any()
+                }}
+            </ul>
         </div>
     }
 }

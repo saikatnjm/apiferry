@@ -109,6 +109,18 @@ const response = {
   r = await run({ phase: "test", code: "pm.test('async', async () => { await null; pm.expect(1).to.equal(2); })", vars: {}, request: {}, response });
   check("async tests are awaited", r.tests[0] && r.tests[0].passed === false, r.tests);
 
+  console.log("collection, folder and request scripts");
+  r = await run({ phase: "test", vars: { local: { a: "1" }, data: { row: "r1" } }, request: {}, response, info: { iteration: 2, iterationCount: 5 },
+    chain: [
+      { label: "Collection", code: "pm.variables.set('fromCol', 'c'); pm.test('col test', () => {});" },
+      { label: "Folder", code: "throw new Error('boom')" },
+      { label: "", code: "pm.test('sees col var', () => pm.expect(pm.variables.get('fromCol')).to.equal('c')); pm.test('data', () => pm.expect(pm.iterationData.get('row')).to.equal('r1')); pm.test('iteration', () => pm.expect(pm.info.iteration).to.equal(2)); pm.execution.setNextRequest(null);" },
+    ] });
+  check("every script runs and shares variables", r.tests.length === 4 && r.tests.every((t) => t.passed), r.tests);
+  check("an error names its script and doesn't stop the rest", /Folder: Error: boom/.test(r.error || ""), r.error);
+  check("local variables come back", r.vars.local.fromCol === "c", r.vars);
+  check("setNextRequest(null) reports null", "next" in r && r.next === null, r.next);
+
   console.log(`\n${ok} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

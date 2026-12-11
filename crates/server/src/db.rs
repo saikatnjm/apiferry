@@ -573,6 +573,8 @@ fn collection_row(r: &Row) -> rusqlite::Result<Collection> {
         description: d.get("description").and_then(|x| x.as_str()).unwrap_or("").to_string(),
         auth: d.get("auth").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or(Auth::None),
         variables: d.get("variables").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or_default(),
+        pre_request_script: d.get("pre_request_script").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        test_script: d.get("test_script").and_then(|x| x.as_str()).unwrap_or("").to_string(),
         rev: r.get(4)?,
         updated_by: r.get(5)?,
         updated_at: r.get(6)?,
@@ -612,7 +614,15 @@ fn env_row(r: &Row) -> rusqlite::Result<Environment> {
 }
 
 pub fn collection_data(c: &Collection) -> String {
-    json!({ "description": c.description, "auth": c.auth, "variables": c.variables }).to_string()
+    let mut d = json!({ "description": c.description, "auth": c.auth, "variables": c.variables });
+    // only stored when there are any: older rows stay the same
+    if !c.pre_request_script.is_empty() {
+        d["pre_request_script"] = json!(c.pre_request_script);
+    }
+    if !c.test_script.is_empty() {
+        d["test_script"] = json!(c.test_script);
+    }
+    d.to_string()
 }
 
 pub fn snapshot(c: &Connection, workspace_id: &str) -> rusqlite::Result<Snapshot> {
@@ -707,6 +717,8 @@ pub fn insert_imported(c: &Connection, workspace_id: &str, imp: &ImportedCollect
         description: imp.description.clone(),
         auth: imp.auth.clone(),
         variables: imp.variables.clone(),
+        pre_request_script: imp.pre_request_script.clone(),
+        test_script: imp.test_script.clone(),
         rev: 1,
         updated_by: by.into(),
         updated_at: now(),

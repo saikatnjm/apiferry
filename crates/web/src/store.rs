@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Panel {
@@ -20,6 +20,10 @@ pub enum TabKind {
     Request,
     Collection(String),
     Environment(String),
+    /// Collection Runner: (collection id, folder id)
+    Runner(String, Option<String>),
+    /// A folder's settings (Overview, Authorization, Scripts).
+    Folder(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +52,10 @@ pub struct Tab {
     pub preview: RwSignal<bool>,
     /// The last run of the request's test script (Test Results).
     pub tests: RwSignal<Option<Vec<crate::scripts::TestResult>>>,
+    /// Runner tabs only.
+    pub runner: Option<crate::runner::Runner>,
+    /// The response pane shows this saved example, not a live response.
+    pub example: RwSignal<Option<String>>,
 }
 
 impl Tab {
@@ -109,6 +117,8 @@ pub enum Modal {
     Account,
     /// Code snippet of a request tab (Postman's `</>`).
     Code { tab: u64 },
+    /// The cookie jar.
+    Cookies,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -161,6 +171,36 @@ pub struct Store {
     /// The Console (as in Postman): each request sent, and what scripts logged. Newest last.
     pub console: RwSignal<Vec<ConsoleLine>>,
     pub console_open: RwSignal<bool>,
+    /// The find bar over the response body (Ctrl+F).
+    pub find_open: RwSignal<bool>,
+    /// Search everything (Ctrl+K).
+    pub palette: RwSignal<bool>,
+}
+
+/// One request to run (Send, or a step of the Collection Runner).
+pub struct Exec {
+    pub item_id: Option<String>,
+    pub name: String,
+    pub draft: RequestData,
+    /// The data file row of this iteration (pm.iterationData).
+    pub data: BTreeMap<String, String>,
+    pub iteration: usize,
+    pub iterations: usize,
+    /// No error toasts (the Runner shows errors in its results).
+    pub quiet: bool,
+}
+
+#[derive(Default)]
+pub struct ExecResult {
+    /// None when a pre-request script skipped the request.
+    pub response: Option<Result<SendResponse, String>>,
+    pub tests: Option<Vec<crate::scripts::TestResult>>,
+    pub skipped: bool,
+    pub script_error: Option<String>,
+    /// pm.execution.setNextRequest(name): Some(None) means stop.
+    pub next: Option<Option<String>>,
+    pub url: String,
+    pub draft: RequestData,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -221,6 +261,20 @@ thread_local! {
     static NEXT: RefCell<u64> = const { RefCell::new(1) };
     /// Sync bookkeeping (not reactive).
     static SYNC: RefCell<SyncState> = RefCell::new(SyncState::default());
+    /// Variable saves from scripts: key ("c:<id>"/"e:<id>") -> (a save is in flight, newest list to send).
+    static SCRIPT_SAVES: RefCell<HashMap<String, (bool, Option<Vec<KV>>)>> = RefCell::new(HashMap::new());
+}
+
+/// The variables scripts set that the server doesn't have yet (shown until saved).
+fn script_vars_pending(key: &str) -> Option<Vec<KV>> {
+    let s = store();
+    SCRIPT_SAVES.with(|m| m.borrow().contains_key(key)).then(|| {
+        match key.split_once(':') {
+            Some(("c", id)) => s.collections.with_untracked(|cs| cs.iter().find(|c| c.id == id).map(|c| c.variables.clone())),
+            Some((_, id)) => s.envs.with_untracked(|es| es.iter().find(|e| e.id == id).map(|e| e.variables.clone())),
+            None => None,
+        }
+    })?
 }
 
 #[derive(Default)]
@@ -233,6 +287,9 @@ struct SyncState {
     pending: Option<Vec<Event>>,
     /// Ids that were deleted. Ids are never reused, so a late upsert for one is stale.
     tombstones: HashSet<String>,
+    /// The workspace whose saved tabs were restored. Until then nothing may overwrite the
+    /// saved tabs (a failed first load would otherwise wipe unsaved drafts).
+    tabs_restored: Option<String>,
     last_msg: f64,
     watchdog: bool,
 }
@@ -357,6 +414,8 @@ impl Store {
             doc_saves: RwSignal::new(vec![]),
             console: RwSignal::new(vec![]),
             console_open: RwSignal::new(false),
+            find_open: RwSignal::new(false),
+            palette: RwSignal::new(false),
         }
     }
 
@@ -515,7 +574,7 @@ impl Store {
         });
     }
 
-    fn history_key(&self) -> String {
+    pub fn history_key(&self) -> String {
         format!("af.history.{}", self.me.with_untracked(|m| m.as_ref().map(|m| m.user.id.clone()).unwrap_or_default()))
     }
 
@@ -652,6 +711,11 @@ impl Store {
             return;
         }
         self.persist_tabs();
+        // ids deleted (or moved away) in the old workspace may be alive in the new one
+        sync(|st| {
+            st.tombstones.clear();
+            st.tabs_restored = None;
+        });
         self.modal.set(None);
         ls_set("af.team", &id);
         self.workspace_id.set(Some(id.clone()));
@@ -693,8 +757,10 @@ impl Store {
                     for ev in pending {
                         s.apply(ev);
                     }
-                    if restore_tabs {
+                    if restore_tabs || sync(|st| st.tabs_restored.as_ref() != Some(&tid)) {
                         s.restore_tabs();
+                        sync(|st| st.tabs_restored = Some(tid.clone()));
+                        s.persist_tabs();
                     } else {
                         s.after_resync();
                     }
@@ -728,6 +794,8 @@ impl Store {
         self.close_tabs_where(|k| match k {
             TabKind::Collection(id) => !cols.contains(id),
             TabKind::Environment(id) => !envs.contains(id),
+            TabKind::Runner(id, _) => !cols.contains(id),
+            TabKind::Folder(id) => self.item(id).is_none(),
             TabKind::Request => false,
         });
         if self.active_env.get_untracked().is_some_and(|e| !envs.contains(&e)) {
@@ -788,7 +856,9 @@ impl Store {
             Some("ready") => {
                 self.online.set(true);
                 // reconnected: anything could have changed while we were away
-                if sync(|st| std::mem::replace(&mut st.connected_once, true)) {
+                // First connect: changes made between the snapshot and this subscription
+                // would be missed, so reload if the snapshot already arrived.
+                if sync(|st| std::mem::replace(&mut st.connected_once, true) || st.tabs_restored.is_some()) {
                     self.resync();
                 }
                 return;
@@ -825,10 +895,17 @@ impl Store {
     /// Apply a change (from the server echo or another member) to local state.
     pub fn apply(&self, ev: Event) {
         let dead = |id: &str| sync(|st| st.tombstones.contains(id));
+        // a reply that lands after switching workspace belongs to the old one
+        let here = |wid: &str| self.workspace_id.with_untracked(|w| w.as_deref() == Some(wid));
+        let known_col = |cid: &str| self.collections.with_untracked(|cs| cs.iter().any(|c| c.id == cid));
         match ev {
-            Event::CollectionUpserted { collection, .. } => {
-                if dead(&collection.id) {
+            Event::CollectionUpserted { mut collection, .. } => {
+                if dead(&collection.id) || !here(&collection.workspace_id) {
                     return;
+                }
+                // scripts are still saving variables: keep what they set until the last save is back
+                if let Some(v) = script_vars_pending(&format!("c:{}", collection.id)) {
+                    collection.variables = v;
                 }
                 let c2 = collection.clone();
                 self.collections.update(|cs| match cs.iter_mut().find(|c| c.id == collection.id) {
@@ -868,7 +945,7 @@ impl Store {
                 });
             }
             Event::ItemsUpserted { items, .. } => {
-                let items: Vec<Item> = items.into_iter().filter(|i| !dead(&i.id) && !dead(&i.collection_id)).collect();
+                let items: Vec<Item> = items.into_iter().filter(|i| !dead(&i.id) && !dead(&i.collection_id) && known_col(&i.collection_id)).collect();
                 let mut fresh = vec![];
                 self.items.update(|is| {
                     for item in items {
@@ -891,7 +968,7 @@ impl Store {
                 }
             }
             Event::ItemUpserted { item, .. } => {
-                if dead(&item.id) || dead(&item.collection_id) {
+                if dead(&item.id) || dead(&item.collection_id) || !known_col(&item.collection_id) {
                     return;
                 }
                 let mut newer = true;
@@ -914,10 +991,14 @@ impl Store {
                 let set: HashSet<String> = ids.into_iter().collect();
                 self.items.update(|is| is.retain(|i| !set.contains(&i.id)));
                 self.orphan_tabs();
+                self.close_tabs_where(|k| matches!(k, TabKind::Folder(id) if set.contains(id)));
             }
-            Event::EnvironmentUpserted { environment, .. } => {
-                if dead(&environment.id) {
+            Event::EnvironmentUpserted { mut environment, .. } => {
+                if dead(&environment.id) || !here(&environment.workspace_id) {
                     return;
+                }
+                if let Some(v) = script_vars_pending(&format!("e:{}", environment.id)) {
+                    environment.variables = v;
                 }
                 let e2 = environment.clone();
                 self.envs.update(|es| match es.iter_mut().find(|e| e.id == environment.id) {
@@ -1003,6 +1084,10 @@ impl Store {
     fn new_tab(&self, kind: TabKind, item_id: Option<String>, name: String, req: RequestData, rev: i64) -> Tab {
         let owner = ROOT.with(|r| r.borrow().clone()).map(|o| o.child()).unwrap_or_default();
         let key = next_id();
+        let runner = match &kind {
+            TabKind::Runner(c, f) => owner.with(|| Some(crate::runner::Runner::new(self, c.clone(), f.clone()))),
+            _ => None,
+        };
         let t = owner.with(|| Tab {
             key,
             kind: StoredValue::new(kind),
@@ -1019,6 +1104,8 @@ impl Store {
             resp_section: RwSignal::new("body"),
             preview: RwSignal::new(false),
             tests: RwSignal::new(None),
+            runner,
+            example: RwSignal::new(None),
         });
         if t.kind.with_value(|k| *k == TabKind::Request) {
             let s = *self;
@@ -1083,6 +1170,20 @@ impl Store {
 
     pub fn open_collection_tab(&self, id: &str) {
         self.open_special(TabKind::Collection(id.to_string()), self.collection(id).map(|c| c.name).unwrap_or_default());
+    }
+
+    /// The Collection Runner for a collection, or one folder of it.
+    pub fn open_runner(&self, collection: &str, folder: Option<String>) {
+        let name = match folder.as_ref().and_then(|f| self.item(f)) {
+            Some(f) => format!("Runner · {}", f.name),
+            None => format!("Runner · {}", self.collection(collection).map(|c| c.name).unwrap_or_default()),
+        };
+        self.open_special(TabKind::Runner(collection.to_string(), folder), name);
+    }
+
+    pub fn open_folder_tab(&self, id: &str) {
+        let name = self.item(id).map(|i| i.name).unwrap_or_default();
+        self.open_special(TabKind::Folder(id.to_string()), name);
     }
 
     pub fn open_env_tab(&self, id: &str) {
@@ -1247,6 +1348,9 @@ impl Store {
 
     pub fn persist_tabs(&self) {
         let Some(tid) = self.workspace_id.get_untracked() else { return };
+        if sync(|st| st.tabs_restored.as_ref() != Some(&tid)) {
+            return;
+        }
         #[derive(Serialize)]
         struct Saved {
             item: Option<String>,
@@ -1259,11 +1363,14 @@ impl Store {
         let active = self.active.get_untracked();
         let list: Vec<Saved> = self.tabs.with_untracked(|ts| {
             ts.iter()
+                // a runner's results live only as long as the page
+                .filter(|t| t.kind.with_value(|k| !matches!(k, TabKind::Runner(..) | TabKind::Folder(_))))
                 .map(|t| {
                     let kind = t.kind.with_value(|k| match k {
                         TabKind::Request => "r".to_string(),
                         TabKind::Collection(id) => format!("c:{id}"),
                         TabKind::Environment(id) => format!("e:{id}"),
+                        TabKind::Runner(..) | TabKind::Folder(_) => String::new(),
                     });
                     Saved {
                         item: t.item_id.get_untracked(),
@@ -1445,8 +1552,8 @@ impl Store {
     }
 
     /// The auth a request is sent with: its own, or inherited from its folders and collection.
-    fn auth_for(&self, tab: &Tab, draft: &RequestData) -> Auth {
-        match tab.item_id.get_untracked().and_then(|id| self.item(&id)) {
+    fn auth_for(&self, item_id: Option<&str>, draft: &RequestData) -> Auth {
+        match item_id.and_then(|id| self.item(id)) {
             Some(it) => match self.collection(&it.collection_id) {
                 Some(col) => {
                     let items = self.items.get_untracked();
@@ -1461,16 +1568,67 @@ impl Store {
     /// The request as Send would build it now (variables resolved, auth applied), for snippets.
     pub fn built_request(&self, tab: &Tab) -> SendRequest {
         let draft = tab.draft.get_untracked();
+        let id = tab.item_id.get_untracked();
         let vars = untrack(|| self.vars_for(tab));
-        build_request(&draft, &self.auth_for(tab, &draft), &vars)
+        build_request(&draft, &self.auth_for(id.as_deref(), &draft), &vars)
+    }
+
+    fn env_vars(&self) -> Option<Vec<KV>> {
+        self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).map(|e| e.variables.clone())))
+    }
+
+    fn col_vars(&self, item_id: Option<&str>) -> Vec<KV> {
+        item_id.and_then(|id| self.item(id)).and_then(|it| self.collection(&it.collection_id)).map(|c| c.variables).unwrap_or_default()
     }
 
     /// The scopes a script sees, as they are now.
-    fn script_scopes(&self, tab: &Tab) -> crate::scripts::VarScopes {
+    fn script_scopes(&self, item_id: Option<&str>, local: &BTreeMap<String, String>, data: &BTreeMap<String, String>) -> crate::scripts::VarScopes {
         use crate::scripts::kv_map;
-        let env = self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).map(|e| e.variables.clone())));
-        let col = tab.item_id.get_untracked().and_then(|id| self.item(&id)).and_then(|it| self.collection(&it.collection_id)).map(|c| c.variables).unwrap_or_default();
-        crate::scripts::VarScopes { environment: env.as_deref().map(kv_map).unwrap_or_default(), collection: kv_map(&col), globals: kv_map(&self.globals()) }
+        crate::scripts::VarScopes {
+            environment: self.env_vars().as_deref().map(kv_map).unwrap_or_default(),
+            collection: kv_map(&self.col_vars(item_id)),
+            globals: kv_map(&self.globals()),
+            local: local.clone(),
+            data: data.clone(),
+        }
+    }
+
+    /// The scripts that run for a request, outermost first: collection, folders, request.
+    fn script_chain(&self, item_id: Option<&str>, own: &str, pre: bool) -> Vec<(String, String)> {
+        let mut out = vec![];
+        if let Some(it) = item_id.and_then(|id| self.item(id)) {
+            if let Some(c) = self.collection(&it.collection_id) {
+                let code = if pre { c.pre_request_script } else { c.test_script };
+                if !code.trim().is_empty() {
+                    out.push((format!("Collection \"{}\"", c.name), code));
+                }
+            }
+            let mut folders = vec![];
+            let mut cur = it.parent_id.clone();
+            while let Some(p) = cur {
+                match self.item(&p) {
+                    Some(f) => {
+                        cur = f.parent_id.clone();
+                        if let ItemData::Folder(d) = f.data {
+                            let code = if pre { d.pre_request_script } else { d.test_script };
+                            if !code.trim().is_empty() {
+                                folders.push((format!("Folder \"{}\"", f.name), code));
+                            }
+                        }
+                    }
+                    None => break,
+                }
+                if folders.len() > 64 {
+                    break;
+                }
+            }
+            folders.reverse();
+            out.extend(folders);
+        }
+        if !own.trim().is_empty() {
+            out.push((String::new(), own.to_string()));
+        }
+        out
     }
 
     fn log_script(&self, phase: &str, out: &crate::scripts::ScriptOut) {
@@ -1482,37 +1640,51 @@ impl Store {
         }
     }
 
-    async fn send_async(&self, tab: Tab, mut draft: RequestData) {
+    /// Run one request the full Postman way: pre-request script, send, test script, keep the
+    /// variables scripts set. Used by Send and by the Collection Runner.
+    pub async fn execute(&self, x: Exec) -> ExecResult {
         use crate::scripts::{run, ScriptRequest, ScriptRun};
-        let s = *self;
-        let name = tab.name.get_untracked();
-        let item_id = tab.item_id.get_untracked().unwrap_or_default();
-        let mut vars = untrack(|| self.vars_for(&tab));
-        tab.tests.set(None);
+        let Exec { item_id, name, mut draft, data, iteration, iterations, quiet } = x;
+        let id = item_id.as_deref();
+        resolve::set_clock(api::now_ms() as u64);
+        // variables of this run: data file row, then what scripts set locally (pm.variables)
+        let mut local: BTreeMap<String, String> = BTreeMap::new();
+        let mut result = ExecResult::default();
+        let base_vars = |local: &BTreeMap<String, String>| {
+            let mut v = Vars::new(self.env_vars().as_deref(), &self.col_vars(id));
+            for g in self.globals().iter().filter(|g| g.enabled && !g.key.is_empty()) {
+                v.set_default(&g.key, &g.value);
+            }
+            for (k, val) in data.iter().chain(local.iter()) {
+                v.set(k, val);
+            }
+            v
+        };
 
-        // 1. pre-request script: may set variables and change the request before it is built
-        if !draft.pre_request_script.trim().is_empty() {
-            let scopes = self.script_scopes(&tab);
+        // 1. pre-request scripts: may set variables and change the request before it is built
+        let pre = self.script_chain(id, &draft.pre_request_script, true);
+        if !pre.is_empty() {
+            let scopes = self.script_scopes(id, &local, &data);
             let out = run(ScriptRun {
                 phase: "prerequest",
-                code: &draft.pre_request_script,
+                chain: pre,
                 vars: &scopes,
                 request: ScriptRequest { method: draft.method.clone(), url: draft.url.clone(), headers: draft.headers.clone() },
                 response: None,
                 request_name: &name,
-                request_id: &item_id,
+                request_id: id.unwrap_or(""),
+                iteration,
+                iterations,
             })
             .await;
             self.log_script("Pre-request", &out);
-            if let Some(e) = &out.error {
-                s.error(format!("Pre-request script: {e}"));
+            if let (Some(e), false) = (&out.error, quiet) {
+                self.error(format!("Pre-request script: {e}"));
             }
-            for scope in [&out.vars.globals, &out.vars.collection, &out.vars.environment] {
-                for (k, v) in scope {
-                    match v {
-                        Some(v) => vars.set(k, v),
-                        None => vars.remove(k),
-                    }
+            for (k, v) in &out.vars.local {
+                match v {
+                    Some(v) => { local.insert(k.clone(), v.clone()); }
+                    None => { local.remove(k); }
                 }
             }
             if let Some(r) = &out.request {
@@ -1520,35 +1692,100 @@ impl Store {
                 draft.method = r.method.clone();
                 draft.headers = r.headers.clone();
             }
-            self.store_script_vars(&tab, &out.vars);
+            self.store_script_vars(id, &out.vars);
+            result.script_error = out.error.clone();
+            result.next = out.next.clone();
             if out.skip {
-                tab.sending.set(false);
+                result.skipped = true;
                 self.log("info", format!("{name}: skipped by pm.execution.skipRequest()"), 0);
-                return;
+                result.draft = draft;
+                return result;
             }
         }
 
         // 2. send
-        let auth = self.auth_for(&tab, &draft);
-        if let Auth::Other { kind, .. } = &auth {
+        let auth = self.auth_for(id, &draft);
+        if let (Auth::Other { kind, .. }, false) = (&auth, quiet) {
             self.error(format!("\"{kind}\" auth isn't supported yet; sending without it."));
         }
+        let vars = base_vars(&local);
         let mut req = build_request(&draft, &auth, &vars);
+        // scripts after the response see the request as sent (variables filled in)
+        let sent = ScriptRequest {
+            method: req.method.clone(),
+            url: req.url.clone(),
+            headers: req.headers.iter().map(|(k, v)| KV::new(k.clone(), v.clone())).collect(),
+        };
         let settings = self.settings.get_untracked();
         req.insecure = settings.insecure;
         req.timeout_ms = settings.timeout_ms;
+        result.url = req.url.clone();
         let line = format!("{} {}", req.method, req.url);
+        let cookie_on = !req.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("cookie"));
+        if cookie_on {
+            if let Some(c) = crate::cookies::header_for(&req.url) {
+                req.headers.push(("Cookie".into(), c));
+            }
+        }
         let res = api::send(req).await;
+        match &res {
+            Ok(r) => {
+                crate::cookies::store_from(&result.url, &r.headers);
+                self.log("request", format!("{line}  →  {} {} · {} ms · {}", r.status, r.status_text, r.time_ms, crate::util::fmt_size(r.size)), r.status)
+            }
+            Err(e) => self.log("request", format!("{line}  →  failed: {e}"), 0),
+        }
+
+        // 3. post-response scripts (Postman's "tests")
+        let post = self.script_chain(id, &draft.test_script, false);
+        if let (Ok(r), false) = (&res, post.is_empty()) {
+            let scopes = self.script_scopes(id, &local, &data);
+            let out = run(ScriptRun {
+                phase: "test",
+                chain: post,
+                vars: &scopes,
+                request: sent,
+                response: Some(r),
+                request_name: &name,
+                request_id: id.unwrap_or(""),
+                iteration,
+                iterations,
+            })
+            .await;
+            self.log_script("Post-response", &out);
+            if let (Some(e), false) = (&out.error, quiet) {
+                self.error(format!("Post-response script: {e}"));
+            }
+            self.store_script_vars(id, &out.vars);
+            if out.error.is_some() {
+                result.script_error = out.error.clone();
+            }
+            if out.next.is_some() {
+                result.next = out.next.clone();
+            }
+            result.tests = Some(out.tests);
+        }
+        result.response = Some(res);
+        result.draft = draft;
+        result
+    }
+
+    async fn send_async(&self, tab: Tab, draft: RequestData) {
+        let s = *self;
+        let name = tab.name.get_untracked();
+        tab.tests.set(None);
+        tab.example.set(None);
+        let r = self.execute(Exec { item_id: tab.item_id.get_untracked(), name: name.clone(), draft, data: BTreeMap::new(), iteration: 0, iterations: 1, quiet: false }).await;
+        let mut draft = r.draft;
+        let Some(res) = r.response else {
+            tab.sending.set(false);
+            return;
+        };
         let status = match &res {
             Ok(r) => r.status,
             Err(_) => 0,
         };
-        match &res {
-            Ok(r) => self.log("request", format!("{line}  →  {} {} · {} ms · {}", r.status, r.status_text, r.time_ms, crate::util::fmt_size(r.size)), r.status),
-            Err(e) => self.log("request", format!("{line}  →  failed: {e}"), 0),
-        }
-
-        // 3. no-code captures (Capture tab)
+        // no-code captures (Capture tab)
         let captured: Vec<(String, String)> = match &res {
             Ok(r) => draft
                 .captures
@@ -1558,28 +1795,7 @@ impl Store {
                 .collect(),
             Err(_) => vec![],
         };
-
-        // 4. test script (Postman's "Post-response")
-        if let (Ok(r), false) = (&res, draft.test_script.trim().is_empty()) {
-            let scopes = self.script_scopes(&tab);
-            let out = run(ScriptRun {
-                phase: "test",
-                code: &draft.test_script,
-                vars: &scopes,
-                request: ScriptRequest { method: draft.method.clone(), url: draft.url.clone(), headers: draft.headers.clone() },
-                response: Some(r),
-                request_name: &name,
-                request_id: &item_id,
-            })
-            .await;
-            self.log_script("Post-response", &out);
-            if let Some(e) = &out.error {
-                s.error(format!("Post-response script: {e}"));
-            }
-            self.store_script_vars(&tab, &out.vars);
-            tab.tests.set(Some(out.tests));
-        }
-
+        tab.tests.set(r.tests);
         tab.response.set(Some(match res {
             Ok(r) => RespState::Done(r),
             Err(e) => RespState::Failed(e),
@@ -1590,8 +1806,13 @@ impl Store {
         }
         // keep localStorage small: big bodies are not worth storing in history
         if let Body::Raw { text, .. } = &mut draft.body {
-            if text.len() > 32 * 1024 {
-                text.truncate(text.char_indices().nth(32 * 1024).map(|(i, _)| i).unwrap_or(text.len()));
+            const MAX: usize = 4 * 1024;
+            if text.len() > MAX {
+                let mut end = MAX;
+                while !text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                text.truncate(end);
             }
         }
         s.history.update(|h| {
@@ -1601,14 +1822,52 @@ impl Store {
         ls_set(&s.history_key(), &serde_json::to_string(&s.history.get_untracked()).unwrap_or_default());
     }
 
+    /// Save variables scripts changed, one save at a time per environment / collection, always
+    /// the newest full list: saves can't arrive out of order or undo each other.
+    fn queue_vars_save(&self, key: String, path: String, vars: Vec<KV>) {
+        let busy = SCRIPT_SAVES.with(|m| {
+            let mut m = m.borrow_mut();
+            let e = m.entry(key.clone()).or_insert((false, None));
+            e.1 = Some(vars);
+            std::mem::replace(&mut e.0, true)
+        });
+        if busy {
+            return; // the save in flight sends the newest list when it is back
+        }
+        let s = *self;
+        spawn_local(async move {
+            loop {
+                let Some(vars) = SCRIPT_SAVES.with(|m| m.borrow_mut().get_mut(&key).and_then(|e| e.1.take())) else { break };
+                let body = serde_json::json!({ "variables": vars, "force": true });
+                let res = if key.starts_with("e:") {
+                    api::put::<Environment>(&path, &body).await.map(|e| Event::EnvironmentUpserted { workspace_id: e.workspace_id.clone(), environment: e })
+                } else {
+                    api::put::<Collection>(&path, &body).await.map(|c| Event::CollectionUpserted { workspace_id: c.workspace_id.clone(), collection: c })
+                };
+                let last = SCRIPT_SAVES.with(|m| m.borrow().get(&key).is_none_or(|e| e.1.is_none()));
+                if last {
+                    SCRIPT_SAVES.with(|m| m.borrow_mut().remove(&key));
+                }
+                match res {
+                    Ok(ev) if last => s.apply(ev),
+                    Ok(_) => {}
+                    Err(e) => s.error(e.msg),
+                }
+                if last {
+                    break;
+                }
+            }
+        });
+    }
+
     /// Keep what a script set: environment (the selected one), collection variables, globals.
-    /// Quietly, like Postman: the Console says what changed.
-    fn store_script_vars(&self, tab: &Tab, ch: &crate::scripts::VarChanges) {
+    /// Quietly, like Postman: the Console says what changed. The change shows at once (the next
+    /// request of a run sees it), then is saved.
+    fn store_script_vars(&self, item_id: Option<&str>, ch: &crate::scripts::VarChanges) {
         use crate::scripts::merge_into;
         if ch.is_empty() {
             return;
         }
-        let s = *self;
         if !ch.globals.is_empty() {
             let mut g = self.globals();
             merge_into(&mut g, &ch.globals);
@@ -1620,12 +1879,9 @@ impl Store {
                     let mut vars = env.variables.clone();
                     merge_into(&mut vars, &ch.environment);
                     if vars != env.variables {
-                        spawn_local(async move {
-                            match api::put::<Environment>(&format!("/environments/{}", env.id), &serde_json::json!({ "variables": vars, "force": true })).await {
-                                Ok(e) => s.apply(Event::EnvironmentUpserted { workspace_id: String::new(), environment: e }),
-                                Err(e) => s.error(e.msg),
-                            }
-                        });
+                        let id = env.id.clone();
+                        self.envs.update(|es| if let Some(e) = es.iter_mut().find(|e| e.id == id) { e.variables = vars.clone() });
+                        self.queue_vars_save(format!("e:{id}"), format!("/environments/{id}"), vars);
                     }
                 }
                 Some(_) => self.log("warn", "pm.environment.set: you can view this workspace but not change its variables.", 0),
@@ -1633,18 +1889,15 @@ impl Store {
             }
         }
         if !ch.collection.is_empty() {
-            let col = tab.item_id.get_untracked().and_then(|id| self.item(&id)).and_then(|it| self.collection(&it.collection_id));
+            let col = item_id.and_then(|id| self.item(id)).and_then(|it| self.collection(&it.collection_id));
             match col {
                 Some(col) if self.can_edit() => {
                     let mut vars = col.variables.clone();
                     merge_into(&mut vars, &ch.collection);
                     if vars != col.variables {
-                        spawn_local(async move {
-                            match api::put::<Collection>(&format!("/collections/{}", col.id), &serde_json::json!({ "variables": vars, "force": true })).await {
-                                Ok(c) => s.apply(Event::CollectionUpserted { workspace_id: String::new(), collection: c }),
-                                Err(e) => s.error(e.msg),
-                            }
-                        });
+                        let id = col.id.clone();
+                        self.collections.update(|cs| if let Some(c) = cs.iter_mut().find(|c| c.id == id) { c.variables = vars.clone() });
+                        self.queue_vars_save(format!("c:{id}"), format!("/collections/{id}"), vars);
                     }
                 }
                 Some(_) => self.log("warn", "pm.collectionVariables.set: you can view this workspace but not change its variables.", 0),
@@ -1878,15 +2131,17 @@ impl Store {
                 }
                 ConfirmAction::CloseDirtyTab(_) => return,
             };
+            // Our own delete: its tabs close instead of showing "deleted by a teammate". Found
+            // now: the server's event can arrive before its reply and unlink them.
+            let gone: Vec<String> = match &ev {
+                Event::ItemsDeleted { ids, .. } => ids.clone(),
+                Event::CollectionDeleted { id, .. } => s.items.with_untracked(|is| is.iter().filter(|i| &i.collection_id == id).map(|i| i.id.clone()).collect()),
+                _ => vec![],
+            };
+            let keys: Vec<u64> = s.tabs.with_untracked(|ts| ts.iter().filter(|t| t.item_id.get_untracked().is_some_and(|i| gone.contains(&i))).map(|t| t.key).collect());
             match api::del(&path).await {
                 Ok(_) => {
-                    // Our own delete: close its tabs instead of showing "deleted by a teammate".
-                    let gone: Vec<String> = match &ev {
-                        Event::ItemsDeleted { ids, .. } => ids.clone(),
-                        Event::CollectionDeleted { id, .. } => s.items.with_untracked(|is| is.iter().filter(|i| &i.collection_id == id).map(|i| i.id.clone()).collect()),
-                        _ => vec![],
-                    };
-                    let keys: Vec<u64> = s.tabs.with_untracked(|ts| ts.iter().filter(|t| t.item_id.get_untracked().is_some_and(|i| gone.contains(&i))).map(|t| t.key).collect());
+                    let keys: Vec<u64> = keys.into_iter().filter(|k| s.tabs.with_untracked(|ts| ts.iter().any(|t| t.key == *k))).collect();
                     for k in keys {
                         s.close_tab_now(k);
                     }

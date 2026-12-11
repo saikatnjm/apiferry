@@ -13,6 +13,8 @@ pub fn TabBody(tab: Tab) -> impl IntoView {
         TabKind::Request => view! { <RequestView tab=tab /> }.into_any(),
         TabKind::Collection(id) => view! { <CollectionView id=id /> }.into_any(),
         TabKind::Environment(id) => view! { <EnvView id=id /> }.into_any(),
+        TabKind::Runner(..) => view! { <crate::runner::RunnerView tab=tab /> }.into_any(),
+        TabKind::Folder(id) => view! { <FolderView id=id /> }.into_any(),
     }
 }
 
@@ -43,10 +45,10 @@ fn RequestView(tab: Tab) -> impl IntoView {
         if url.trim_start().starts_with("curl ") {
             if let Some(req) = apiferry_core::import::curl::first_request(&url) {
                 draft.update(|d| {
-                    let (desc, scripts) = (d.description.clone(), (d.pre_request_script.clone(), d.test_script.clone(), d.captures.clone()));
+                    let (desc, scripts) = (d.description.clone(), (d.pre_request_script.clone(), d.test_script.clone(), d.captures.clone(), d.examples.clone()));
                     *d = req;
                     if d.description.is_empty() { d.description = desc; }
-                    (d.pre_request_script, d.test_script, d.captures) = scripts;
+                    (d.pre_request_script, d.test_script, d.captures, d.examples) = scripts;
                 });
                 store().toast("Imported the cURL command into this request");
                 return;
@@ -137,6 +139,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
                             <span class="ico">"🔔"</span>"Notify team"
                         </button>
                     </Show>
+                    <ExamplesMenu tab=tab />
                     <button class="btn" title="Code snippet" on:click=move |_| s.modal.set(Some(Modal::Code { tab: tab.key }))>
                         <span class="mono">"</>"</span>
                     </button>
@@ -164,10 +167,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
                     on:change=move |ev| { let m = event_target_value(&ev); draft.update(|d| d.method = m) }>
                     {METHODS.iter().map(|m| view! { <option value=*m class=method_class(m)>{*m}</option> }).collect_view()}
                 </select>
-                <input class="url" spellcheck="false" placeholder="Enter URL or paste text"
-                    prop:value=move || draft.with(|d| d.url.clone())
-                    on:input=move |ev| set_url(event_target_value(&ev))
-                    on:keydown=on_url_key />
+                <UrlInput tab=tab set_url=Callback::new(set_url) on_key=Callback::new(on_url_key) />
                 <RandomVars />
                 <button class="btn send" disabled=move || tab.sending.get() on:click=move |_| s.send(tab)>
                     {move || if tab.sending.get() { "Sending" } else { "Send" }}
@@ -188,9 +188,11 @@ fn RequestView(tab: Tab) -> impl IntoView {
                         {sub_tab(tab.section, "auth", move || view! { "Authorization" }.into_any())}
                         {sub_tab(tab.section, "headers", move || view! { "Headers" {count_badge(draft.with(|d| d.headers.iter().filter(|p| p.enabled && !p.key.is_empty()).count()))} }.into_any())}
                         {sub_tab(tab.section, "body", move || view! { "Body" {move || draft.with(|d| d.body != Body::None).then(|| view! { <span class="dot green"></span> })} }.into_any())}
-                        {sub_tab(tab.section, "capture", move || view! { "Capture" {count_badge(draft.with(|d| d.captures.iter().filter(|c| c.enabled && !c.var.is_empty()).count()))} }.into_any())}
                         {sub_tab(tab.section, "scripts", move || view! { "Scripts" {move || has_scripts().then(|| view! { <span class="dot green"></span> })} }.into_any())}
+                        {sub_tab(tab.section, "capture", move || view! { "Capture" {count_badge(draft.with(|d| d.captures.iter().filter(|c| c.enabled && !c.var.is_empty()).count()))} }.into_any())}
                         {sub_tab(tab.section, "docs", move || view! { "Docs" }.into_any())}
+                        <span class="spacer"></span>
+                        <button class="link small cookies-link" on:click=move |_| s.modal.set(Some(Modal::Cookies))>"Cookies"</button>
                     </div>
                     <div class="section">
                         {move || match tab.section.get() {
@@ -220,15 +222,12 @@ fn RequestView(tab: Tab) -> impl IntoView {
                                     readonly=readonly() />
                             }.into_any(),
                             "scripts" => view! {
-                                <p class="hint">"JavaScript with Postman's pm API: pm.environment.set(…), pm.test(…), pm.expect(…), pm.response.json(), console.log(…). Pre-request runs before the request is sent, Post-response after it. Results: Test Results tab; logs: Console (bottom bar)."</p>
-                                <div class="graphql">
-                                    <div class="gq-col"><div class="sub-label">"PRE-REQUEST"</div>
-                                        <CodeArea value=Signal::derive(move || draft.with(|d| d.pre_request_script.clone()))
-                                            on_change=Callback::new(move |v| draft.update(|d| d.pre_request_script = v)) readonly=readonly() /></div>
-                                    <div class="gq-col"><div class="sub-label">"POST-RESPONSE"</div>
-                                        <CodeArea value=Signal::derive(move || draft.with(|d| d.test_script.clone()))
-                                            on_change=Callback::new(move |v| draft.update(|d| d.test_script = v)) readonly=readonly() /></div>
-                                </div>
+                                <ScriptEditors
+                                    pre=Signal::derive(move || draft.with(|d| d.pre_request_script.clone()))
+                                    set_pre=Callback::new(move |v| draft.update(|d| d.pre_request_script = v))
+                                    test=Signal::derive(move || draft.with(|d| d.test_script.clone()))
+                                    set_test=Callback::new(move |v| draft.update(|d| d.test_script = v))
+                                    readonly=readonly() />
                             }.into_any(),
                             _ => view! {
                                 <div class="sub-label">"Documentation"</div>
@@ -403,11 +402,14 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                 }.into_any(),
                 Some(RespState::Done(r)) => {
                     let header_count = r.headers.len();
+                    let cookie_count = r.headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie")).count();
+                    let set_cookies: Vec<String> = r.headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie")).map(|(_, v)| v.clone()).collect();
                     let headers = r.headers.clone();
                     view! {
                         <div class="resp-bar">
                             <div class="subtabs">
                                 {sub_tab(tab.resp_section, "body", move || view! { "Body" }.into_any())}
+                                {(cookie_count > 0).then(|| sub_tab(tab.resp_section, "cookies", move || view! { "Cookies" {count_badge(cookie_count)} }.into_any()))}
                                 {sub_tab(tab.resp_section, "headers", move || view! { "Headers" {count_badge(header_count)} }.into_any())}
                                 {move || tab.tests.with(|t| t.as_ref().map(|t| {
                                     let (pass, all) = (t.iter().filter(|x| x.passed && !x.skipped).count(), t.iter().filter(|x| !x.skipped).count());
@@ -417,13 +419,36 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                 }))}
                             </div>
                             <div class="resp-meta">
-                                <span class=format!("status {}", status_class(r.status))>{format!("{} {}", r.status, r.status_text)}</span>
-                                <span class="meta">{fmt_ms(r.time_ms)}</span>
-                                <span class="meta">{fmt_size(r.size)}</span>
+                                {move || tab.example.get().map(|n| view! { <span class="example-tag" title="A saved example, not a live response">{format!("Example: {n}")}</span> })}
+                                <span class=format!("status {}", status_class(r.status)) title=status_hint(r.status)>{format!("{} {}", r.status, r.status_text)}</span>
+                                <span class="meta" title="Time from sending the request to the whole response arriving">{fmt_ms(r.time_ms)}</span>
+                                <span class="meta" title=format!("Body: {}  ·  Headers: {} ({})", fmt_size(r.size), r.headers.len(), fmt_size(r.headers.iter().map(|(k, v)| (k.len() + v.len() + 4) as u64).sum()))>{fmt_size(r.size)}</span>
+                                <Show when=move || tab.example.with(|e| e.is_none())>
+                                    <button class="btn small" title="Save this response as an example of the request (shared with the team)" on:click=move |_| save_example(tab)>"Save as example"</button>
+                                </Show>
                             </div>
                         </div>
                         {move || if tab.resp_section.get() == "tests" {
                             view! { <TestResults tab=tab /> }.into_any()
+                        } else if tab.resp_section.get() == "cookies" && cookie_count > 0 {
+                            let rows = set_cookies.clone();
+                            view! {
+                                <div class="section">
+                                    <table class="kv readonly">
+                                        <thead><tr><th>"Name"</th><th>"Value"</th><th>"Domain"</th><th>"Path"</th><th>"Expires"</th><th>"HttpOnly"</th><th>"Secure"</th></tr></thead>
+                                        <tbody>{rows.into_iter().map(|line| {
+                                            let mut parts = line.split(';');
+                                            let (n, v) = parts.next().and_then(|p| p.split_once('=')).map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).unwrap_or_default();
+                                            let (mut dom, mut path, mut exp, mut ho, mut sec) = (String::new(), String::from("/"), String::from("Session"), false, false);
+                                            for a in parts {
+                                                let (k, val) = a.split_once('=').map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).unwrap_or((a.trim().to_ascii_lowercase(), String::new()));
+                                                match k.as_str() { "domain" => dom = val, "path" => path = val, "expires" => exp = val, "max-age" => exp = format!("in {val} s"), "httponly" => ho = true, "secure" => sec = true, _ => {} }
+                                            }
+                                            view! { <tr><td>{n}</td><td>{v}</td><td>{dom}</td><td>{path}</td><td>{exp}</td><td>{if ho { "true" } else { "false" }}</td><td>{if sec { "true" } else { "false" }}</td></tr> }
+                                        }).collect_view()}</tbody>
+                                    </table>
+                                </div>
+                            }.into_any()
                         } else if tab.resp_section.get() == "headers" {
                             let headers = headers.clone();
                             view! {
@@ -445,6 +470,9 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                         </Show>
                                     </div>
                                     <span class="spacer"></span>
+                                    <Show when=move || mode() != "preview">
+                                        <FindBar />
+                                    </Show>
                                     <button class="icon-btn" title="Copy" on:click=copy>"⧉"</button>
                                     <button class="icon-btn" title="Save response to file" on:click=save_file>"⤓"</button>
                                 </div>
@@ -533,7 +561,7 @@ fn autosave_tag(saving: bool, dirty: bool, conflict: bool, online: bool) -> &'st
 /// Unsaved collection / environment edits of tabs that are not on screen.
 #[derive(Clone, PartialEq)]
 enum Draft {
-    Collection { desc: String, auth: Auth, vars: Vec<KV> },
+    Collection { desc: String, auth: Auth, vars: Vec<KV>, pre: String, test: String },
     Env { vars: Vec<KV> },
 }
 
@@ -738,22 +766,28 @@ fn CollectionView(id: String) -> impl IntoView {
     let desc = RwSignal::new(String::new());
     let auth = RwSignal::new(Auth::None);
     let vars = RwSignal::new(Vec::<KV>::new());
+    let pre = RwSignal::new(String::new());
+    let test = RwSignal::new(String::new());
     let key = StoredValue::new(format!("c:{id}"));
     // Unsaved edits survive switching tabs (the view is rebuilt per active tab).
     let loaded = StoredValue::new(false);
-    if let Some(Draft::Collection { desc: d0, auth: a0, vars: v0 }) = DRAFTS.with(|m| m.borrow_mut().remove(&key.get_value())) {
+    if let Some(Draft::Collection { desc: d0, auth: a0, vars: v0, pre: p0, test: t0 }) = DRAFTS.with(|m| m.borrow_mut().remove(&key.get_value())) {
         desc.set(d0);
         auth.set(a0);
         vars.set(v0);
+        pre.set(p0);
+        test.set(t0);
         loaded.set_value(true);
     }
-    let dirty = move || col.with(|c| c.as_ref().is_some_and(|c| c.description != desc.get() || c.auth != auth.get() || !vars.with(|v| same_vars(&c.variables, v))));
+    let dirty = move || col.with(|c| c.as_ref().is_some_and(|c| c.description != desc.get() || c.auth != auth.get() || !vars.with(|v| same_vars(&c.variables, v)) || c.pre_request_script != pre.get() || c.test_script != test.get()));
     // load (and reload when someone else saves, if we have no local edits)
     Effect::new(move |_| {
         if let Some(c) = col.get() {
             if !loaded.get_value() || !untrack(dirty) {
                 set_if_new(desc, &c.description);
                 set_if_new(auth, &c.auth);
+                set_if_new(pre, &c.pre_request_script);
+                set_if_new(test, &c.test_script);
                 if !vars.with_untracked(|v| same_vars(&c.variables, v)) {
                     vars.set(c.variables.clone());
                 }
@@ -762,7 +796,7 @@ fn CollectionView(id: String) -> impl IntoView {
             }
         }
     });
-    let body = move || serde_json::json!({ "description": desc.get(), "auth": auth.get(), "variables": vars.get() });
+    let body = move || serde_json::json!({ "description": desc.get(), "auth": auth.get(), "variables": vars.get(), "pre_request_script": pre.get(), "test_script": test.get() });
     let send = move |auto: bool| {
         let Some(c) = col.get_untracked() else { return };
         if s.workspace_untracked().is_some_and(|w| w.role.can_edit()) {
@@ -787,7 +821,7 @@ fn CollectionView(id: String) -> impl IntoView {
         if !untrack(dirty) {
             return;
         }
-        let d = Draft::Collection { desc: desc.get_untracked(), auth: auth.get_untracked(), vars: vars.get_untracked() };
+        let d = Draft::Collection { desc: desc.get_untracked(), auth: auth.get_untracked(), vars: vars.get_untracked(), pre: pre.get_untracked(), test: test.get_untracked() };
         let key = key.get_value();
         DRAFTS.with(|m| m.borrow_mut().insert(key.clone(), d.clone()));
         // Autosave doesn't wait for this tab to be shown again: an edited variable is used
@@ -813,12 +847,14 @@ fn CollectionView(id: String) -> impl IntoView {
                 <div class="crumbs"><span class="crumb current">"📁 " {move || col.with(|c| c.as_ref().map(|c| c.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
                     <Show when=dirty><span class="muted small">{move || doc_tag(saving.get())}</span></Show>
+                    <button class="btn" title="Collection Runner" on:click=move |_| if let Some(c) = col.get_untracked() { s.open_runner(&c.id, None) }>"▶ Run"</button>
                     <button class="btn save" disabled=readonly on:click=move |_| send(false)>"💾 Save"</button>
                 </div>
             </div>
             <div class="subtabs">
                 {sub_tab(section, "overview", || view! { "Overview" }.into_any())}
                 {sub_tab(section, "auth", || view! { "Authorization" }.into_any())}
+                {sub_tab(section, "scripts", move || view! { "Scripts" {move || (!pre.with(|p| p.trim().is_empty()) || !test.with(|t| t.trim().is_empty())).then(|| view! { <span class="dot green"></span> })} }.into_any())}
                 {sub_tab(section, "vars", move || view! { "Variables" {count_badge(vars.with(|v| v.len()))} }.into_any())}
             </div>
             <div class="section">
@@ -826,6 +862,11 @@ fn CollectionView(id: String) -> impl IntoView {
                     "auth" => view! {
                         <p class="hint">"Requests and folders set to \"Inherit auth from parent\" use this."</p>
                         <AuthEditor allow_inherit=false auth=Signal::derive(move || auth.get()) on_change=Callback::new(move |a| auth.set(a)) />
+                    }.into_any(),
+                    "scripts" => view! {
+                        <p class="hint">"Runs before (Pre-request) or after (Post-response) every request in this collection, ahead of folder and request scripts."</p>
+                        <ScriptEditors pre=Signal::derive(move || pre.get()) set_pre=Callback::new(move |v| pre.set(v))
+                            test=Signal::derive(move || test.get()) set_test=Callback::new(move |v| test.set(v)) readonly=readonly() />
                     }.into_any(),
                     "vars" => view! {
                         <p class="hint">"Collection variables are shared with everyone in this workspace. Environment variables with the same name take priority."</p>
@@ -1017,5 +1058,429 @@ fn TestResults(tab: Tab) -> impl IntoView {
                 }}
             </ul>
         </div>
+    }
+}
+
+/// The URL box, as in Postman: `{{variables}}` coloured (green: has a value, red: none),
+/// the values on hover, and `{{` suggests names as you type (↑ ↓, Enter or Tab, Esc).
+#[component]
+fn UrlInput(tab: Tab, set_url: Callback<String>, on_key: Callback<leptos::ev::KeyboardEvent>) -> impl IntoView {
+    use apiferry_core::resolve::{open_var_at, var_segments};
+    let s = store();
+    let draft = tab.draft;
+    let input = NodeRef::<leptos::html::Input>::new();
+    let hl = NodeRef::<leptos::html::Div>::new();
+    // (where "{{" starts, what is typed after it)
+    let ac = RwSignal::new(None::<(usize, String)>);
+    let sel = RwSignal::new(0usize);
+    let vars = Memo::new(move |_| s.vars_for(&tab));
+    let candidates = Memo::new(move |_| {
+        let Some((_, typed)) = ac.get() else { return vec![] };
+        let t = typed.to_lowercase();
+        let mut out: Vec<(String, String)> = vars.with(|v| v.names().into_iter().map(|n| { let val = v.peek(&n).unwrap_or("").to_string(); (n, val) }).collect());
+        out.extend(apiferry_core::fake::VARIABLES.iter().map(|(n, d)| (n.to_string(), d.to_string())));
+        let mut out: Vec<_> = out.into_iter().filter(|(n, _)| n.to_lowercase().contains(&t)).collect();
+        // names that start with what was typed first
+        out.sort_by_key(|(n, _)| !n.to_lowercase().starts_with(&t));
+        out.truncate(10);
+        out
+    });
+    let sync_scroll = move || {
+        if let (Some(i), Some(h)) = (input.get_untracked(), hl.get_untracked()) {
+            h.set_scroll_left(i.scroll_left());
+        }
+    };
+    let check_ac = move || {
+        let Some(i) = input.get_untracked() else { return };
+        let caret = i.selection_start().ok().flatten().unwrap_or(0) as usize;
+        // selection offsets count UTF-16 units; turn them into a byte offset
+        let text = i.value();
+        let byte = text.encode_utf16().take(caret).collect::<Vec<_>>();
+        let byte = String::from_utf16_lossy(&byte).len();
+        let next = open_var_at(&text, byte);
+        if next.as_ref().map(|x| &x.1) != ac.get_untracked().as_ref().map(|x| &x.1) {
+            sel.set(0);
+        }
+        ac.set(next);
+    };
+    let pick = move |name: String| {
+        let (Some(i), Some((start, _))) = (input.get_untracked(), ac.get_untracked()) else { return };
+        let text = i.value();
+        let caret = i.selection_start().ok().flatten().unwrap_or(0) as usize;
+        let caret = String::from_utf16_lossy(&text.encode_utf16().take(caret).collect::<Vec<_>>()).len();
+        // the caret moved away from the "{{" since the list opened
+        if caret < start + 2 || !text.is_char_boundary(caret) || open_var_at(&text, caret).is_none_or(|(st, _)| st != start) {
+            ac.set(None);
+            return;
+        }
+        let after = text[caret..].strip_prefix("}}").unwrap_or(&text[caret..]);
+        let head = format!("{}{{{{{name}}}}}", &text[..start]);
+        let new = format!("{head}{after}");
+        set_url.run(new.clone());
+        i.set_value(&new);
+        let pos = head.encode_utf16().count() as u32;
+        let _ = i.set_selection_range(pos, pos);
+        ac.set(None);
+    };
+    let keydown = move |ev: leptos::ev::KeyboardEvent| {
+        let n = candidates.with_untracked(|c| c.len());
+        if ac.get_untracked().is_some() && n > 0 {
+            match ev.key().as_str() {
+                "ArrowDown" => { ev.prevent_default(); sel.update(|x| *x = (*x + 1) % n); return }
+                "ArrowUp" => { ev.prevent_default(); sel.update(|x| *x = (*x + n - 1) % n); return }
+                "Enter" | "Tab" if !ev.ctrl_key() && !ev.meta_key() => {
+                    ev.prevent_default();
+                    let name = candidates.with_untracked(|c| c.get(sel.get_untracked()).map(|x| x.0.clone()));
+                    if let Some(name) = name { pick(name) }
+                    return;
+                }
+                "Escape" => { ac.set(None); return }
+                _ => {}
+            }
+        }
+        on_key.run(ev);
+    };
+    let hover = move || {
+        let lines: Vec<String> = draft.with(|d| var_segments(&d.url)).into_iter().filter_map(|(_, n)| n).map(|n| {
+            vars.with(|v| match v.peek(&n) {
+                Some(val) => format!("{{{{{n}}}}} = {val}"),
+                None if n.starts_with('$') && v.has(&n) => format!("{{{{{n}}}}} = a new random value each send"),
+                None => format!("{{{{{n}}}}}: no value. Select an environment or add it to the collection's variables."),
+            })
+        }).collect();
+        lines.join("\n")
+    };
+    view! {
+        <div class="url-wrap">
+            <div class="url-hl" node_ref=hl aria-hidden="true">
+                {move || draft.with(|d| var_segments(&d.url)).into_iter().map(|(text, name)| match name {
+                    Some(n) => {
+                        let ok = vars.with(|v| v.has(&n));
+                        view! { <span class=if ok { "v ok" } else { "v bad" }>{text}</span> }.into_any()
+                    }
+                    None => view! { <span>{text}</span> }.into_any(),
+                }).collect_view()}
+            </div>
+            <input class="url" spellcheck="false" placeholder="Enter URL or paste text" node_ref=input
+                title=hover
+                prop:value=move || draft.with(|d| d.url.clone())
+                on:input=move |ev| { set_url.run(event_target_value(&ev)); check_ac(); sync_scroll() }
+                on:keyup=move |ev: leptos::ev::KeyboardEvent| {
+                    sync_scroll();
+                    // caret moves change what is being completed
+                    if matches!(ev.key().as_str(), "ArrowLeft" | "ArrowRight" | "Home" | "End") { check_ac() }
+                }
+                on:click=move |_| { check_ac(); sync_scroll() }
+                on:scroll=move |_| sync_scroll()
+                on:blur=move |_| set_timeout(move || ac.set(None), std::time::Duration::from_millis(150))
+                on:keydown=keydown />
+            <Show when=move || ac.with(|a| a.is_some()) && candidates.with(|c| !c.is_empty())>
+                <ul class="var-ac" role="listbox">
+                    {move || candidates.get().into_iter().enumerate().map(|(i, (name, hint))| {
+                        let n2 = name.clone();
+                        view! {
+                            <li class:active=move || sel.get() == i role="option"
+                                on:mousedown=move |ev| { ev.prevent_default(); pick(n2.clone()) }>
+                                <span class="name">{name}</span><span class="hint">{hint}</span>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            </Show>
+        </div>
+    }
+}
+
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = window, js_name = afFind)]
+    fn af_find(q: &str, step: i32) -> Vec<u32>;
+}
+
+/// Find in the response body (Ctrl+F, Enter / Shift+Enter, Esc), like Postman's search.
+#[component]
+fn FindBar() -> impl IntoView {
+    let s = store();
+    let q = RwSignal::new(String::new());
+    let pos = RwSignal::new((0u32, 0u32));
+    let input = NodeRef::<leptos::html::Input>::new();
+    let go = move |step: i32| {
+        let r = af_find(&q.get_untracked(), step);
+        pos.set((r.first().copied().unwrap_or(0), r.get(1).copied().unwrap_or(0)));
+    };
+    Effect::new(move |_| {
+        if s.find_open.get() {
+            if let Some(i) = input.get() {
+                let _ = i.focus();
+                i.select();
+            }
+        }
+    });
+    on_cleanup(move || { let _ = af_find("", 0); });
+    view! {
+        {move || if s.find_open.get() {
+            view! {
+                <div class="find-bar">
+                    <input node_ref=input placeholder="Find in response" prop:value=move || q.get()
+                        on:input=move |ev| { q.set(event_target_value(&ev)); go(0) }
+                        on:keydown=move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
+                            "Enter" => { ev.prevent_default(); go(if ev.shift_key() { -1 } else { 1 }) }
+                            "Escape" => { ev.stop_propagation(); let _ = af_find("", 0); s.find_open.set(false) }
+                            _ => {}
+                        } />
+                    <span class="muted small count">{move || { let (c, n) = pos.get(); if q.with(|q| q.is_empty()) { String::new() } else if n == 0 { "No results".into() } else { format!("{c} of {n}") } }}</span>
+                    <button class="icon-btn" title="Previous (Shift+Enter)" on:click=move |_| go(-1)>"↑"</button>
+                    <button class="icon-btn" title="Next (Enter)" on:click=move |_| go(1)>"↓"</button>
+                    <button class="icon-btn" title="Close (Esc)" on:click=move |_| { let _ = af_find("", 0); s.find_open.set(false) }>"×"</button>
+                </div>
+            }.into_any()
+        } else {
+            view! { <button class="icon-btn" title="Find in response (Ctrl+F)" on:click=move |_| s.find_open.set(true)>"⌕"</button> }.into_any()
+        }}
+    }
+}
+
+const PRE_SNIPPETS: &[(&str, &str)] = &[
+    ("Get an environment variable", "pm.environment.get(\"variable_key\");"),
+    ("Get a collection variable", "pm.collectionVariables.get(\"variable_key\");"),
+    ("Get a global variable", "pm.globals.get(\"variable_key\");"),
+    ("Get a variable", "pm.variables.get(\"variable_key\");"),
+    ("Set an environment variable", "pm.environment.set(\"variable_key\", \"variable_value\");"),
+    ("Set a collection variable", "pm.collectionVariables.set(\"variable_key\", \"variable_value\");"),
+    ("Set a global variable", "pm.globals.set(\"variable_key\", \"variable_value\");"),
+    ("Clear an environment variable", "pm.environment.unset(\"variable_key\");"),
+    ("Add a header", "pm.request.headers.add({ key: \"X-Header\", value: \"value\" });"),
+    ("Send a request", "pm.sendRequest(\"https://postman-echo.com/get\", function (err, response) {\n    console.log(response.json());\n});"),
+];
+
+const POST_SNIPPETS: &[(&str, &str)] = &[
+    ("Status code: Code is 200", "pm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});"),
+    ("Status code: Successful POST request", "pm.test(\"Successful POST request\", function () {\n    pm.expect(pm.response.code).to.be.oneOf([201, 202]);\n});"),
+    ("Response body: Contains string", "pm.test(\"Body matches string\", function () {\n    pm.expect(pm.response.text()).to.include(\"string_you_want_to_search\");\n});"),
+    ("Response body: JSON value check", "pm.test(\"Your test name\", function () {\n    var jsonData = pm.response.json();\n    pm.expect(jsonData.value).to.eql(100);\n});"),
+    ("Response body: Is equal to a string", "pm.test(\"Body is correct\", function () {\n    pm.response.to.have.body(\"response_body_string\");\n});"),
+    ("Response headers: Content-Type header check", "pm.test(\"Content-Type is present\", function () {\n    pm.response.to.have.header(\"Content-Type\");\n});"),
+    ("Response time is less than 200ms", "pm.test(\"Response time is less than 200ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(200);\n});"),
+    ("Set an environment variable from the response", "pm.environment.set(\"token\", pm.response.json().token);"),
+    ("Set a collection variable", "pm.collectionVariables.set(\"variable_key\", \"variable_value\");"),
+    ("Get an environment variable", "pm.environment.get(\"variable_key\");"),
+    ("Log the response", "console.log(pm.response.json());"),
+];
+
+/// Scripts, laid out like Postman's: Pre-request / Post-response on the left, the editor,
+/// and Snippets on the right (click one to add it).
+#[component]
+pub fn ScriptEditors(pre: Signal<String>, set_pre: Callback<String>, test: Signal<String>, set_test: Callback<String>, #[prop(optional)] readonly: bool) -> impl IntoView {
+    let which = RwSignal::new(if pre.get_untracked().trim().is_empty() && !test.get_untracked().trim().is_empty() { "post" } else { "pre" });
+    let add = move |code: &str| {
+        let (cur, set) = if which.get_untracked() == "pre" { (pre.get_untracked(), set_pre) } else { (test.get_untracked(), set_test) };
+        let sep = if cur.is_empty() || cur.ends_with('\n') { "" } else { "\n" };
+        set.run(format!("{cur}{sep}{code}\n"));
+    };
+    view! {
+        <div class="scripts">
+            <div class="script-tabs">
+                <button class:active=move || which.get() == "pre" on:click=move |_| which.set("pre")>
+                    "Pre-request" {move || (!pre.with(|p| p.trim().is_empty())).then(|| view! { <span class="dot green"></span> })}
+                </button>
+                <button class:active=move || which.get() == "post" on:click=move |_| which.set("post")>
+                    "Post-response" {move || (!test.with(|p| p.trim().is_empty())).then(|| view! { <span class="dot green"></span> })}
+                </button>
+            </div>
+            <div class="script-code">
+                {move || if which.get() == "pre" {
+                    view! { <CodeArea value=pre on_change=set_pre readonly=readonly placeholder="// Runs before the request is sent. Example: pm.environment.set(\"ts\", Date.now());" /> }.into_any()
+                } else {
+                    view! { <CodeArea value=test on_change=set_test readonly=readonly placeholder="// Runs after the response arrives. Example: pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));" /> }.into_any()
+                }}
+            </div>
+            <div class="snippets">
+                <div class="sub-label">"Snippets"</div>
+                {move || (if which.get() == "pre" { PRE_SNIPPETS } else { POST_SNIPPETS }).iter().map(|(label, code)| {
+                    let code = *code;
+                    view! { <button class="snippet-link" disabled=readonly title=code on:click=move |_| add(code)>{*label}</button> }
+                }).collect_view()}
+            </div>
+        </div>
+    }
+}
+
+/// A folder's settings, as in Postman: Overview, Authorization, Scripts. Saved with Save
+/// (Ctrl+S); a teammate's newer version shows when you have no unsaved edits.
+#[component]
+fn FolderView(id: String) -> impl IntoView {
+    let s = store();
+    let id_v = StoredValue::new(id.clone());
+    let item = Memo::new(move |_| s.items.with(|is| is.iter().find(|i| i.id == id_v.get_value()).cloned()));
+    let folder = move || item.with(|i| match i.as_ref().map(|i| &i.data) { Some(ItemData::Folder(f)) => Some(f.clone()), _ => None });
+    let section = RwSignal::new("overview");
+    let desc = RwSignal::new(String::new());
+    let auth = RwSignal::new(Auth::Inherit);
+    let pre = RwSignal::new(String::new());
+    let test = RwSignal::new(String::new());
+    let base = StoredValue::new(0i64);
+    let saving = RwSignal::new(false);
+    let current = move || FolderData { auth: auth.get(), description: desc.get(), pre_request_script: pre.get(), test_script: test.get() };
+    let dirty = move || folder().is_some_and(|f| f != current());
+    Effect::new(move |_| {
+        if let (Some(f), Some(it)) = (folder(), item.get()) {
+            if base.get_value() == 0 || !untrack(dirty) {
+                set_if_new(desc, &f.description);
+                set_if_new(auth, &f.auth);
+                set_if_new(pre, &f.pre_request_script);
+                set_if_new(test, &f.test_script);
+                base.set_value(it.rev);
+            }
+        }
+    });
+    let editable = Memo::new(move |_| s.can_edit());
+    let save = move || {
+        if !editable.get_untracked() || saving.get_untracked() {
+            return;
+        }
+        let data = ItemData::Folder(untrack(current));
+        let id = id_v.get_value();
+        saving.set(true);
+        spawn_local(async move {
+            let body = serde_json::json!({ "data": data, "base_rev": base.get_value() });
+            match crate::api::put::<Item>(&format!("/items/{id}"), &body).await {
+                Ok(it) => {
+                    base.set_value(it.rev);
+                    s.apply(Event::ItemUpserted { workspace_id: String::new(), item: it });
+                    s.toast("Folder saved");
+                }
+                Err(e) if e.status == 409 => s.error("A teammate changed this folder meanwhile. Copy your edits, close the tab and open it again."),
+                Err(e) => s.error(e.msg),
+            }
+            saving.try_set(false);
+        });
+    };
+    let first = s.save_signal.get_untracked();
+    Effect::new(move |_| {
+        if s.save_signal.get() != first {
+            save();
+        }
+    });
+    let readonly = move || !editable.get();
+    view! {
+        <div class="request settings-view">
+            <div class="req-head">
+                <div class="crumbs"><span class="crumb current">"🗀 " {move || item.with(|i| i.as_ref().map(|i| i.name.clone()).unwrap_or_default())}</span></div>
+                <div class="head-actions">
+                    <Show when=dirty><span class="muted small">{move || if saving.get() { "Saving…" } else { "Unsaved changes" }}</span></Show>
+                    <button class="btn" title="Run this folder" on:click=move |_| if let Some(it) = item.get_untracked() { s.open_runner(&it.collection_id, Some(it.id)) }>"▶ Run"</button>
+                    <button class="btn save" disabled=readonly on:click=move |_| save()>"💾 Save"</button>
+                </div>
+            </div>
+            <div class="subtabs">
+                {sub_tab(section, "overview", || view! { "Overview" }.into_any())}
+                {sub_tab(section, "auth", || view! { "Authorization" }.into_any())}
+                {sub_tab(section, "scripts", move || view! { "Scripts" {move || (!pre.with(|p| p.trim().is_empty()) || !test.with(|t| t.trim().is_empty())).then(|| view! { <span class="dot green"></span> })} }.into_any())}
+            </div>
+            <div class="section">
+                {move || match section.get() {
+                    "auth" => view! {
+                        <p class="hint">"Requests in this folder set to \"Inherit auth from parent\" use this."</p>
+                        <AuthEditor auth=Signal::derive(move || auth.get()) on_change=Callback::new(move |a| auth.set(a)) />
+                    }.into_any(),
+                    "scripts" => view! {
+                        <p class="hint">"Runs for every request in this folder: after the collection's scripts, before the request's own."</p>
+                        <ScriptEditors pre=Signal::derive(move || pre.get()) set_pre=Callback::new(move |v| pre.set(v))
+                            test=Signal::derive(move || test.get()) set_test=Callback::new(move |v| test.set(v)) readonly=readonly() />
+                    }.into_any(),
+                    _ => view! {
+                        <div class="sub-label">"Description"</div>
+                        <CodeArea value=Signal::derive(move || desc.get()) on_change=Callback::new(move |v| desc.set(v)) placeholder="Describe this folder" readonly=readonly() />
+                    }.into_any(),
+                }}
+            </div>
+        </div>
+    }
+}
+
+/// Short meaning of a status code, for the hover on the status in the response bar.
+fn status_hint(code: u16) -> &'static str {
+    match code {
+        200 => "OK: the request succeeded.",
+        201 => "Created: the request succeeded and a new resource was created.",
+        202 => "Accepted: received, but not acted on yet.",
+        204 => "No Content: succeeded, nothing to send back.",
+        301 | 308 => "Moved Permanently: the resource has a new URL.",
+        302 | 303 | 307 => "Found: the resource is temporarily at another URL.",
+        304 => "Not Modified: use the cached copy.",
+        400 => "Bad Request: the server could not understand the request.",
+        401 => "Unauthorized: authentication is needed or failed.",
+        403 => "Forbidden: you don't have permission.",
+        404 => "Not Found: nothing at this URL.",
+        405 => "Method Not Allowed for this URL.",
+        409 => "Conflict with the current state of the resource.",
+        415 => "Unsupported Media Type: check Content-Type.",
+        422 => "Unprocessable: the data failed validation.",
+        429 => "Too Many Requests: slow down (rate limited).",
+        500 => "Internal Server Error.",
+        502 => "Bad Gateway: an upstream server failed.",
+        503 => "Service Unavailable: overloaded or down for maintenance.",
+        504 => "Gateway Timeout: an upstream server took too long.",
+        c if c < 300 => "Success",
+        c if c < 400 => "Redirection",
+        c if c < 500 => "Client error",
+        _ => "Server error",
+    }
+}
+
+/// "Save as example": the response now shown is kept with the request (Postman's examples).
+fn save_example(tab: Tab) {
+    let s = store();
+    let Some(RespState::Done(r)) = tab.response.get_untracked() else { return };
+    if r.body_is_base64 {
+        return s.error("Binary responses can't be saved as examples.");
+    }
+    let n = tab.draft.with_untracked(|d| d.examples.len()) + 1;
+    let name = format!("{} {}", r.status, if r.status_text.is_empty() { format!("example {n}") } else { r.status_text.clone() });
+    tab.draft.update(|d| d.examples.push(Example { name: name.clone(), status: r.status, status_text: r.status_text.clone(), headers: r.headers.clone(), body: r.body.clone() }));
+    tab.example.set(Some(name.clone()));
+    if tab.item_id.get_untracked().is_some() {
+        s.save(tab, false);
+    }
+    s.toast(format!("Saved as example \"{name}\""));
+}
+
+/// The request's saved examples: show one in the response pane, rename or delete it.
+#[component]
+fn ExamplesMenu(tab: Tab) -> impl IntoView {
+    let s = store();
+    let open = RwSignal::new(false);
+    let count = move || tab.draft.with(|d| d.examples.len());
+    let show = move |i: usize| {
+        let Some(e) = tab.draft.with_untracked(|d| d.examples.get(i).cloned()) else { return };
+        tab.tests.set(None);
+        tab.example.set(Some(e.name.clone()));
+        tab.response.set(Some(RespState::Done(SendResponse { status: e.status, status_text: e.status_text, size: e.body.len() as u64, headers: e.headers, body: e.body, body_is_base64: false, time_ms: 0 })));
+        open.set(false);
+    };
+    view! {
+        <Show when=move || count() != 0>
+            <div class="dropdown">
+                <button class="btn" title="Saved examples of this request" on:click=move |_| open.update(|o| *o = !*o)>
+                    {move || format!("Examples ({}) ▾", count())}
+                </button>
+                <Show when=move || open.get()>
+                    <div class="menu-backdrop" on:click=move |_| open.set(false)></div>
+                    <div class="dropdown-menu examples-menu">
+                        {move || tab.draft.with(|d| d.examples.clone()).into_iter().enumerate().map(|(i, e)| view! {
+                            <div class="example-row">
+                                <button class="menu-item" on:click=move |_| show(i)>
+                                    <span class=format!("status {}", status_class(e.status))>{e.status}</span>" "{e.name.clone()}
+                                </button>
+                                <button class="icon-btn" title="Delete example" disabled=move || !s.can_edit() on:click=move |_| {
+                                    tab.draft.update(|d| { if i < d.examples.len() { d.examples.remove(i); } });
+                                    if tab.item_id.get_untracked().is_some() { s.save(tab, false) }
+                                }>"×"</button>
+                            </div>
+                        }).collect_view()}
+                    </div>
+                </Show>
+            </div>
+        </Show>
     }
 }

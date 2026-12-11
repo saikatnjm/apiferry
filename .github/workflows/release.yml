@@ -125,7 +125,8 @@ jobs:
         with: { workspaces: crates/desktop, key: "${{ matrix.targets }}" }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - uses: tauri-apps/tauri-action@v0
+      - id: tauri
+        uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -133,6 +134,34 @@ jobs:
           tauriScript: npx --yes @tauri-apps/cli@2
           args: ${{ matrix.args }}
           releaseId: ${{ needs.create-release.outputs.id }}
+      # The installers above carry the version in their names. Upload copies with fixed names so the site can link
+      # https://github.com/saikatnjm/apiferry/releases/latest/download/<name> (the originals stay too).
+      - name: Upload stable-name copies
+        if: github.ref_type == 'tag' && steps.tauri.outputs.artifactPaths != ''
+        uses: actions/github-script@v7
+        env:
+          ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
+          RELEASE_ID: ${{ needs.create-release.outputs.id }}
+        with:
+          script: |
+            const fs = require("fs"), path = require("path");
+            const rules = [
+              [/-setup\.exe$/i, "Apiferry-windows-x64-setup.exe"],
+              [/\.msi$/i, "Apiferry-windows-x64.msi"],
+              [/aarch64\.dmg$/i, "Apiferry-macos-aarch64.dmg"],
+              [/(x64|x86_64)\.dmg$/i, "Apiferry-macos-x64.dmg"],
+              [/\.AppImage$/i, "Apiferry-linux-x86_64.AppImage"],
+              [/\.deb$/i, "Apiferry-linux-x86_64.deb"],
+            ];
+            for (const file of JSON.parse(process.env.ARTIFACTS)) {
+              const rule = rules.find(([re]) => re.test(file));
+              if (!rule) continue;
+              await github.rest.repos.uploadReleaseAsset({
+                ...context.repo, release_id: Number(process.env.RELEASE_ID),
+                name: rule[1], data: fs.readFileSync(file),
+              });
+              console.log(`${path.basename(file)} -> ${rule[1]}`);
+            }
 
   publish-server:
     if: github.ref_type == 'tag'

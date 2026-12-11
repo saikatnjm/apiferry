@@ -17,6 +17,10 @@ pub struct VarScopes {
     pub environment: BTreeMap<String, String>,
     pub collection: BTreeMap<String, String>,
     pub globals: BTreeMap<String, String>,
+    /// pm.variables set earlier in this run (pre-request → post-response)
+    pub local: BTreeMap<String, String>,
+    /// pm.iterationData (the Runner's data file row)
+    pub data: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -61,6 +65,8 @@ pub struct VarChanges {
     pub collection: BTreeMap<String, Option<String>>,
     #[serde(default)]
     pub globals: BTreeMap<String, Option<String>>,
+    #[serde(default)]
+    pub local: BTreeMap<String, Option<String>>,
 }
 
 impl VarChanges {
@@ -90,16 +96,26 @@ pub struct ScriptOut {
     pub error: Option<String>,
     #[serde(default)]
     pub skip: bool,
+    /// pm.execution.setNextRequest: absent = not called, null = stop the run.
+    #[serde(default, deserialize_with = "present")]
+    pub next: Option<Option<String>>,
+}
+
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Ok(Some(Option::<String>::deserialize(d)?))
 }
 
 pub struct ScriptRun<'a> {
     pub phase: &'static str,
-    pub code: &'a str,
+    /// (label, code): collection, folders, then the request, run in that order
+    pub chain: Vec<(String, String)>,
     pub vars: &'a VarScopes,
     pub request: ScriptRequest,
     pub response: Option<&'a SendResponse>,
     pub request_name: &'a str,
     pub request_id: &'a str,
+    pub iteration: usize,
+    pub iterations: usize,
 }
 
 pub async fn run(r: ScriptRun<'_>) -> ScriptOut {
@@ -114,11 +130,11 @@ pub async fn run(r: ScriptRun<'_>) -> ScriptOut {
     });
     let input = serde_json::json!({
         "phase": r.phase,
-        "code": r.code,
+        "chain": r.chain.iter().map(|(label, code)| serde_json::json!({ "label": label, "code": code })).collect::<Vec<_>>(),
         "vars": r.vars,
         "request": r.request,
         "response": response,
-        "info": { "requestName": r.request_name, "requestId": r.request_id },
+        "info": { "requestName": r.request_name, "requestId": r.request_id, "iteration": r.iteration, "iterationCount": r.iterations },
     })
     .to_string();
     match af_script(&input).await {

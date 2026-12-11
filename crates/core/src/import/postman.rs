@@ -106,7 +106,36 @@ pub fn import_collection(v: &Value) -> Result<ImportedCollection, String> {
         auth: v.get("auth").filter(|a| a.is_object()).map(auth).unwrap_or(Auth::None),
         variables: arr(v, "variable").iter().map(var).collect(),
         items: arr(v, "item").iter().map(item).collect(),
+        pre_request_script: events(v).0,
+        test_script: events(v).1,
     })
+}
+
+/// (pre-request, test) scripts of a collection, folder or request.
+fn events(v: &Value) -> (String, String) {
+    let (mut pre, mut test) = (String::new(), String::new());
+    for ev in arr(v, "event") {
+        match ev.get("listen").and_then(|l| l.as_str()) {
+            Some("prerequest") => pre = script(ev),
+            Some("test") => test = script(ev),
+            _ => {}
+        }
+    }
+    (pre, test)
+}
+
+/// Postman's saved responses ("examples").
+fn examples(v: &Value) -> Vec<Example> {
+    arr(v, "response")
+        .iter()
+        .map(|r| Example {
+            name: non_empty(s(r, "name"), "Example"),
+            status: r.get("code").and_then(|c| c.as_u64()).unwrap_or(200) as u16,
+            status_text: s(r, "status"),
+            headers: arr(r, "header").iter().map(|h| (s(h, "key"), s(h, "value"))).filter(|(k, _)| !k.is_empty()).collect(),
+            body: s(r, "body"),
+        })
+        .collect()
 }
 
 fn item(v: &Value) -> ImportedItem {
@@ -117,11 +146,14 @@ fn item(v: &Value) -> ImportedItem {
             data: ItemData::Folder(FolderData {
                 auth: v.get("auth").filter(|a| a.is_object()).map(auth).unwrap_or(Auth::Inherit),
                 description: description(v.get("description")),
+                pre_request_script: events(v).0,
+                test_script: events(v).1,
             }),
             children: arr(v, "item").iter().map(item).collect(),
         }
     } else {
         let mut req = v.get("request").map(request).unwrap_or_default();
+        req.examples = examples(v);
         for ev in arr(v, "event") {
             let code = script(ev);
             match ev.get("listen").and_then(|l| l.as_str()) {
@@ -235,6 +267,7 @@ fn request(v: &Value) -> RequestData {
         pre_request_script: String::new(),
         test_script: String::new(),
         captures: vec![],
+        examples: vec![],
     }
 }
 
@@ -363,6 +396,17 @@ fn script_out(listen: &str, code: &str) -> Value {
     json!({ "listen": listen, "script": { "type": "text/javascript", "exec": code.lines().collect::<Vec<_>>() } })
 }
 
+fn events_out(pre: &str, test: &str) -> Option<Value> {
+    let mut events = vec![];
+    if !pre.is_empty() {
+        events.push(script_out("prerequest", pre));
+    }
+    if !test.is_empty() {
+        events.push(script_out("test", test));
+    }
+    (!events.is_empty()).then_some(Value::Array(events))
+}
+
 fn item_out(it: &Item, all: &[Item]) -> Value {
     match &it.data {
         ItemData::Folder(f) => {
@@ -372,6 +416,9 @@ fn item_out(it: &Item, all: &[Item]) -> Value {
             }
             if !f.description.is_empty() {
                 o["description"] = json!(f.description);
+            }
+            if let Some(e) = events_out(&f.pre_request_script, &f.test_script) {
+                o["event"] = e;
             }
             o
         }
@@ -390,16 +437,18 @@ fn item_out(it: &Item, all: &[Item]) -> Value {
             if !r.description.is_empty() {
                 req["description"] = json!(r.description);
             }
-            let mut o = json!({ "name": it.name, "request": req, "response": [] });
-            let mut events = vec![];
-            if !r.pre_request_script.is_empty() {
-                events.push(script_out("prerequest", &r.pre_request_script));
-            }
-            if !r.test_script.is_empty() {
-                events.push(script_out("test", &r.test_script));
-            }
-            if !events.is_empty() {
-                o["event"] = Value::Array(events);
+            let responses: Vec<Value> = r
+                .examples
+                .iter()
+                .map(|e| json!({
+                    "name": e.name, "code": e.status, "status": e.status_text,
+                    "header": e.headers.iter().map(|(k, v)| json!({ "key": k, "value": v })).collect::<Vec<_>>(),
+                    "body": e.body, "originalRequest": req.clone(),
+                }))
+                .collect();
+            let mut o = json!({ "name": it.name, "request": req, "response": responses });
+            if let Some(e) = events_out(&r.pre_request_script, &r.test_script) {
+                o["event"] = e;
             }
             o
         }
@@ -425,6 +474,9 @@ pub fn export_collection(c: &Collection, items: &[Item]) -> Value {
     });
     if let Some(a) = auth_out(&c.auth) {
         o["auth"] = a;
+    }
+    if let Some(e) = events_out(&c.pre_request_script, &c.test_script) {
+        o["event"] = e;
     }
     o
 }

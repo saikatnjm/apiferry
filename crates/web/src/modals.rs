@@ -45,6 +45,7 @@ pub fn Modals() -> impl IntoView {
                             Modal::Settings => view! { <SettingsDialog /> }.into_any(),
                             Modal::Shortcuts => view! { <ShortcutsDialog /> }.into_any(),
                             Modal::Code { tab } => view! { <CodeDialog tab=tab /> }.into_any(),
+                            Modal::Cookies => view! { <CookiesDialog /> }.into_any(),
                             Modal::Account => view! { <AccountDialog /> }.into_any(),
                         }}
                     </div>
@@ -309,7 +310,7 @@ fn SaveAsDialog(tab: u64) -> impl IntoView {
         None => s.error("Choose a collection (or create one) first."),
     };
     view! {
-        <ModalHead title="Save Request".into() />
+        <ModalHead title="Save request".into() />
         <div class="modal-body">
             <label class="field"><span>"Request name"</span>
                 <input class="wide" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))
@@ -1375,6 +1376,9 @@ fn ShortcutsDialog() -> impl IntoView {
         ("New request", "Ctrl + N (desktop)"),
         ("Next / previous tab", "Ctrl + Tab / Ctrl + Shift + Tab (desktop)"),
         ("Import", "Ctrl / ⌘ + O"),
+        ("Search", "Ctrl / ⌘ + K"),
+        ("Settings", "Ctrl / ⌘ + ,"),
+        ("Find in response", "Ctrl / ⌘ + F"),
         ("Console", "Ctrl / ⌘ + Alt + C"),
         ("Keyboard shortcuts", "Ctrl / ⌘ + /"),
         ("Close dialog / menu", "Esc"),
@@ -1424,6 +1428,71 @@ fn CodeDialog(tab: u64) -> impl IntoView {
             </div>
             <pre class="snippet">{move || code.get()}</pre>
             <p class="muted small">"Variables are filled in with their current values, and the request's auth is included."</p>
+        </div>
+    }
+}
+
+/// Manage Cookies, as in Postman: the jar per domain; delete one, a domain's, or add one.
+#[component]
+fn CookiesDialog() -> impl IntoView {
+    use crate::cookies::{all, save, Cookie};
+    let list = RwSignal::new(all());
+    let domain = RwSignal::new(String::new());
+    let name = RwSignal::new(String::new());
+    let value = RwSignal::new(String::new());
+    let set = move |l: Vec<Cookie>| { save(&l); list.set(l) };
+    let add = move || {
+        let (d, n) = (domain.get_untracked().trim().trim_start_matches('.').to_ascii_lowercase(), name.get_untracked().trim().to_string());
+        if d.is_empty() || n.is_empty() {
+            return store().error("Enter a domain and a cookie name.");
+        }
+        let mut l = list.get_untracked();
+        l.retain(|c| !(c.domain == d && c.name == n && c.path == "/"));
+        l.push(Cookie { domain: d, path: "/".into(), name: n, value: value.get_untracked(), expires: None, secure: false, http_only: false, host_only: false });
+        set(l);
+        name.set(String::new());
+        value.set(String::new());
+    };
+    view! {
+        <ModalHead title="Manage Cookies".into() />
+        <div class="modal-body cookies">
+            <form class="inline cookie-add" on:submit=move |ev| { ev.prevent_default(); add() }>
+                <input placeholder="Domain, e.g. api.example.com" prop:value=move || domain.get() on:input=move |ev| domain.set(event_target_value(&ev)) />
+                <input placeholder="Name" prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) />
+                <input placeholder="Value" prop:value=move || value.get() on:input=move |ev| value.set(event_target_value(&ev)) />
+                <button class="btn primary" type="submit">"Add"</button>
+            </form>
+            {move || {
+                let l = list.get();
+                if l.is_empty() {
+                    return view! { <p class="muted small">"No cookies yet. Cookies a response sets are kept here and sent with later requests to the same domain."</p> }.into_any();
+                }
+                let mut domains: Vec<String> = l.iter().map(|c| c.domain.clone()).collect();
+                domains.sort();
+                domains.dedup();
+                domains.into_iter().map(|d| {
+                    let d2 = d.clone();
+                    let cookies: Vec<Cookie> = l.iter().filter(|c| c.domain == d).cloned().collect();
+                    view! {
+                        <div class="cookie-domain">
+                            <div class="cookie-dh"><b>{d.clone()}</b><span class="muted small">{format!("{} cookie{}", cookies.len(), if cookies.len() == 1 { "" } else { "s" })}</span>
+                                <span class="spacer"></span>
+                                <button class="link small danger" on:click=move |_| set(list.get_untracked().into_iter().filter(|c| c.domain != d2).collect())>"Clear all"</button></div>
+                            <div class="chips">
+                                {cookies.into_iter().map(|c| {
+                                    let key = (c.domain.clone(), c.path.clone(), c.name.clone());
+                                    let title = format!("{}={}; Path={}{}{}", c.name, c.value, c.path, if c.secure { "; Secure" } else { "" }, if c.http_only { "; HttpOnly" } else { "" });
+                                    view! {
+                                        <span class="chip" title=title>{c.name}
+                                            <button class="x" title="Delete" on:click=move |_| set(list.get_untracked().into_iter().filter(|x| (x.domain.clone(), x.path.clone(), x.name.clone()) != key).collect())>"×"</button>
+                                        </span>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        </div>
+                    }
+                }).collect_view().into_any()
+            }}
         </div>
     }
 }
