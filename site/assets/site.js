@@ -32,6 +32,19 @@
     /** Take a line out of a terminal, with its line break. */
     const cut = (el) => { const n = el.nextSibling; if (n && n.nodeType === 3) n.data = n.data.slice(1); el.remove(); };
 
+    /* The pages have a row for every app we compare; drop the rows of any app data.js doesn't list,
+       and sections whose data isn't there (data-need="breakdown"). */
+    $$("[data-app]").forEach((el) => app(el.dataset.app) || el.remove());
+    $$("[data-need]").forEach((el) => (R[el.dataset.need] || []).length || el.remove());
+    /* [data-vers] → "Apiferry 0.2.0 · Postman 11.71.7 · …"; [data-best="disk"] → the best of the others by that metric */
+    $$("[data-vers]").forEach((el) => (el.textContent = R.apps.map((a) => `${a.name} ${a.version || ""}`.trim()).join(" · ")));
+    $$("[data-best]").forEach((el) => {
+      const k = el.dataset.best, o = others.filter((a) => a[k] != null).sort((a, b) => a[k] - b[k])[0];
+      if (o) el.textContent = o.name;
+    });
+    /* [data-r="key"] → a top-level value of data.js (e.g. wasmKB) */
+    $$("[data-r]").forEach((el) => (el.textContent = fmt(R[el.dataset.r])));
+
     /* [data-x="metric"] or [data-x="metric:Postman"] → "3.1×" */
     $$("[data-x]").forEach((el) => {
       const [k, n] = el.dataset.x.split(":"), r = times(k, n && app(n));
@@ -66,14 +79,14 @@
 
     /* server stats */
     const stats = $("#stats");
-    if (stats) each(stats, R.server, (el, [v, unit, label]) => {
+    if (stats && R.server) each(stats, R.server, (el, [v, unit, label]) => {
       put(el, "v", v); put(el, "u", unit); put(el, "k", label);
       counts($("[data-f=v]", el), +v, (String(v).split(".")[1] || "").length, "");
     });
 
     /* memory breakdown */
     const bd = $("#breakdown");
-    if (bd) {
+    if (bd && R.breakdown) {
       const total = R.breakdown.reduce((s, [, v]) => s + v, 0);
       each(bd, R.breakdown, (el, [label, v]) => {
         el.classList.toggle("us", /Apiferry/.test(label));
@@ -221,5 +234,5 @@
   const main = $("#dl-main"), pick = $(`.dl[data-os="${mine}"]`);
   if (main && pick) { main.href = pick.href; main.setAttribute("download", ""); main.textContent = $("b", pick).textContent; }
 
-  console.log("%c\n   _          _  __\n  /_\\  _ __  (_)/ _|___ _ _ _ _ _  _\n / _ \\| '_ \\ | |  _/ -_) '_| '_| || |\n/_/ \\_\\ .__/ |_|_| \\___|_| |_|  \\_, |\n      |_|                       |__/\n   (\\_/)  slow sloth, fast client  🦀\n   (o.o)  https://buymeacoffee.com/njmsaikat\n", "color:#22d3ee;font-family:monospace");
+  console.log("%c\n   _          _  __\n  /_\\  _ __  (_)/ _|___ _ _ _ _ _  _\n / _ \\| '_ \\ | |  _/ -_) '_| '_| || |\n/_/ \\_\\ .__/ |_|_| \\___|_| |_|  \\_, |\n      |_|                       |__/\n   (\\_/)  slow sloth, fast client (native Rust)\n   (o.o)  https://buymeacoffee.com/njmsaikat\n", "color:#22d3ee;font-family:monospace");
 })();

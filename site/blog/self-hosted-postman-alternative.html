@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-hosted Postman alternative: run it on your own server</title>
+<meta name="description" content="Step by step: run the Apiferry team server on a PC, a Raspberry Pi or a VPS with Docker or one command, add free HTTPS, invite your team, and back it up. Free and open source.">
+<link rel="canonical" href="https://saikatnjm.github.io/apiferry/blog/self-hosted-postman-alternative.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="Self-hosted Postman alternative: run it on your own server">
+<meta property="og:description" content="Step by step: run the Apiferry team server on a PC, a Raspberry Pi or a VPS with Docker or one command, add free HTTPS, invite your team, and back it up. Free and open source.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/blog/self-hosted-postman-alternative.html">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Self-hosted Postman alternative: run it on your own server", "description": "Step by step: run the Apiferry team server on a PC, a Raspberry Pi or a VPS with Docker or one command, add free HTTPS, invite your team, and back it up. Free and open source.", "datePublished": "2026-12-12", "dateModified": "2026-12-12", "url": "https://saikatnjm.github.io/apiferry/blog/self-hosted-postman-alternative.html", "mainEntityOfPage": "https://saikatnjm.github.io/apiferry/blog/self-hosted-postman-alternative.html", "inLanguage": "en", "author": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "publisher": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "isPartOf": {"@type": "Blog", "name": "Apiferry guides", "url": "https://saikatnjm.github.io/apiferry/blog/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Apiferry", "item": "https://saikatnjm.github.io/apiferry/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://saikatnjm.github.io/apiferry/blog/"}, {"@type": "ListItem", "position": 3, "name": "Self-host your team's API client in ten minutes.", "item": "https://saikatnjm.github.io/apiferry/blog/self-hosted-postman-alternative.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is the best self-hosted Postman alternative?", "acceptedAnswer": {"@type": "Answer", "text": "It depends on what you need. Apiferry is a good fit if you want a Postman-style interface, live team sync with roles, and a server that is one small program with SQLite built in. Hoppscotch is a popular browser-first option that also self-hosts."}}, {"@type": "Question", "name": "Can I self-host Apiferry on a Raspberry Pi?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The server has ARM builds and a multi-architecture Docker image, so a Raspberry Pi 4 or 5 with a 64-bit OS works."}}, {"@type": "Question", "name": "Does a self-hosted Apiferry server need internet access?", "acceptedAnswer": {"@type": "Answer", "text": "No. It works on an office network with no internet at all. Internet access is only needed if teammates connect from outside."}}, {"@type": "Question", "name": "How do I back up the server?", "acceptedAnswer": {"@type": "Answer", "text": "Stop the server and copy the apiferry.db file from its data folder. That single file holds all collections, environments and accounts."}}]}</script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/data.js" defer blocking="render"></script>
+<script src="../assets/site.js" defer blocking="render"></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sky" aria-hidden="true"></div>
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="../install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="../benchmarks.html">Benchmarks</a><a href="../compare.html">Compare</a><a href="../vs-postman.html">vs Postman</a><a href="../vs-insomnia.html">vs Insomnia</a><a href="../why-rust.html">Why Rust</a><a href="../blog/index.html" aria-current="page">Blog</a><a href="../connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="../install.html">Install — free</a></div>
+  </div>
+</nav>
+<main class="wrap" id="main">
+
+  <header class="page-hero post">
+    <p class="eyebrow"><a href="../blog/index.html">guides</a> · self-hosting guide</p>
+    <h1>Self-host your team's API client <span class="grad">in ten minutes.</span></h1>
+    <p class="lead">A self-hosted API client keeps your collections, environments and tokens on a machine you control, works on an office network with no internet at all, and has no per-seat bill. This is the whole setup, from nothing to a team that syncs.</p>
+    <p class="meta"><time datetime="2026-12-12">2026-12-12</time> · 3 min read</p>
+  </header>
+  <article class="prose">
+
+<h2 id="why">Why self-host an API client?</h2>
+<ul>
+  <li><b>Your data stays in your network.</b> Collections often contain internal hostnames, example payloads and tokens. On your own server they never touch a vendor's cloud.</li>
+  <li><b>It works offline.</b> An office LAN, a lab or an air-gapped network is enough.</li>
+  <li><b>No seats.</b> Add the whole company, contractors included.</li>
+  <li><b>No lock-in.</b> Apiferry is MIT-licensed and exports to Postman's collection format.</li>
+</ul>
+
+<h2 id="what">What you need</h2>
+<p>Any always-on machine your teammates can reach: a spare office PC, a Raspberry Pi 4 or 5 with a 64-bit OS, a NAS that runs Docker, or a small cloud VPS. The server is one program with SQLite built in: no database server, no Node, no Redis.</p>
+
+<h2 id="docker">Option A: Docker</h2>
+<div class="cmdw"><pre class="cmd">docker run -d --name apiferry --restart unless-stopped -p 8080:8080 -v apiferry-data:/data ghcr.io/saikatnjm/apiferry</pre></div>
+<p>The image is built for x86_64 and ARM. Then read the address to share and the one-time setup code:</p>
+<div class="cmdw"><pre class="cmd">docker logs apiferry</pre></div>
+
+<h2 id="binary">Option B: one command, no Docker</h2>
+<p>On Linux (any distro) or macOS:</p>
+<div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh -s -- --service</pre></div>
+<p>This downloads the right build, checks its SHA-256 and, with <code>--service</code>, starts it in the background and again after every reboot (systemd). On Windows, in PowerShell: <code>irm https://saikatnjm.github.io/apiferry/install.ps1 | iex</code>, then run <code>apiferry-server</code>. More options are on the <a href="../install.html#server">install page</a>.</p>
+
+<h2 id="admin">Create the admin account</h2>
+<p>Open the address the server printed. A new server shows <b>Create the admin account</b>. On the server machine itself no code is needed; from another computer it asks for the <b>setup code</b>, so a stranger on the network can't claim your server first. Lost it? Run <code>apiferry-server --setup-code</code> on the server.</p>
+
+<h2 id="invite">Invite your team</h2>
+<p><b>Workspaces → + Create team</b>, then <b>Invite</b>. Add people by email with a role (Viewer, Editor or Admin), or create an invite link. Teammates either install the <a href="../install.html#client">desktop app</a> and choose <b>Team server</b>, or open the address in a browser. Full details: <a href="../connect.html#invite">Connect → invite your team</a>.</p>
+
+<h2 id="https">Reach it from outside the office, with HTTPS</h2>
+<p>Three free ways, pick one. Start the server with <code>--host 127.0.0.1</code> afterwards so it's only reachable through it.</p>
+<ul>
+  <li><b>Cloudflare Tunnel:</b> no open ports, no public IP. <code>cloudflared tunnel --url http://localhost:8080</code> gives a test address; a named tunnel gives your own domain.</li>
+  <li><b>Tailscale:</b> private to your tailnet, nothing exposed to the public internet. <code>tailscale serve --bg 8080</code> adds HTTPS.</li>
+  <li><b>Caddy</b> on a VPS with a domain: two lines of config, certificates renewed for you.</li>
+</ul>
+<p>Step-by-step commands are on the <a href="../connect.html#internet">Connect page</a>.</p>
+
+<h2 id="backup">Back it up</h2>
+<p>Everything lives in one file, <code>apiferry.db</code>, in the data folder (the server prints it as <code>data:</code>; in Docker it's the <code>apiferry-data</code> volume). Stop the server, copy the file, start it again. A nightly cron job that does exactly that is a complete backup plan.</p>
+
+<h2 id="update">Keep it updated</h2>
+<p>Run the install command again and restart, or with Docker: <code>docker pull ghcr.io/saikatnjm/apiferry</code> and recreate the container. Data is kept.</p>
+
+<h2 id="security">A short security checklist</h2>
+<ul>
+  <li>Leave <code>--allow-signup</code> off; use invite links.</li>
+  <li>Always use HTTPS outside a trusted network.</li>
+  <li>Bind to <code>127.0.0.1</code> behind a tunnel or reverse proxy.</li>
+  <li>Passwords and tokens are stored hashed, sign-in attempts are throttled, and two-step sign-in is available per account.</li>
+</ul>
+
+<h2 id="faq">Questions people ask</h2><div class="faq"><details><summary>What is the best self-hosted Postman alternative?</summary><p>It depends on what you need. Apiferry is a good fit if you want a Postman-style interface, live team sync with roles, and a server that is one small program with SQLite built in. Hoppscotch is a popular browser-first option that also self-hosts.</p></details><details><summary>Can I self-host Apiferry on a Raspberry Pi?</summary><p>Yes. The server has ARM builds and a multi-architecture Docker image, so a Raspberry Pi 4 or 5 with a 64-bit OS works.</p></details><details><summary>Does a self-hosted Apiferry server need internet access?</summary><p>No. It works on an office network with no internet at all. Internet access is only needed if teammates connect from outside.</p></details><details><summary>How do I back up the server?</summary><p>Stop the server and copy the apiferry.db file from its data folder. That single file holds all collections, environments and accounts.</p></details></div>
+  </article>
+<section class="related"><div class="sh rv"><p class="eyebrow">read next</p><h2>Keep reading</h2></div><div class="morelinks"><a class="rv" href="../blog/postman-alternative-free-for-teams.html"><i>blog/postman-alternative-free-for-teams</i><b>A free Postman alternative for teams, with no seat limit.</b><span>Postman's Free plan is now one user. How to give a whole team shared collections, environments, roles and live sync for free with Apiferry, a self-hosted, open-source API client.</span></a><a class="rv" href="../blog/postman-offline-without-login.html"><i>blog/postman-offline-without-login</i><b>An API client that works offline, with no account.</b><span>Postman's Scratch Pad is gone. How to keep collections, environments and scripts fully offline with no sign-in, using Apiferry's This computer mode, and how to run a team on a network with no internet.</span></a><a class="rv" href="../benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a><a class="rv" href="../install.html"><i>install.html</i><b>Install Apiferry</b><span>Desktop app for Windows, macOS and Linux, and the team server.</span></a></div></section>
+  <section id="get">
+    <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it in <span class="grad">one command.</span></h2></div>
+    <div class="setup">
+      <div class="term hud rv"><div class="tbar"><i class="led"></i><b>~/apiferry</b></div><pre class="tty" data-term="setup"><span class="l p">❯ ./apiferry-server</span>
+
+<span class="l ">  Apiferry server 0.1.0</span>
+<span class="l ">  local:  http://localhost:8080</span>
+<span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
+<span class="l ok">  ✓ ready · one file, nothing else to install</span>
+
+<span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
+<span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
+<span class="l p">❯ <span class="caret"></span></span></pre></div>
+      <div class="rv">
+        <ul class="pts">
+          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
+          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
+        </ul>
+        <div class="cta"><a class="btn primary" href="../install.html">Install guide</a><a class="btn" href="../connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  <p class="sbar"><b>NORMAL</b><span>blog/self-hosted-postman-alternative.html</span><a href="../compare.html">Compare</a><a href="../blog/index.html">Blog</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+</footer>
+</body>
+</html>

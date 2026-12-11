@@ -6,6 +6,12 @@
 <title>Apiferry vs Insomnia — two open-source clients, very different weights</title>
 <meta name="description" content="Apiferry compared with Insomnia: install size, memory, idle CPU and team sync.">
 <link rel="canonical" href="https://saikatnjm.github.io/apiferry/vs-insomnia.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="Apiferry vs Insomnia — two open-source clients, very different weights">
+<meta property="og:description" content="Apiferry compared with Insomnia: install size, memory, idle CPU and team sync.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/vs-insomnia.html">
+<meta name="twitter:card" content="summary">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#05070d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -22,7 +28,7 @@
     <a class="brand" href="index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
     <a class="gh m" href="install.html">Install</a>
     <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
-    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html" aria-current="page">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
+    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="compare.html">Compare</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html" aria-current="page">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="blog/index.html">Blog</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
   </div>
 </nav>
 <main class="wrap num" id="main">
@@ -30,7 +36,7 @@
   <header class="page-hero">
     <p class="eyebrow">Apiferry vs Insomnia</p>
     <h1>Both open source. <span class="grad">One is <span data-x="disk:Insomnia">—×</span> smaller.</span></h1>
-    <p class="lead">Insomnia is a good, open-source client, and it's built on Electron. Apiferry does the everyday work with native Rust and the web engine your OS already has, and adds a self-hosted team server.</p>
+    <p class="lead">Insomnia is a good, open-source client, and it's built on Electron. Apiferry does the everyday work in a native Rust app with no web engine inside, and adds a self-hosted team server with a web UI for browsers.</p>
   </header>
   <div class="multis">
     <div class="multi hud rv"><p class="lab"><i class="led"></i>disk</p><p class="x grad" data-x="disk:Insomnia" data-cu>—×</p><p class="k">smaller on disk<br><b data-v="disk::0">—</b> MB vs <b data-v="disk:Insomnia:0">—</b> MB</p></div>
@@ -39,10 +45,10 @@
     <div class="multi hud rv"><p class="lab"><i class="led"></i>cpu</p><p class="x grad" data-x="cpu:Insomnia" data-cu>—×</p><p class="k">less CPU while idle<br><b data-v="cpu::1">—</b>% vs <b data-v="cpu:Insomnia:1">—</b>% of a core</p></div>
   </div>
   <section>
-    <div class="sh rv"><p class="eyebrow">Apiferry 0.1 vs Insomnia 13.5</p><h2>Side by side</h2></div>
+    <div class="sh rv"><p class="eyebrow">Apiferry <span data-v="version:Apiferry">—</span> vs Insomnia <span data-v="version:Insomnia">—</span></p><h2>Side by side</h2></div>
     <div class="scroll rv" tabindex="0" role="region" aria-label="Apiferry and Insomnia side by side"><table class="cmp">
-      <tr><td></td><th scope="col">Apiferry 0.1</th><th scope="col">Insomnia 13.5</th></tr>
-      <tr><td class="k">Built with</td><td class="us">Rust + the OS web engine (Tauri)</td><td>Electron (bundled Chromium + Node.js)</td></tr>
+      <tr><td></td><th scope="col">Apiferry</th><th scope="col">Insomnia</th></tr>
+      <tr><td class="k">Desktop app built with</td><td class="us">Native Rust (egui): no Electron, no WebView</td><td>Electron (bundled Chromium + Node.js)</td></tr>
       <tr><td class="k">Installed size</td><td class="us"><span data-v="disk::0">—</span> MB<span class="win" data-x="disk:Insomnia">—×</span></td><td><span data-v="disk:Insomnia:0">—</span> MB</td></tr>
       <tr><td class="k">Memory at idle</td><td class="us"><span data-v="idle::0">—</span> MB<span class="win" data-x="idle:Insomnia">—×</span></td><td><span data-v="idle:Insomnia:0">—</span> MB</td></tr>
       <tr><td class="k">Peak memory while starting</td><td class="us"><span data-v="peak::0">—</span> MB<span class="win" data-x="peak:Insomnia">—×</span></td><td><span data-v="peak:Insomnia:0">—</span> MB</td></tr>
@@ -55,16 +61,19 @@
   </section>
   <section>
     <div class="sh rv"><p class="eyebrow">being honest</p><h2>When Insomnia is the better pick</h2></div>
-    <p class="honest rv">Insomnia has gRPC, plugins and a design-first spec editor. If you need those, use it. Apiferry focuses on fast everyday REST and GraphQL work for teams, on hardware of any age.</p>
+    <p class="honest rv">Insomnia has a plugin ecosystem, a design-first OpenAPI editor with linting, and Git sync built in. If you need those, use it. Apiferry focuses on fast everyday REST, GraphQL, WebSocket and gRPC work for teams who keep their data on their own server, on hardware of any age.</p>
+    <p class="small rv">With Postman and Yaak too, feature by feature: <a href="compare.html">the full comparison →</a></p>
   </section>
 
   <section>
     <div class="sh rv"><p class="eyebrow">go deeper</p><h2>Compare it <span class="grad">yourself.</span></h2></div>
     <div class="morelinks">
+      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b><span>Postman, Insomnia, Yaak and Apiferry, feature by feature, with sources.</span></a>
       <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
       <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
       <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
-      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
+      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b><span>Moving from Postman, self-hosting for a team, working offline, and honest comparisons.</span></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>A native window drawn in Rust: no Electron, no WebView, no garbage collector.</span></a>
     </div>
   </section>
   <section id="get">
@@ -75,15 +84,15 @@
 <span class="l ">  Apiferry server 0.1.0</span>
 <span class="l ">  local:  http://localhost:8080</span>
 <span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
-<span class="l ok">  ✓ ready in 12 ms · 9 MB of RAM · one 13 MB file</span>
+<span class="l ok">  ✓ ready · one file, nothing else to install</span>
 
 <span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
 <span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
 <span class="l p">❯ <span class="caret"></span></span></pre></div>
       <div class="rv">
         <ul class="pts">
-          <li><b>Alone?</b> Run it on your own PC. Nothing leaves your machine.</li>
-          <li><b>Team?</b> Run it on any box, even a Raspberry Pi, and invite people with a link.</li>
+          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
           <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
           <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
         </ul>
@@ -93,7 +102,7 @@
   </section>
 </main>
 <footer class="wrap">
-  <p class="sbar"><b>NORMAL</b><span>vs-insomnia.html</span><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a></p>
+  <p class="sbar"><b>NORMAL</b><span>vs-insomnia.html</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
   <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
 </footer>
 </body>

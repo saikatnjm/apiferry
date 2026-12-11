@@ -1,0 +1,12 @@
+{"app": "Apiferry", "window": 0.6358205470023677, "ready": 0.6358205470023677, "idle_pss_mb": 84.0185546875, "peak_rss_mb": 90.55078125, "processes": 1, "idle_cpu_pct": 0.033321242143055756, "settle": 0.1, "idle_s": 30}
+{"app": "Apiferry", "window": 0.10060680500464514, "ready": 0.10060680500464514, "idle_pss_mb": 84.9091796875, "peak_rss_mb": 91.359375, "processes": 1, "idle_cpu_pct": 0.03330432489887671, "settle": 0.1, "idle_s": 30}
+{"app": "Apiferry", "window": 0.10069866498815827, "ready": 0.10069866498815827, "idle_pss_mb": 85.224609375, "peak_rss_mb": 91.69921875, "processes": 1, "idle_cpu_pct": 0.0, "settle": 0.1, "idle_s": 30}
+{"app": "Yaak", "window": 0.4763251089898404, "ready": 4.059172295004828, "idle_pss_mb": 359.873046875, "peak_rss_mb": 570.25390625, "processes": 4, "idle_cpu_pct": 0.6330982937554052, "settle": 0.1, "idle_s": 30}
+{"app": "Yaak", "window": 0.10068346399930306, "ready": 1.4729054510244168, "idle_pss_mb": 440.076171875, "peak_rss_mb": 613.24609375, "processes": 4, "idle_cpu_pct": 0.5664466353993304, "settle": 0.1, "idle_s": 30}
+{"app": "Yaak", "window": 0.10065470798872411, "ready": 1.9903255659737624, "idle_pss_mb": 438.373046875, "peak_rss_mb": 614.5390625, "processes": 4, "idle_cpu_pct": 0.4665037675006831, "settle": 0.1, "idle_s": 30}
+{"app": "Insomnia", "window": 3.03120758998557, "ready": null, "idle_pss_mb": 754.68359375, "peak_rss_mb": 1191.921875, "processes": 7, "idle_cpu_pct": 87.19769487969407, "settle": 0.1, "idle_s": 30}
+{"app": "Insomnia", "window": 2.163635176984826, "ready": null, "idle_pss_mb": 669.26953125, "peak_rss_mb": 1215.3125, "processes": 7, "idle_cpu_pct": 88.21458880781708, "settle": 0.1, "idle_s": 30}
+{"app": "Insomnia", "window": 1.285873132001143, "ready": null, "idle_pss_mb": 762.4619140625, "peak_rss_mb": 1214.51953125, "processes": 7, "idle_cpu_pct": 87.57202287566282, "settle": 0.1, "idle_s": 30}
+{"app": "Postman", "window": 4.937922365992563, "ready": 16.76101372798439, "idle_pss_mb": 590.470703125, "peak_rss_mb": 995.37109375, "processes": 7, "idle_cpu_pct": 13.39474331647161, "settle": 0.1, "idle_s": 30}
+{"app": "Postman", "window": 0.6781139619997703, "ready": 9.292048656992847, "idle_pss_mb": 603.681640625, "peak_rss_mb": 1012.6328125, "processes": 7, "idle_cpu_pct": 13.495897107382296, "settle": 0.1, "idle_s": 30}
+{"app": "Postman", "window": 0.6832711099996231, "ready": 8.756503526004963, "idle_pss_mb": 598.8056640625, "peak_rss_mb": 994.890625, "processes": 7, "idle_cpu_pct": 13.594588495051733, "settle": 0.1, "idle_s": 30}

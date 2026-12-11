@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://saikatnjm.github.io/apiferry/</loc></url>
-  <url><loc>https://saikatnjm.github.io/apiferry/install.html</loc></url>
-  <url><loc>https://saikatnjm.github.io/apiferry/connect.html</loc></url>
-  <url><loc>https://saikatnjm.github.io/apiferry/benchmarks.html</loc></url>
-  <url><loc>https://saikatnjm.github.io/apiferry/vs-postman.html</loc></url>
-  <url><loc>https://saikatnjm.github.io/apiferry/vs-insomnia.html</loc></url>
-  <url><loc>https://saikatnjm.github.io/apiferry/why-rust.html</loc></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/benchmarks.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/compare.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/vs-postman.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/vs-insomnia.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/why-rust.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/install.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/connect.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/migrate-from-postman.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/postman-alternative-free-for-teams.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/self-hosted-postman-alternative.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/postman-offline-without-login.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/lightweight-postman-alternative.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/postman-vs-insomnia-vs-yaak.html</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/</loc><lastmod>2026-12-12</lastmod></url>
 </urlset>

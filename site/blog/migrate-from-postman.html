@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to migrate from Postman: a step-by-step guide</title>
+<meta name="description" content="Move your Postman collections, environments and globals to a free, open-source API client: what to export, how to import it, what comes across, and what to check afterwards.">
+<link rel="canonical" href="https://saikatnjm.github.io/apiferry/blog/migrate-from-postman.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="How to migrate from Postman: a step-by-step guide">
+<meta property="og:description" content="Move your Postman collections, environments and globals to a free, open-source API client: what to export, how to import it, what comes across, and what to check afterwards.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/blog/migrate-from-postman.html">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "How to migrate from Postman: a step-by-step guide", "description": "Move your Postman collections, environments and globals to a free, open-source API client: what to export, how to import it, what comes across, and what to check afterwards.", "datePublished": "2026-12-12", "dateModified": "2026-12-12", "url": "https://saikatnjm.github.io/apiferry/blog/migrate-from-postman.html", "mainEntityOfPage": "https://saikatnjm.github.io/apiferry/blog/migrate-from-postman.html", "inLanguage": "en", "author": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "publisher": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "isPartOf": {"@type": "Blog", "name": "Apiferry guides", "url": "https://saikatnjm.github.io/apiferry/blog/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Apiferry", "item": "https://saikatnjm.github.io/apiferry/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://saikatnjm.github.io/apiferry/blog/"}, {"@type": "ListItem", "position": 3, "name": "How to migrate from Postman, step by step.", "item": "https://saikatnjm.github.io/apiferry/blog/migrate-from-postman.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does Apiferry import Postman collections with scripts and tests?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. A Postman v2.1 export keeps pre-request and test scripts, and Apiferry runs them with the common pm API: pm.environment, pm.variables, pm.globals, pm.test, pm.expect and pm.sendRequest."}}, {"@type": "Question", "name": "Why are my Postman global variables missing after a bulk export?", "acceptedAnswer": {"@type": "Answer", "text": "Postman's bulk data export does not include global variables. Export them separately from Environments, Globals, then import that file."}}, {"@type": "Question", "name": "Can I import Postman's ZIP data export?", "acceptedAnswer": {"@type": "Answer", "text": "Unzip it first. It holds one JSON file per collection and per environment; import those files one by one, like single exports."}}, {"@type": "Question", "name": "Can I move back to Postman later?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Apiferry exports collections in Postman's v2.1 format, so they open in Postman again."}}]}</script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/data.js" defer blocking="render"></script>
+<script src="../assets/site.js" defer blocking="render"></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sky" aria-hidden="true"></div>
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="../install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="../benchmarks.html">Benchmarks</a><a href="../compare.html">Compare</a><a href="../vs-postman.html">vs Postman</a><a href="../vs-insomnia.html">vs Insomnia</a><a href="../why-rust.html">Why Rust</a><a href="../blog/index.html" aria-current="page">Blog</a><a href="../connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="../install.html">Install — free</a></div>
+  </div>
+</nav>
+<main class="wrap" id="main">
+
+  <header class="page-hero post">
+    <p class="eyebrow"><a href="../blog/index.html">guides</a> · migration guide</p>
+    <h1>How to migrate from Postman, <span class="grad">step by step.</span></h1>
+    <p class="lead">Moving off Postman is mostly two exports and one import. This guide covers each step, the bulk export, the one thing Postman leaves out of it, and how to check that everything arrived.</p>
+    <p class="meta"><time datetime="2026-12-12">2026-12-12</time> · 3 min read</p>
+  </header>
+  <article class="prose">
+
+<h2 id="before">Before you start</h2>
+<p>Make a short list of what your team actually uses: which collections, which environments, and whether any scripts read <code>pm.globals</code>. That list is your checklist at the end. If you are on a Postman team, note that the bulk data export is only available to team <b>Admins</b> and <b>Super Admins</b>; everyone can export single collections and environments.</p>
+
+<h2 id="export-collections">Step 1: export your collections</h2>
+<ol>
+  <li>In Postman, hover over the collection in the sidebar and open its <b>⋯</b> menu.</li>
+  <li>Choose <b>Export</b>, keep <b>Collection v2.1</b> (the recommended format) and save the <code>.json</code> file.</li>
+  <li>Repeat for every collection you need. Folders, requests, auth settings, saved examples and pre-request and test scripts are all inside that file.</li>
+</ol>
+
+<h2 id="export-environments">Step 2: export your environments</h2>
+<p>Open <b>Environments</b> in Postman's sidebar, open an environment's <b>⋯</b> menu and choose <b>Export</b>. Each environment becomes its own <code>.json</code> file. Do this for every environment (local, staging, production and so on).</p>
+<p><b>Secrets:</b> an export contains the values you put in. If an environment holds real tokens or passwords, keep those files somewhere private and delete them once the import is done.</p>
+
+<h2 id="export-globals">Step 3: export globals (easy to miss)</h2>
+<p>Postman's bulk export does <b>not</b> include global variables. If your requests or scripts use globals, open <b>Environments → Globals</b> and export them separately. The file has the same format as an environment.</p>
+
+<h2 id="bulk">Or: export everything at once</h2>
+<p>In Postman, <b>Settings → Data → Export data</b> lets you pick collections, environments or both. Postman emails a link to a ZIP file. Unzip it: inside are folders with one JSON file per collection and per environment. You import those files exactly like single exports. Globals are still not in it: export them as in step 3.</p>
+
+<h2 id="install">Step 4: install Apiferry</h2>
+<p>Download the desktop app for your system from the <a href="../install.html#client">install page</a>, or use the one-line installer. When it opens, pick <b>This computer</b> to try the import on your own machine first. You can move everything to a team server later, or connect to one straight away.</p>
+
+<h2 id="import">Step 5: import</h2>
+<ol>
+  <li>Press <kbd>Ctrl</kbd>+<kbd>O</kbd> (the same shortcut as in Postman), or drop a file anywhere on the window.</li>
+  <li>Apiferry recognises the format by itself and shows what it found: collections, folders, requests and environments.</li>
+  <li>Click <b>Import</b>. Repeat for each file.</li>
+</ol>
+<p>The importer also reads Postman v2.0 files, the older single-file Postman data dump, Insomnia, Hoppscotch, OpenAPI and Swagger, HAR files and pasted cURL commands, so other tools' exports work the same way.</p>
+
+<h2 id="check">Step 6: check that everything arrived</h2>
+<ul>
+  <li><b>Variables.</b> Pick an environment in the top right and open a request. <code>{{variables}}</code> in the URL turn green when they resolve and red when they don't, so a missing variable is obvious.</li>
+  <li><b>Auth.</b> Open a folder or the collection and check its Authorization tab. Requests set to <b>Inherit auth from parent</b> keep inheriting, as in Postman.</li>
+  <li><b>Scripts.</b> Send a request that has tests. Pre-request and test scripts run in a sandbox with <code>pm.environment</code>, <code>pm.variables</code>, <code>pm.test</code>, <code>pm.expect</code> and <code>pm.sendRequest</code>. Scripts that depend on Postman-only cloud features (for example Flows) need another approach.</li>
+  <li><b>Globals.</b> Your globals file arrives as an environment. If scripts use <code>pm.globals</code>, copy those variables into <b>Globals</b>.</li>
+  <li><b>gRPC and WebSocket requests.</b> Postman doesn't put these in collection exports, so recreate them (Apiferry has both, under <b>New</b>).</li>
+</ul>
+
+<h2 id="team">Step 7: bring your team</h2>
+<p>To share collections, one person runs the <a href="../blog/self-hosted-postman-alternative.html">team server</a> and invites everyone with a link or by email. Teammates install the desktop app and connect, or just open the server's address in a browser. If you started on <b>This computer</b>, export your collections there and import them on the server.</p>
+
+<h2 id="back">Can I go back?</h2>
+<p>Yes. Apiferry exports collections as Postman v2.1, so the same files open in Postman again. Nothing is locked in.</p>
+
+<h2 id="faq">Questions people ask</h2><div class="faq"><details><summary>Does Apiferry import Postman collections with scripts and tests?</summary><p>Yes. A Postman v2.1 export keeps pre-request and test scripts, and Apiferry runs them with the common pm API: pm.environment, pm.variables, pm.globals, pm.test, pm.expect and pm.sendRequest.</p></details><details><summary>Why are my Postman global variables missing after a bulk export?</summary><p>Postman's bulk data export does not include global variables. Export them separately from Environments, Globals, then import that file.</p></details><details><summary>Can I import Postman's ZIP data export?</summary><p>Unzip it first. It holds one JSON file per collection and per environment; import those files one by one, like single exports.</p></details><details><summary>Can I move back to Postman later?</summary><p>Yes. Apiferry exports collections in Postman's v2.1 format, so they open in Postman again.</p></details></div>
+  </article>
+<section class="related"><div class="sh rv"><p class="eyebrow">read next</p><h2>Keep reading</h2></div><div class="morelinks"><a class="rv" href="../blog/postman-alternative-free-for-teams.html"><i>blog/postman-alternative-free-for-teams</i><b>A free Postman alternative for teams, with no seat limit.</b><span>Postman's Free plan is now one user. How to give a whole team shared collections, environments, roles and live sync for free with Apiferry, a self-hosted, open-source API client.</span></a><a class="rv" href="../blog/self-hosted-postman-alternative.html"><i>blog/self-hosted-postman-alternative</i><b>Self-host your team's API client in ten minutes.</b><span>Step by step: run the Apiferry team server on a PC, a Raspberry Pi or a VPS with Docker or one command, add free HTTPS, invite your team, and back it up. Free and open source.</span></a><a class="rv" href="../benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a><a class="rv" href="../install.html"><i>install.html</i><b>Install Apiferry</b><span>Desktop app for Windows, macOS and Linux, and the team server.</span></a></div></section>
+  <section id="get">
+    <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it in <span class="grad">one command.</span></h2></div>
+    <div class="setup">
+      <div class="term hud rv"><div class="tbar"><i class="led"></i><b>~/apiferry</b></div><pre class="tty" data-term="setup"><span class="l p">❯ ./apiferry-server</span>
+
+<span class="l ">  Apiferry server 0.1.0</span>
+<span class="l ">  local:  http://localhost:8080</span>
+<span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
+<span class="l ok">  ✓ ready · one file, nothing else to install</span>
+
+<span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
+<span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
+<span class="l p">❯ <span class="caret"></span></span></pre></div>
+      <div class="rv">
+        <ul class="pts">
+          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
+          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
+        </ul>
+        <div class="cta"><a class="btn primary" href="../install.html">Install guide</a><a class="btn" href="../connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  <p class="sbar"><b>NORMAL</b><span>blog/migrate-from-postman.html</span><a href="../compare.html">Compare</a><a href="../blog/index.html">Blog</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+</footer>
+</body>
+</html>
