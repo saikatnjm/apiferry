@@ -54,6 +54,7 @@ impl Fetcher {
             timeout_ms: 20_000,
             follow_redirects: true,
             files: vec![],
+            net: Default::default(),
         })
         .await?;
         if !(200..300).contains(&r.status) {

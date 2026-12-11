@@ -24,7 +24,7 @@ def echo_server():
         def _any(self):
             n = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(n).decode("utf-8", "replace")
-            out = json.dumps({"body": body, "type": self.headers.get("Content-Type", "")}).encode()
+            out = json.dumps({"body": body, "type": self.headers.get("Content-Type", ""), "path": self.path}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.end_headers()
             self.wfile.write(out)
         do_POST = do_PUT = do_GET = _any
@@ -561,6 +561,15 @@ try:
                                        "files": [{"field": None, "file_name": "a.txt", "data": data}]}, A)
     got = json.loads(r.get("ok", {}).get("body", "{}") or "{}")
     check("a binary body sends the file's bytes", got.get("body") == "hello file" and got.get("type") == "text/plain", got)
+    proxy = echo.rsplit("/", 1)[0]
+    st, r = call("POST", "/api/send", {"method": "GET", "url": "http://api.example.invalid/via-proxy", "headers": [], "body": {"kind": "none"}, "net": {"proxy": proxy}}, A)
+    got = json.loads(r.get("ok", {}).get("body", "{}") or "{}")
+    check("a custom proxy carries the request", got.get("path") == "http://api.example.invalid/via-proxy", r)
+    st, r = call("POST", "/api/send", {"method": "GET", "url": echo, "headers": [], "body": {"kind": "none"}}, A)
+    t = r.get("ok", {}).get("timings") or {}
+    check("the response time is broken down", all(k in t for k in ("dns_ms", "wait_ms", "download_ms")), r.get("ok", {}).get("timings"))
+    st, r = call("POST", "/api/send", {"method": "GET", "url": echo, "headers": [], "body": {"kind": "none"}, "net": {"client_cert": "not a pem", "client_key": "x"}}, A)
+    check("a bad client certificate is reported clearly", "client certificate" in str(r.get("error", "")), r)
     st, r = call("POST", "/api/send", {"method": "GET", "url": "http://127.0.0.1:1/", "headers": [], "body": {"kind": "none"}, "timeout_ms": 3000}, A)
     check("a failed send is reported, not a crash", st == 200 and "error" in r, r)
     st, r = call("GET", "/api/admin/users", tok=E)

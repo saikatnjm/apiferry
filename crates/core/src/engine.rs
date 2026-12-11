@@ -2,7 +2,7 @@
 //! directly by the desktop app, so requests to internal hosts go straight from the user's PC.
 use crate::model::{mime_for, SendBody, SendRequest, SendResponse};
 use base64::Engine;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const MAX_BODY: usize = 50 * 1024 * 1024;
@@ -26,10 +26,65 @@ fn client(insecure: bool, follow: bool) -> Result<reqwest::Client, String> {
     Ok(cell.get_or_init(|| c).clone())
 }
 
+/// A client for a proxy or certificate setup; kept so its connections are reused.
+fn custom_client(insecure: bool, follow: bool, net: &crate::model::NetConfig) -> Result<reqwest::Client, String> {
+    use std::collections::HashMap;
+    static CACHE: OnceLock<Mutex<HashMap<(bool, bool, crate::model::NetConfig), reqwest::Client>>> = OnceLock::new();
+    let key = (insecure, follow, net.clone());
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(c) = cache.lock().map_err(|_| "busy")?.get(&key) {
+        return Ok(c.clone());
+    }
+    let mut b = reqwest::Client::builder()
+        .danger_accept_invalid_certs(insecure)
+        .redirect(if follow { reqwest::redirect::Policy::limited(10) } else { reqwest::redirect::Policy::none() })
+        .pool_idle_timeout(Duration::from_secs(60))
+        .tcp_nodelay(true);
+    match net.proxy.trim() {
+        "" => {}
+        "none" => b = b.no_proxy(),
+        url => {
+            let p = reqwest::Proxy::all(url).map_err(|e| format!("Proxy \"{url}\" is not valid: {e}"))?;
+            b = b.proxy(p.no_proxy(reqwest::NoProxy::from_string(&net.no_proxy)));
+        }
+    }
+    if !net.ca_pem.trim().is_empty() {
+        for c in reqwest::Certificate::from_pem_bundle(net.ca_pem.as_bytes()).map_err(|e| format!("The CA certificate could not be read: {e}"))? {
+            b = b.add_root_certificate(c);
+        }
+    }
+    if !net.client_cert.trim().is_empty() {
+        let pem = format!("{}\n{}", net.client_cert.trim(), net.client_key.trim());
+        let id = reqwest::Identity::from_pem(pem.as_bytes()).map_err(|e| format!("The client certificate or its key could not be read: {e}"))?;
+        b = b.identity(id);
+    }
+    let c = b.build().map_err(|e| e.to_string())?;
+    let mut m = cache.lock().map_err(|_| "busy")?;
+    if m.len() > 16 {
+        m.clear();
+    }
+    m.insert(key, c.clone());
+    Ok(c)
+}
+
+/// How long the host name takes to look up (the OS cache makes repeats near zero).
+async fn dns_time(url: &reqwest::Url) -> u64 {
+    let Some(host) = url.host_str() else { return 0 };
+    if host.parse::<std::net::IpAddr>().is_ok() || host.starts_with('[') {
+        return 0;
+    }
+    let port = url.port_or_known_default().unwrap_or(80);
+    let t = Instant::now();
+    let _ = tokio::time::timeout(Duration::from_secs(5), tokio::net::lookup_host((host, port))).await;
+    t.elapsed().as_millis() as u64
+}
+
 pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
     let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|_| format!("Invalid method: {}", req.method))?;
     let url = reqwest::Url::parse(&req.url).map_err(|e| format!("Invalid URL \"{}\": {e}", req.url))?;
-    let mut b = client(req.insecure, req.follow_redirects)?.request(method, url).timeout(Duration::from_millis(req.timeout_ms.max(1000)));
+    let dns_ms = if req.net.proxy.trim().is_empty() || req.net.proxy.trim() == "none" { dns_time(&url).await } else { 0 };
+    let c = if req.net.is_default() { client(req.insecure, req.follow_redirects)? } else { custom_client(req.insecure, req.follow_redirects, &req.net)? };
+    let mut b = c.request(method, url).timeout(Duration::from_millis(req.timeout_ms.max(1000)));
     for (k, v) in &req.headers {
         b = b.header(k.as_str(), v.as_str());
     }
@@ -61,6 +116,7 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
 
     let started = Instant::now();
     let resp = b.send().await.map_err(describe)?;
+    let wait_ms = started.elapsed().as_millis() as u64;
     let status = resp.status();
     let headers: Vec<(String, String)> = resp
         .headers()
@@ -76,6 +132,7 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
         bytes.extend_from_slice(&chunk);
     }
     let time_ms = started.elapsed().as_millis() as u64;
+    let timings = Some(crate::model::Timings { dns_ms, wait_ms, download_ms: time_ms.saturating_sub(wait_ms) });
     let size = bytes.len() as u64;
     let (body, body_is_base64) = match String::from_utf8(bytes) {
         Ok(s) => (s, false),
@@ -89,6 +146,7 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
         body_is_base64,
         size,
         time_ms,
+        timings,
     })
 }
 

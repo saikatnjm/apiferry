@@ -396,7 +396,11 @@ fn OAuth2Editor(#[prop(into)] auth: Signal<Auth>, on_change: Callback<Auth>) -> 
             let raw = format!("{}:{}", v(&client_id), v(&client_secret));
             headers.push(("Authorization".into(), format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(raw))));
         }
-        let req = SendRequest { method: "POST".into(), url, headers, body: SendBody::Form(form), insecure: false, timeout_ms: 30_000, follow_redirects: true, files: vec![] };
+        let req = SendRequest { method: "POST".into(), url, headers, body: SendBody::Form(form), insecure: false, timeout_ms: 30_000, follow_redirects: true, files: vec![], net: Default::default() };
+        let mut req = req;
+        let st = s.settings.get_untracked();
+        req.insecure = st.insecure;
+        req.net = st.net_for(&req.url);
         busy.set(true);
         note.set(String::new());
         leptos::task::spawn_local(async move {

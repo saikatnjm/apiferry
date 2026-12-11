@@ -264,6 +264,7 @@ mod tests {
             timeout_ms: 1000,
             follow_redirects: true,
             files: vec![],
+            net: Default::default(),
         }
     }
 

@@ -465,7 +465,7 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                             <div class="resp-meta">
                                 {move || tab.example.get().map(|n| view! { <span class="example-tag" title="A saved example, not a live response">{format!("Example: {n}")}</span> })}
                                 <span class=format!("status {}", status_class(r.status)) title=status_hint(r.status)>{format!("{} {}", r.status, r.status_text)}</span>
-                                <span class="meta" title="Time from sending the request to the whole response arriving">{fmt_ms(r.time_ms)}</span>
+{time_breakdown(r.time_ms, r.timings.clone())}
                                 <span class="meta" title=format!("Body: {}  ·  Headers: {} ({})", fmt_size(r.size), r.headers.len(), fmt_size(r.headers.iter().map(|(k, v)| (k.len() + v.len() + 4) as u64).sum()))>{fmt_size(r.size)}</span>
                                 <Show when=move || tab.example.with(|e| e.is_none())>
                                     <button class="btn small" title="Save this response as an example of the request (shared with the team)" on:click=move |_| save_example(tab)>"Save as example"</button>
@@ -1511,7 +1511,7 @@ fn ExamplesMenu(tab: Tab) -> impl IntoView {
         let Some(e) = tab.draft.with_untracked(|d| d.examples.get(i).cloned()) else { return };
         tab.tests.set(None);
         tab.example.set(Some(e.name.clone()));
-        tab.response.set(Some(RespState::Done(SendResponse { status: e.status, status_text: e.status_text, size: e.body.len() as u64, headers: e.headers, body: e.body, body_is_base64: false, time_ms: 0 })));
+        tab.response.set(Some(RespState::Done(SendResponse { status: e.status, status_text: e.status_text, size: e.body.len() as u64, headers: e.headers, body: e.body, body_is_base64: false, time_ms: 0, timings: None })));
         open.set(false);
     };
     view! {
@@ -1730,4 +1730,44 @@ fn EnvTable(vars: RwSignal<Vec<KV>>, env_id: String, readonly: bool) -> impl Int
         </table>
         <p class="hint">"Use variables as {{name}} in URLs, headers, bodies and auth. pm.environment.set() in scripts and the Capture tab change current values."</p>
     }
+}
+
+/// The response time, with Postman's hover breakdown of where it went.
+fn time_breakdown(total: u64, t: Option<Timings>) -> impl IntoView {
+    let Some(t) = t else {
+        return view! { <span class="meta" title="Time from sending the request to the whole response arriving">{fmt_ms(total)}</span> }.into_any();
+    };
+    let all = (t.dns_ms + total).max(1) as f64;
+    let rows = [
+        ("DNS Lookup", t.dns_ms, 0u64),
+        ("Connect, TLS and server (TTFB)", t.wait_ms, t.dns_ms),
+        ("Download", t.download_ms, t.dns_ms + t.wait_ms),
+    ];
+    // fixed to the window, so the response pane's edge doesn't cut it off
+    let pos = RwSignal::new(None::<(f64, f64)>);
+    let show = move |ev: leptos::ev::MouseEvent| {
+        use wasm_bindgen::JsCast;
+        if let Some(el) = ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+            let r = el.get_bounding_client_rect();
+            let w = window().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1e4);
+            pos.set(Some(((r.right() - 340.0).clamp(8.0, (w - 348.0).max(8.0)), r.bottom() + 6.0)));
+        }
+    };
+    view! {
+        <span class="meta time-meta" on:mouseenter=show on:mouseleave=move |_| pos.set(None)>
+            {fmt_ms(t.dns_ms + total)}
+            <div class="time-pop" style:display=move || if pos.get().is_some() { "block" } else { "none" }
+                style:left=move || pos.get().map(|p| format!("{}px", p.0)) style:top=move || pos.get().map(|p| format!("{}px", p.1))>
+                <div class="time-head"><span>"Response Time"</span><b>{fmt_ms(t.dns_ms + total)}</b></div>
+                {rows.into_iter().map(|(label, ms, start)| view! {
+                    <div class="time-row">
+                        <span class="time-label">{label}</span>
+                        <span class="time-track"><i style=format!("left:{:.1}%;width:{:.1}%", start as f64 / all * 100.0, (ms as f64 / all * 100.0).max(0.8))></i></span>
+                        <span class="time-ms">{fmt_ms(ms)}</span>
+                    </div>
+                }).collect_view()}
+                <div class="muted small time-note">"Connect and TLS happen only on a new connection; a reused one goes straight to waiting."</div>
+            </div>
+        </span>
+    }.into_any()
 }

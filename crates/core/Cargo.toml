@@ -13,7 +13,7 @@ base64.workspace = true
 # Native-only HTTP engine, shared by the server proxy and the desktop app.
 reqwest = { version = "0.12", optional = true, default-features = false, features = ["rustls-tls", "gzip", "brotli", "deflate", "multipart", "http2", "charset"] }
 serde_norway = { version = "0.9", optional = true }
-tokio = { version = "1", optional = true, features = ["time"] }
+tokio = { version = "1", optional = true, features = ["time", "net"] }
 
 [features]
 engine = ["dep:reqwest", "dep:tokio"]

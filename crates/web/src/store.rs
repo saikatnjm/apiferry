@@ -88,11 +88,73 @@ pub struct Settings {
     /// Team updates: a system notification / a short sound when a teammate posts.
     pub notify: bool,
     pub sound: bool,
+    /// Proxy: "" = system proxy, "none" = direct, else a URL. Kept on this device.
+    pub proxy: String,
+    pub no_proxy: String,
+    /// Extra trusted CA certificates (PEM).
+    pub ca_pem: String,
+    /// Client certificates by host, as in Postman's Settings > Certificates.
+    pub certs: Vec<ClientCertEntry>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ClientCertEntry {
+    /// host, or host:port
+    pub host: String,
+    pub cert: String,
+    pub key: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { insecure: false, timeout_ms: 60_000, autosave: false, autosave_ms: 2000, notify: true, sound: true }
+        Settings {
+            insecure: false,
+            timeout_ms: 60_000,
+            autosave: false,
+            autosave_ms: 2000,
+            notify: true,
+            sound: true,
+            proxy: String::new(),
+            no_proxy: String::new(),
+            ca_pem: String::new(),
+            certs: vec![],
+        }
+    }
+}
+
+impl Settings {
+    /// Proxy and certificates for a URL: the client certificate whose host matches.
+    pub fn net_for(&self, url: &str) -> NetConfig {
+        let (host, port) = match url.split_once("://").map(|x| x.1).unwrap_or(url).split(['/', '?', '#']).next() {
+            Some(hp) => {
+                let hp = hp.rsplit('@').next().unwrap_or(hp).to_ascii_lowercase();
+                match hp.rsplit_once(':') {
+                    Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() => (h.to_string(), Some(p.to_string())),
+                    _ => (hp, None),
+                }
+            }
+            None => (String::new(), None),
+        };
+        let cert = self.certs.iter().find(|c| {
+            let ch = c.host.trim().to_ascii_lowercase();
+            let ch = ch.split_once("://").map(|x| x.1.to_string()).unwrap_or(ch);
+            match ch.rsplit_once(':') {
+                Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => h == host && Some(p) == port.as_deref(),
+                _ => !ch.is_empty() && ch == host,
+            }
+        });
+        NetConfig {
+            // a custom proxy still being typed ("http://") is not used yet
+            proxy: match self.proxy.trim() {
+                p if p != "none" && p.split_once("://").map(|x| x.1).unwrap_or(p).trim_matches('/').is_empty() => String::new(),
+                p => p.to_string(),
+            },
+            no_proxy: self.no_proxy.trim().to_string(),
+            client_cert: cert.map(|c| c.cert.clone()).unwrap_or_default(),
+            client_key: cert.map(|c| c.key.clone()).unwrap_or_default(),
+            ca_pem: self.ca_pem.clone(),
+        }
     }
 }
 
@@ -1828,6 +1890,7 @@ impl Store {
         // the request's own Settings tab wins over the app settings
         req.insecure = draft.settings.ssl_verify.map(|v| !v).unwrap_or(settings.insecure);
         req.timeout_ms = draft.settings.timeout_ms.unwrap_or(settings.timeout_ms);
+        req.net = settings.net_for(&req.url);
         result.url = req.url.clone();
         let line = format!("{} {}", req.method, req.url);
         let jar = !draft.settings.no_cookie_jar;

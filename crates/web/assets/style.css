@@ -662,3 +662,17 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
   .auth-type { border-right: 0; padding-right: 0; }
 }
 .oauth-actions { flex-wrap: wrap; }
+/* response time breakdown (hover the time) */
+.time-meta { position: relative; cursor: default; }
+.time-pop { display: none; position: fixed; z-index: 60; width: 340px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.35); color: var(--text); font-weight: normal; }
+.time-head { display: flex; justify-content: space-between; margin-bottom: 8px; }
+.time-row { display: grid; grid-template-columns: 150px 1fr 56px; gap: 8px; align-items: center; font-size: 12px; margin: 4px 0; }
+.time-track { position: relative; height: 8px; background: rgba(127,127,127,.15); border-radius: 2px; }
+.time-track i { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 2px; }
+.time-ms { text-align: right; }
+.time-note { margin-top: 6px; white-space: normal; }
+/* Settings: proxy and certificates */
+.net-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 10px; }
+.setting.col { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.kv.certs .btn { white-space: nowrap; }
+.setting.col > .btn { align-self: flex-start; }

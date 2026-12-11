@@ -507,6 +507,7 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         timeout_ms: req.settings.timeout_ms.unwrap_or(60_000),
         follow_redirects: req.settings.follow_redirects.unwrap_or(true),
         files,
+        net: Default::default(),
     }
 }
 

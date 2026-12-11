@@ -1195,6 +1195,7 @@ fn SettingsDialog() -> impl IntoView {
                 <input type="number" min="1000" step="1000" class="num" prop:value=move || settings.get().timeout_ms.to_string()
                     on:change=move |ev| { let v = event_target_value(&ev).parse().unwrap_or(60_000u64).max(1000); save(&|st| st.timeout_ms = v) } />
             </label>
+            <NetSettings />
             <Show when=move || is_admin || s.notices_on()>
                 <div class="sub-label">"TEAM UPDATES"</div>
             </Show>
@@ -1518,6 +1519,100 @@ fn GlobalsDialog() -> impl IntoView {
         <div class="modal-body">
             <p class="muted small">"Used as {{name}} in every request of this workspace and by pm.globals in scripts. Environment and collection variables with the same name win. Kept in this browser only."</p>
             <KvTable rows=Signal::derive(move || rows.get()) on_change=Callback::new(move |v: Vec<KV>| { s.set_globals(&v.iter().filter(|k| !k.is_blank()).cloned().collect::<Vec<_>>()); rows.set(v) }) key_label="Variable" description=false />
+        </div>
+    }
+}
+
+/// Reads a picked text file (a PEM certificate or key) into a callback.
+fn pick_text(on: impl Fn(String) + 'static + Copy) -> impl Fn(leptos::ev::Event) + 'static + Copy {
+    move |ev: leptos::ev::Event| {
+        let el: web_sys::HtmlInputElement = event_target(&ev);
+        let Some(f) = el.files().and_then(|l| l.get(0)) else { return };
+        el.set_value("");
+        leptos::task::spawn_local(async move {
+            if let Ok(v) = wasm_bindgen_futures::JsFuture::from(f.text()).await {
+                on(v.as_string().unwrap_or_default());
+            }
+        });
+    }
+}
+
+/// Postman's Settings > Proxy and Certificates. Kept on this device only.
+#[component]
+fn NetSettings() -> impl IntoView {
+    let s = store();
+    let settings = s.settings;
+    let save = move |f: &dyn Fn(&mut Settings)| {
+        settings.update(|st| f(st));
+        api::ls_set("af.settings", &serde_json::to_string(&settings.get_untracked()).unwrap_or_default());
+    };
+    let mode = move || match settings.with(|st| st.proxy.trim().to_string()).as_str() {
+        "" => "system",
+        "none" => "none",
+        _ => "custom",
+    };
+    let custom = RwSignal::new(settings.with_untracked(|st| if st.proxy == "none" { String::new() } else { st.proxy.clone() }));
+    let set_mode = move |m: String| {
+        let v = match m.as_str() { "system" => String::new(), "none" => "none".into(), _ => { let c = custom.get_untracked(); if c.trim().is_empty() { "http://".into() } else { c } } };
+        save(&|st| st.proxy = v.clone());
+    };
+    let via_server = !api::is_desktop() || !api::is_local();
+    let ca_pick = pick_text(move |t| save(&|st| st.ca_pem = t.clone()));
+    view! {
+        <div class="sub-label">"PROXY"</div>
+        <label class="setting">
+            <span><b>"Proxy"</b><br /><span class="muted small">{if via_server {
+                "Used by whatever sends your requests: the desktop app, or the Apiferry server for the web app."
+            } else { "Used for every request this app sends." }}</span></span>
+            <select prop:value=mode on:change=move |ev| set_mode(event_target_value(&ev))>
+                <option value="system">"System proxy (HTTP_PROXY / HTTPS_PROXY)"</option>
+                <option value="none">"No proxy"</option>
+                <option value="custom">"Custom proxy"</option>
+            </select>
+        </label>
+        <Show when=move || mode() == "custom">
+            <div class="net-rows">
+                <label class="field"><span>"Proxy URL"</span>
+                    <input spellcheck="false" placeholder="http://user:password@proxy.local:3128" prop:value=move || custom.get()
+                        on:change=move |ev| { let v = event_target_value(&ev); custom.set(v.clone()); save(&|st| st.proxy = if v.trim().is_empty() { "http://".into() } else { v.trim().to_string() }) } /></label>
+                <label class="field"><span>"Bypass proxy for"</span>
+                    <input spellcheck="false" placeholder="localhost,127.0.0.1,.corp.local" prop:value=move || settings.with(|st| st.no_proxy.clone())
+                        on:change=move |ev| { let v = event_target_value(&ev); save(&|st| st.no_proxy = v.clone()) } /></label>
+            </div>
+        </Show>
+        <div class="sub-label">"CERTIFICATES"</div>
+        <label class="setting">
+            <span><b>"CA certificates"</b><br /><span class="muted small">"Trust servers signed by your own certificate authority (a PEM file). The usual public CAs stay trusted."</span></span>
+            <span class="inline">
+                <span class="muted small">{move || if settings.with(|st| st.ca_pem.trim().is_empty()) { "None".to_string() } else { format!("{} certificate(s)", settings.with(|st| st.ca_pem.matches("BEGIN CERTIFICATE").count())) }}</span>
+                <label class="btn small">"Select File"<input type="file" accept=".pem,.crt,.cer" style="display:none" on:change=ca_pick /></label>
+                <Show when=move || settings.with(|st| !st.ca_pem.is_empty())>
+                    <button class="btn small" on:click=move |_| save(&|st| st.ca_pem.clear())>"Remove"</button>
+                </Show>
+            </span>
+        </label>
+        <div class="setting col">
+            <span><b>"Client certificates"</b><br /><span class="muted small">"Sent to servers that ask for one (mutual TLS), chosen by host. PEM certificate and private key."
+                {via_server.then_some(" With the web app they are sent to the Apiferry server with each request to that host.")}</span></span>
+            <table class="kv certs">
+                <thead><tr><th>"Host"</th><th>"Certificate"</th><th>"Key"</th><th class="x"></th></tr></thead>
+                <tbody>
+                    {move || settings.with(|st| st.certs.clone()).into_iter().enumerate().map(|(i, c)| {
+                        let cert_pick = pick_text(move |t| save(&|st| if let Some(c) = st.certs.get_mut(i) { c.cert = t.clone() }));
+                        let key_pick = pick_text(move |t| save(&|st| if let Some(c) = st.certs.get_mut(i) { c.key = t.clone() }));
+                        view! {
+                            <tr>
+                                <td><input class="cell" spellcheck="false" placeholder="api.corp.local:8443" prop:value=c.host.clone()
+                                    on:change=move |ev| { let v = event_target_value(&ev); save(&|st| if let Some(c) = st.certs.get_mut(i) { c.host = v.trim().to_string() }) } /></td>
+                                <td><label class="btn small">{if c.cert.is_empty() { "Select File" } else { "Loaded, change" }}<input type="file" accept=".pem,.crt,.cer" style="display:none" on:change=cert_pick /></label></td>
+                                <td><label class="btn small">{if c.key.is_empty() { "Select File" } else { "Loaded, change" }}<input type="file" accept=".pem,.key" style="display:none" on:change=key_pick /></label></td>
+                                <td class="x"><button class="icon-btn del" title="Remove" on:click=move |_| save(&|st| { if i < st.certs.len() { st.certs.remove(i); } })>"×"</button></td>
+                            </tr>
+                        }
+                    }).collect_view()}
+                </tbody>
+            </table>
+            <button class="btn small" on:click=move |_| save(&|st| st.certs.push(Default::default()))>"Add Certificate"</button>
         </div>
     }
 }

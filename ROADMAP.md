@@ -48,7 +48,8 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [x] Initial vs current values: current values stay on this device (scripts, Capture and "Set as variable" write there); secret type; Persist All / Reset All
 - [x] Collection runner (run a folder, see pass / fail table)
 - [x] Find in response body (Ctrl+F)
-- [ ] Response time breakdown (DNS / connect / TLS / TTFB)
+- [x] Response time breakdown on hover (DNS lookup, connect + TLS + server wait, download)
+- [x] Settings > Proxy (system / none / custom with bypass list) and Certificates (CA file, client certificates by host for mutual TLS)
 - [x] Keyboard-first command palette (Ctrl+K)
 - [x] Tab right-click menu (Duplicate, Close Others, Close to the Right, Close All, Reveal)
 - [x] Request Settings tab: SSL verification, follow redirects, timeout per request

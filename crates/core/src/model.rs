@@ -495,6 +495,31 @@ pub struct SendRequest {
     /// Files: form-data file parts (with `body` Multipart), or the whole body (field None).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<SendFile>,
+    /// Proxy and certificates (Settings): sent only when set.
+    #[serde(default, skip_serializing_if = "NetConfig::is_default")]
+    pub net: NetConfig,
+}
+
+/// Proxy and certificates, as in Postman's Settings > Proxy and Certificates.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NetConfig {
+    /// "" = the system proxy (HTTP_PROXY / HTTPS_PROXY), "none" = direct, else a proxy URL
+    /// such as http://user:pass@proxy.local:3128
+    pub proxy: String,
+    /// Hosts that skip the custom proxy, comma separated (e.g. localhost,.corp.local)
+    pub no_proxy: String,
+    /// Client certificate and its private key (PEM) for this request's host.
+    pub client_cert: String,
+    pub client_key: String,
+    /// Extra trusted CA certificates (PEM), for servers signed by an in-house CA.
+    pub ca_pem: String,
+}
+
+impl NetConfig {
+    pub fn is_default(&self) -> bool {
+        *self == NetConfig::default()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -550,4 +575,17 @@ pub struct SendResponse {
     pub body_is_base64: bool,
     pub size: u64,
     pub time_ms: u64,
+    /// Where the time went (the desktop app and the server measure it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timings: Option<Timings>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Timings {
+    /// Looking up the host name (0 for an IP address).
+    pub dns_ms: u64,
+    /// From sending to the first byte of the response: connecting, TLS and the server's work.
+    pub wait_ms: u64,
+    /// Receiving the body.
+    pub download_ms: u64,
 }
