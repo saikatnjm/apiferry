@@ -107,7 +107,7 @@ def board():
         return (f'<div class="vs" data-k="{k}"><div class="vs-h"><p class="x grad" data-x="{k}" data-cu>—×</p>'
                 f'<p class="k">{what}<small>{unit}, lower is better</small></p></div>{bars}</div>')
     blocks = "".join(sq(n, us) for n, us in APPS)
-    return (f'<div class="board term hud rv"><div class="tbar">{LED}<b>apiferry-bench --same-pc</b><span>Postman 11.71.7 · Insomnia 13.5.0 · Apiferry 0.1.0 · real measurements</span></div>'
+    return (f'<div class="board term hud rv"><i class="orbit" aria-hidden="true"></i><div class="tbar">{LED}<b>apiferry-bench --same-pc</b><span>Postman 11.71.7 · Insomnia 13.5.0 · Apiferry 0.1.0 · real measurements</span></div>'
             f'<div class="board-grid"><div class="scale"><p class="lab">installed size · drawn to scale</p>'
             f'<p class="x grad" data-x="disk" data-cu>—×</p><p class="k">smaller than Postman, the lighter of the two</p>'
             f'<div class="blocks">{blocks}</div></div>'
@@ -310,7 +310,7 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
 
   <section id="features">
     ''' + head("everything you use daily", 'Your habits, <span class="grad">minus the busywork.</span>') + '''
-    <p class="reqs rv" aria-hidden="true"><span><b class="m get">GET</b>{{base_url}}/users</span><span><b class="m post">POST</b>{{base_url}}/login</span><span><b class="m put">PUT</b>{{base_url}}/users/{{id}}</span><span><b class="m del">DELETE</b>{{base_url}}/users/{{id}}</span></p>
+    <p class="reqs rv" aria-hidden="true"><span style="--i:0"><b class="m get">GET</b>{{base_url}}/users<i class="wire"></i><em class="st">200</em></span><span style="--i:1"><b class="m post">POST</b>{{base_url}}/login<i class="wire"></i><em class="st">200</em></span><span style="--i:2"><b class="m put">PUT</b>{{base_url}}/users/{{id}}<i class="wire"></i><em class="st">200</em></span><span style="--i:3"><b class="m del">DELETE</b>{{base_url}}/users/{{id}}<i class="wire"></i><em class="st">204</em></span></p>
     <div class="features">
       <div class="feature rv"><h3>Click a value → it's a variable</h3><p>Click the token in a login response and it lands in your environment, refreshed on every send.</p></div>
       <div class="feature rv"><h3>Import from any link</h3><p>Swagger UI, Redoc or a raw spec. OpenAPI, Postman, Insomnia, Hoppscotch, HAR, cURL. You get folders, auth and a quick security check.</p></div>

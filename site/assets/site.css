@@ -391,3 +391,32 @@ footer .coffee { margin-left: auto; border-left: 1px solid var(--line); }
   .scale, .vs { padding: 18px 16px; }
   .vs-h { flex-direction: column; align-items: flex-start; gap: 4px; }
 }
+
+/* ---------- small living details (all stop under prefers-reduced-motion) ---------- */
+/* hero: a slow cyan-violet glow behind the headline */
+.hero3 { position: relative; isolation: isolate; }
+.hero3::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 40px; width: min(900px, 100%); height: 420px; transform: translateX(-50%);
+  background: radial-gradient(closest-side at 35% 50%, rgba(34,211,238,.16), transparent), radial-gradient(closest-side at 65% 55%, rgba(167,139,250,.14), transparent);
+  filter: blur(20px); animation: breathe 9s ease-in-out infinite; pointer-events: none; }
+@keyframes breathe { 50% { opacity: .55; transform: translateX(-50%) scale(1.06); } }
+.pill .led { animation: glow 2.6s ease-in-out infinite; }
+@keyframes glow { 50% { box-shadow: 0 0 14px 3px var(--ok); } }
+
+/* benchmark board: a light travelling round the border */
+@property --orbit { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+.board .orbit { position: absolute; inset: 0; z-index: 2; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: conic-gradient(from var(--orbit), transparent 0 78%, var(--c1) 88%, var(--c2) 95%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: orbit 7s linear infinite; }
+@keyframes orbit { to { --orbit: 360deg; } }
+
+/* request row: a pulse flies from each request to its reply, which lights up on arrival */
+.reqs .wire { position: relative; width: 30px; height: 1px; background: var(--line2); }
+.reqs .wire::after { content: ""; position: absolute; top: -1.5px; left: 0; width: 8px; height: 4px; border-radius: 2px;
+  background: var(--c1); box-shadow: 0 0 8px var(--c1); opacity: 0; animation: fly 3.2s ease-in-out calc(var(--i) * .8s) infinite; }
+.reqs .st { font-style: normal; color: var(--muted); padding: 0 6px; border: 1px solid var(--line); border-radius: 4px;
+  animation: land 3.2s ease-out calc(var(--i) * .8s) infinite; }
+@keyframes fly { 0% { transform: translateX(0); opacity: 0; } 10%, 30% { opacity: 1; } 40%, 100% { transform: translateX(22px); opacity: 0; } }
+@keyframes land { 0%, 36% { color: var(--muted); border-color: var(--line); box-shadow: none; }
+  42% { color: var(--ok); border-color: var(--ok); box-shadow: 0 0 10px rgba(52,211,153,.45); }
+  70%, 100% { color: var(--muted); border-color: var(--line); box-shadow: none; } }
