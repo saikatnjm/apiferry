@@ -102,6 +102,9 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
       daily with an environment and keeps the last result; Run now
 - [x] **Packages** (`pm.require`): shared script code per workspace (workspace menu → Packages)
 - [x] **Vault** (`pm.vault`, `{{vault:name}}`): secrets kept in your browser only
+- [x] **Published API documentation** (collection menu): a public page with Markdown descriptions,
+      code samples, example responses, search and an environment for `{{baseUrl}}` (docs/api-docs.md)
+- [x] **CI**: unit tests, the size budget and the end-to-end checks on every pull request
 
 ## v0.5 — team features
 - [x] Teams and workspaces like Postman: a team has many workspaces, open to the team or private
@@ -139,6 +142,15 @@ one reader instead of a text one plus serde's buffered "Content" one: 597 → 56
 Socket.IO requests +4 KB, GraphQL autocomplete +8 KB: 569 KB Brotli (791 KB gzipped).
 Sign-in methods, gRPC, MQTT, subscriptions, vault, packages and monitors +30 KB: 599 KB Brotli
 (833 KB gzipped). The budget is now full: the next feature has to pay for itself.
+Fourth pass (2026-12-11): structs are read only from JSON objects (`de::from_value`), so serde's
+unused struct-from-array reader is gone from every type, and the API helpers share one fetch:
+599 → 587 KB Brotli (817 KB gzipped). CI now fails a pull request that goes over 600 KB.
+wasm-opt `-Oz --gufa -Oz`: 585 KB (816 KB gzipped).
+
+Idle cost (2026-12-11): the monitor scheduler sleeps until the next monitor is due (none: no
+wakeups), and the app's 10 s connection watchdog became one timer re-armed by each message.
+An idle server with no one connected: 6 → 0 wakeups in 130 s, 10.3 MB RSS. At most 4 worker
+threads, however many cores the machine has.
 
 1. **History and activity (done).** A `versions` table filled where documents are saved. Edits by
    the same person within 10 minutes fold into one version; at most 50 versions per document.
@@ -185,4 +197,4 @@ stays the same across restarts, is kept in `setup-code.txt` and shown by
 | Server RAM idle | < 20 MB | 9 MB |
 | Save → teammate sees it (p95) | < 10 ms | 3.3 ms |
 | Open 5,000-request workspace | < 150 ms | 64 ms |
-| Web UI download (WebAssembly, Brotli, as the server sends it) | < 600 KB | 460 KB gzip at v0.1; now 599 KB (833 KB gzip) |
+| Web UI download (WebAssembly, Brotli, as the server sends it) | < 600 KB | 460 KB gzip at v0.1; now 585 KB (816 KB gzip) |

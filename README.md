@@ -21,7 +21,7 @@ and every save syncs to your whole team instantly.
 - **Postman habits just work:** same layout, tabs and shortcuts; `pm.environment.set("token", pm.response.json().token)` in Post-response runs as-is; `{{$randomFirstName}}`, `{{$guid}}` and the other random-data variables. No-code extras: click any value in a JSON response to save it as a variable, kept fresh on every send.
 - **AI ready:** built-in MCP server, so Claude and other assistants can read, document, import and send your requests. See [docs/mcp.md](docs/mcp.md).
 
-**Docs:** [Install](docs/install.md) · [Self-hosting & HTTPS](docs/self-hosting.md) · [Teams, workspaces, updates](docs/teams.md) · [Using it alone](docs/single-user.md) · [AI / MCP](docs/mcp.md) · [Why it's light](docs/why-rust.md)
+**Docs:** [Install](docs/install.md) · [Try it locally](docs/try-locally.md) · [Self-hosting & HTTPS](docs/self-hosting.md) · [Teams, workspaces, updates](docs/teams.md) · [Using it alone](docs/single-user.md) · [Published API docs](docs/api-docs.md) · [AI / MCP](docs/mcp.md) · [Why it's light](docs/why-rust.md)
 
 ## Install
 

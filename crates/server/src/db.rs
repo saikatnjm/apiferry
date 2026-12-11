@@ -163,6 +163,10 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
     if !has_column(&c, "invites", "created_by_id")? {
         c.execute_batch("ALTER TABLE invites ADD COLUMN created_by_id TEXT REFERENCES users(id) ON DELETE CASCADE;")?;
     }
+    // Published documentation: the environment whose web addresses fill in {{baseUrl}} and the like
+    if !has_column(&c, "share_links", "environment_id")? {
+        c.execute_batch("ALTER TABLE share_links ADD COLUMN environment_id TEXT;")?;
+    }
     Ok(c)
 }
 

@@ -101,12 +101,14 @@ pub fn ResyncDialog(id: String) -> impl IntoView {
     }
 }
 
-/// A read-only link to a collection's documentation, for anyone (no sign-in).
+/// Published API documentation: a link to a collection's documentation page, for anyone (no
+/// sign-in). The server makes the page; an environment can fill in {{baseUrl}} and the like.
 #[component]
 pub fn ShareDialog(id: String) -> impl IntoView {
     let s = store();
     let cid = StoredValue::new(id);
     let token = RwSignal::new(None::<String>);
+    let env = RwSignal::new(String::new());
     let loaded = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let origin = api::share_origin();
@@ -118,18 +120,22 @@ pub fn ShareDialog(id: String) -> impl IntoView {
         spawn_local(async move {
             if let Ok(v) = api::get::<serde_json::Value>(&format!("/collections/{id}/share")).await {
                 token.set(v["token"].as_str().map(String::from));
+                env.set(v["environment_id"].as_str().unwrap_or("").to_string());
             }
             loaded.set(true);
         });
     }
-    let make = move |_| {
+    // makes the link, or changes the environment of the one there is
+    let publish = move |copy: bool| {
         busy.set(true);
         let id = cid.get_value();
         spawn_local(async move {
-            match api::post::<serde_json::Value>(&format!("/collections/{id}/share"), &serde_json::json!({})).await {
+            match api::post::<serde_json::Value>(&format!("/collections/{id}/share"), &serde_json::json!({ "environment_id": env.get_untracked() })).await {
                 Ok(v) => {
                     token.set(v["token"].as_str().map(String::from));
-                    if let Some(l) = link() {
+                    if !copy {
+                        s.toast("Published with this environment");
+                    } else if let Some(l) = link() {
                         if api::copy_text(l).await {
                             s.toast("Link copied");
                         }
@@ -147,7 +153,7 @@ pub fn ShareDialog(id: String) -> impl IntoView {
             match api::del(&format!("/collections/{id}/share")).await {
                 Ok(_) => {
                     token.set(None);
-                    s.toast("The link no longer works");
+                    s.toast("Unpublished: the link no longer works");
                 }
                 Err(e) => s.error(e.msg),
             }
@@ -155,9 +161,14 @@ pub fn ShareDialog(id: String) -> impl IntoView {
         });
     };
     view! {
-        <div class="modal-head"><h3>{format!("Share \"{name}\" read-only")}</h3><button class="icon-btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"×"</button></div>
+        <div class="modal-head"><h3>{format!("Publish \"{name}\" documentation")}</h3><button class="icon-btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"×"</button></div>
         <div class="modal-body">
-            <p class="muted small">"Anyone with the link sees this collection's documentation, without signing in, and can download it in Postman format. Auth values, secret-looking headers and variable values are hidden. Everything else in the requests (URLs, bodies, examples) is visible. It stays up to date as the collection changes."</p>
+            <p class="muted small">"Anyone with the link sees this collection's API documentation, without signing in: descriptions (Markdown), code samples, example responses, and a download in Postman format. Auth values, secret-looking headers and variable values are hidden. Everything else in the requests (URLs, bodies, examples) is visible. It stays up to date as the collection changes."</p>
+            <label class="setting"><span><b>"Environment"</b><br/><span class="muted small">"Its web addresses fill in {{baseUrl}} and the like. Other values are never shown."</span></span>
+                <select disabled=!can prop:value=rx(move || env.get()) on:change=ev_fn(leptos::ev::change, move |ev| { env.set(event_target_value(&ev)); if token.with_untracked(|t| t.is_some()) { publish(false) } })>
+                    <option value="">"No environment"</option>
+                    {move || s.envs.get().into_iter().map(|e| view! { <option value=e.id.clone()>{e.name.clone()}</option> }).collect_view()}
+                </select></label>
             {move || match (loaded.get(), link()) {
                 (false, _) => view! { <p class="muted">"Loading…"</p> }.into_any(),
                 (true, Some(l)) => {
@@ -170,18 +181,18 @@ pub fn ShareDialog(id: String) -> impl IntoView {
                         </div>
                     }.into_any()
                 }
-                (true, None) => view! { <p>"Not shared."</p> }.into_any(),
+                (true, None) => view! { <p>"Not published."</p> }.into_any(),
             }}
-            {(!can).then(|| view! { <p class="muted small">"Editors of this collection can make or revoke the link."</p> })}
+            {(!can).then(|| view! { <p class="muted small">"Editors of this collection can publish or unpublish it."</p> })}
         </div>
         <div class="modal-foot">
             <When when=rx(move || can && token.with(|t| t.is_some()))>
-                <button class="btn danger" disabled=rx(move || busy.get()) on:click=ev_fn(leptos::ev::click, revoke)>"Revoke link"</button>
+                <button class="btn danger" disabled=rx(move || busy.get()) on:click=ev_fn(leptos::ev::click, revoke)>"Unpublish"</button>
             </When>
             <span class="spacer"></span>
             <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Close"</button>
             <When when=rx(move || can && token.with(|t| t.is_none()))>
-                <button class="btn primary" disabled=rx(move || busy.get()) on:click=ev_fn(leptos::ev::click, make)>"Create link"</button>
+                <button class="btn primary" disabled=rx(move || busy.get()) on:click=ev_fn(leptos::ev::click, move |_| publish(true))>"Publish"</button>
             </When>
         </div>
     }

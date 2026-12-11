@@ -74,20 +74,34 @@ fn store(st: &AppState, collection_id: &str, report: &Value) {
     );
 }
 
-/// Checks every minute for monitors that are due.
+/// Wakes the scheduler when a monitor is set, so it can sleep until the next one is due.
+static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Runs monitors when they are due. It sleeps until the next one (no wakeups at all while
+/// there are none) and at most an hour at a time, so a changed clock is noticed.
 pub async fn scheduler(st: Arc<AppState>) {
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
     loop {
-        tick.tick().await;
         let due: Vec<(String, String, i64)> = {
             let c = st.conn();
-            let Ok(mut q) = c.prepare("SELECT collection_id, environment_id, every_min FROM monitors WHERE enabled=1 AND next_run<=?") else { continue };
-            q.query_map([db::now()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map(|x| x.flatten().collect()).unwrap_or_default()
+            let rows = match c.prepare("SELECT collection_id, environment_id, every_min FROM monitors WHERE enabled=1 AND next_run<=?") {
+                Ok(mut q) => q.query_map([db::now()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map(|x| x.flatten().collect()).unwrap_or_default(),
+                Err(_) => vec![],
+            };
+            rows
         };
         for (cid, eid, every) in due {
             let _ = st.conn().execute("UPDATE monitors SET next_run=?1 WHERE collection_id=?2", rusqlite::params![db::now() + every * 60, cid]);
             let report = run_now(&st, &cid, &eid).await.unwrap_or_else(|e| json!({ "ok": false, "error": e }));
             store(&st, &cid, &report);
+        }
+        let next: Option<i64> = st.conn().query_row("SELECT MIN(next_run) FROM monitors WHERE enabled=1", [], |r| r.get(0)).unwrap_or(None);
+        let wait = match next {
+            Some(t) => (t - db::now()).clamp(1, 3600) as u64,
+            None => 24 * 3600,
+        };
+        tokio::select! {
+            _ = tokio::time::sleep(std::time::Duration::from_secs(wait)) => {}
+            _ = WAKE.notified() => {}
         }
     }
 }
@@ -138,6 +152,7 @@ pub async fn put(State(st): S, AuthUser(u): AuthUser, Path(cid): Path<String>, J
         rusqlite::params![cid, wid, b.environment_id, b.every_min, b.enabled as i64, db::now() + b.every_min * 60, u.name],
     )?;
     st.audit(&u, "monitor.set", format!("collection:{cid} every {} min{}", b.every_min, if b.enabled { "" } else { ", paused" }));
+    WAKE.notify_one();
     get(State(st), AuthUser(u), Path(cid)).await
 }
 

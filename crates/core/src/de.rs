@@ -13,7 +13,150 @@ use serde_json::Value;
 /// Parse JSON text into `T` through a `Value`, so every type's reader is the Value one.
 /// The web app uses only this, never `serde_json::from_str::<T>`, to keep one copy of each.
 pub fn from_json<T: DeserializeOwned>(text: &str) -> serde_json::Result<T> {
-    serde_json::from_str::<Value>(text).and_then(T::deserialize)
+    serde_json::from_str::<Value>(text).and_then(from_value)
+}
+
+/// A `Value` as `T`, like `serde_json::from_value`, but a struct is read only from an object.
+/// serde_json's own reader also accepts a struct written as an array, which this app never
+/// sends: that second path was compiled for every type, about 100 KB of the WebAssembly code.
+pub fn from_value<T: DeserializeOwned>(v: Value) -> serde_json::Result<T> {
+    T::deserialize(Val(v))
+}
+
+type E = serde_json::Error;
+
+struct Val(Value);
+
+fn wrong<T>(v: &Value, what: &str) -> Result<T, E> {
+    let kind = match v {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "an array",
+        Value::Object(_) => "an object",
+    };
+    Err(E::custom(format!("expected {what}, found {kind}")))
+}
+
+struct Seq(std::vec::IntoIter<Value>);
+struct Map(serde_json::map::IntoIter, Option<Value>);
+
+impl<'de> serde::de::SeqAccess<'de> for Seq {
+    type Error = E;
+    fn next_element_seed<S: serde::de::DeserializeSeed<'de>>(&mut self, seed: S) -> Result<Option<S::Value>, E> {
+        self.0.next().map(|v| seed.deserialize(Val(v))).transpose()
+    }
+    fn size_hint(&self) -> Option<usize> {
+        Some(self.0.len())
+    }
+}
+
+impl<'de> serde::de::MapAccess<'de> for Map {
+    type Error = E;
+    fn next_key_seed<K: serde::de::DeserializeSeed<'de>>(&mut self, seed: K) -> Result<Option<K::Value>, E> {
+        match self.0.next() {
+            Some((k, v)) => {
+                self.1 = Some(v);
+                seed.deserialize(Val(Value::String(k))).map(Some)
+            }
+            None => Ok(None),
+        }
+    }
+    fn next_value_seed<V: serde::de::DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, E> {
+        seed.deserialize(Val(self.1.take().unwrap_or(Value::Null)))
+    }
+}
+
+struct Variant(String, Option<Value>);
+
+impl<'de> serde::de::EnumAccess<'de> for Variant {
+    type Error = E;
+    type Variant = Self;
+    fn variant_seed<V: serde::de::DeserializeSeed<'de>>(self, seed: V) -> Result<(V::Value, Self), E> {
+        let tag = seed.deserialize(Val(Value::String(self.0.clone())))?;
+        Ok((tag, self))
+    }
+}
+
+impl<'de> serde::de::VariantAccess<'de> for Variant {
+    type Error = E;
+    fn unit_variant(self) -> Result<(), E> {
+        Ok(())
+    }
+    fn newtype_variant_seed<T: serde::de::DeserializeSeed<'de>>(self, seed: T) -> Result<T::Value, E> {
+        seed.deserialize(Val(self.1.unwrap_or(Value::Null)))
+    }
+    fn tuple_variant<V: serde::de::Visitor<'de>>(self, _len: usize, visitor: V) -> Result<V::Value, E> {
+        Val(self.1.unwrap_or(Value::Null)).deserialize_seq(visitor)
+    }
+    fn struct_variant<V: serde::de::Visitor<'de>>(self, _fields: &'static [&'static str], visitor: V) -> Result<V::Value, E> {
+        Val(self.1.unwrap_or(Value::Null)).deserialize_map(visitor)
+    }
+}
+
+impl<'de> Deserializer<'de> for Val {
+    type Error = E;
+    fn deserialize_any<V: serde::de::Visitor<'de>>(self, v: V) -> Result<V::Value, E> {
+        match self.0 {
+            Value::Null => v.visit_unit(),
+            Value::Bool(b) => v.visit_bool(b),
+            Value::Number(n) => match (n.as_u64(), n.as_i64()) {
+                (Some(u), _) => v.visit_u64(u),
+                (_, Some(i)) => v.visit_i64(i),
+                _ => v.visit_f64(n.as_f64().unwrap_or(0.0)),
+            },
+            Value::String(s) => v.visit_string(s),
+            Value::Array(a) => v.visit_seq(Seq(a.into_iter())),
+            Value::Object(m) => v.visit_map(Map(m.into_iter(), None)),
+        }
+    }
+    fn deserialize_option<V: serde::de::Visitor<'de>>(self, v: V) -> Result<V::Value, E> {
+        match self.0 {
+            Value::Null => v.visit_none(),
+            other => v.visit_some(Val(other)),
+        }
+    }
+    fn deserialize_newtype_struct<V: serde::de::Visitor<'de>>(self, _name: &'static str, v: V) -> Result<V::Value, E> {
+        v.visit_newtype_struct(self)
+    }
+    fn deserialize_seq<V: serde::de::Visitor<'de>>(self, v: V) -> Result<V::Value, E> {
+        match self.0 {
+            Value::Array(a) => v.visit_seq(Seq(a.into_iter())),
+            other => wrong(&other, "a list"),
+        }
+    }
+    fn deserialize_tuple<V: serde::de::Visitor<'de>>(self, _len: usize, v: V) -> Result<V::Value, E> {
+        self.deserialize_seq(v)
+    }
+    fn deserialize_tuple_struct<V: serde::de::Visitor<'de>>(self, _name: &'static str, _len: usize, v: V) -> Result<V::Value, E> {
+        self.deserialize_seq(v)
+    }
+    fn deserialize_map<V: serde::de::Visitor<'de>>(self, v: V) -> Result<V::Value, E> {
+        match self.0 {
+            Value::Object(m) => v.visit_map(Map(m.into_iter(), None)),
+            other => wrong(&other, "an object"),
+        }
+    }
+    fn deserialize_struct<V: serde::de::Visitor<'de>>(self, _name: &'static str, _fields: &'static [&'static str], v: V) -> Result<V::Value, E> {
+        self.deserialize_map(v)
+    }
+    fn deserialize_enum<V: serde::de::Visitor<'de>>(self, _name: &'static str, _variants: &'static [&'static str], v: V) -> Result<V::Value, E> {
+        match self.0 {
+            Value::String(s) => v.visit_enum(Variant(s, None)),
+            Value::Object(m) if m.len() == 1 => {
+                let (k, val) = m.into_iter().next().unwrap_or_default();
+                v.visit_enum(Variant(k, Some(val)))
+            }
+            other => wrong(&other, "a name"),
+        }
+    }
+    fn deserialize_ignored_any<V: serde::de::Visitor<'de>>(self, v: V) -> Result<V::Value, E> {
+        v.visit_unit()
+    }
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf unit unit_struct identifier
+    }
 }
 
 /// A tagged object: its tag and the rest, ready to pick fields from.
@@ -32,20 +175,20 @@ impl Obj {
     /// A field that must be there.
     fn need<T: DeserializeOwned, E: Error>(&mut self, k: &str) -> Result<T, E> {
         match self.0.get_mut(k).map(Value::take) {
-            Some(v) if !v.is_null() => T::deserialize(v).map_err(|e| E::custom(format!("{k}: {e}"))),
+            Some(v) if !v.is_null() => from_value(v).map_err(|e| E::custom(format!("{k}: {e}"))),
             _ => Err(E::custom(format!("missing field `{k}`"))),
         }
     }
     /// A field that may be missing (its default then).
     fn opt<T: DeserializeOwned + Default, E: Error>(&mut self, k: &str) -> Result<T, E> {
         match self.0.get_mut(k).map(Value::take) {
-            Some(v) if !v.is_null() => T::deserialize(v).map_err(|e| E::custom(format!("{k}: {e}"))),
+            Some(v) if !v.is_null() => from_value(v).map_err(|e| E::custom(format!("{k}: {e}"))),
             _ => Ok(T::default()),
         }
     }
     /// The whole object as `T` (a newtype variant whose fields sit next to the tag).
     fn all<T: DeserializeOwned, E: Error>(self) -> Result<T, E> {
-        T::deserialize(self.0).map_err(E::custom)
+        from_value(self.0).map_err(E::custom)
     }
 }
 
