@@ -3,7 +3,7 @@
 //! Each step goes through `Store::execute`, so scripts, auth and variables work as on Send.
 use crate::scripts::TestResult;
 use crate::store::*;
-use crate::util::{fmt_size, method_class, method_short};
+use crate::util::{ev_fn, fmt_size, method_class, method_short};
 use apiferry_core::datafile::Row;
 use apiferry_core::*;
 use leptos::prelude::*;
@@ -268,9 +268,9 @@ fn RunConfig(r: Runner) -> impl IntoView {
                 <div class="run-order-bar">
                     <b>"Run order"</b>
                     <span class="spacer"></span>
-                    <button class="link small" on:click=move |_| r.order.update(|o| o.iter_mut().for_each(|x| x.1 = false))>"Deselect all"</button>
-                    <button class="link small" on:click=move |_| r.order.update(|o| o.iter_mut().for_each(|x| x.1 = true))>"Select all"</button>
-                    <button class="link small" on:click=move |_| r.reset_order(&s)>"Reset"</button>
+                    <button class="link small" on:click=ev_fn(leptos::ev::click, move |_| r.order.update(|o| o.iter_mut().for_each(|x| x.1 = false)))>"Deselect all"</button>
+                    <button class="link small" on:click=ev_fn(leptos::ev::click, move |_| r.order.update(|o| o.iter_mut().for_each(|x| x.1 = true)))>"Select all"</button>
+                    <button class="link small" on:click=ev_fn(leptos::ev::click, move |_| r.reset_order(&s))>"Reset"</button>
                 </div>
                 <ul class="run-list">
                     {move || {
@@ -286,19 +286,19 @@ fn RunConfig(r: Runner) -> impl IntoView {
                             };
                             view! {
                                 <li draggable="true" class:off=!on class:drag-over=move || drag.get() == Some(i)
-                                    on:dragstart=move |ev| { if let Some(dt) = ev.data_transfer() { let _ = dt.set_data("text/plain", &i.to_string()); } }
-                                    on:dragover=move |ev| { ev.prevent_default(); drag.set(Some(i)) }
-                                    on:dragleave=move |_| drag.set(None)
-                                    on:drop=move |ev| {
+                                    on:dragstart=ev_fn(leptos::ev::dragstart, move |ev| { if let Some(dt) = ev.data_transfer() { let _ = dt.set_data("text/plain", &i.to_string()); } })
+                                    on:dragover=ev_fn(leptos::ev::dragover, move |ev| { ev.prevent_default(); drag.set(Some(i)) })
+                                    on:dragleave=ev_fn(leptos::ev::dragleave, move |_| drag.set(None))
+                                    on:drop=ev_fn(leptos::ev::drop, move |ev| {
                                         ev.prevent_default();
                                         drag.set(None);
                                         let from = ev.data_transfer().and_then(|d| d.get_data("text/plain").ok()).and_then(|t| t.parse::<usize>().ok());
                                         if let Some(from) = from {
                                             r.order.update(|o| if from < o.len() { let x = o.remove(from); o.insert(i.min(o.len()), x); });
                                         }
-                                    }>
+                                    })>
                                     <span class="grip">"⋮⋮"</span>
-                                    <input type="checkbox" prop:checked=on on:change=move |_| r.order.update(|o| if let Some(x) = o.get_mut(i) { x.1 = !x.1 }) />
+                                    <input type="checkbox" prop:checked=on on:change=ev_fn(leptos::ev::change, move |_| r.order.update(|o| if let Some(x) = o.get_mut(i) { x.1 = !x.1 })) />
                                     <span class=format!("mbadge {}", method_class(&method))>{method_short(&method)}</span>
                                     <span class="name">{name}</span>
                                 </li>
@@ -311,38 +311,38 @@ fn RunConfig(r: Runner) -> impl IntoView {
                 <h3>"Run configuration"</h3>
                 <label class="field"><span>"Iterations"</span>
                     <input type="number" min="1" max="10000" prop:value=move || r.iterations.get().to_string()
-                        on:input=move |ev| r.iterations.set(event_target_value(&ev).parse::<usize>().unwrap_or(1).clamp(1, 10_000)) /></label>
+                        on:input=ev_fn(leptos::ev::input, move |ev| r.iterations.set(event_target_value(&ev).parse::<usize>().unwrap_or(1).clamp(1, 10_000))) /></label>
                 <label class="field"><span>"Delay"</span>
                     <div class="with-unit"><input type="number" min="0" max="600000" prop:value=move || r.delay.get().to_string()
-                        on:input=move |ev| r.delay.set(event_target_value(&ev).parse::<u32>().unwrap_or(0).min(600_000)) /><span class="muted">"ms"</span></div></label>
+                        on:input=ev_fn(leptos::ev::input, move |ev| r.delay.set(event_target_value(&ev).parse::<u32>().unwrap_or(0).min(600_000))) /><span class="muted">"ms"</span></div></label>
                 <div class="field"><span>"Data"</span>
                     <div class="inline">
                         <label class="btn small">"Select File"
                             <input type="file" accept=".csv,.json,text/csv,application/json" hidden
-                                on:change=move |ev| {
+                                on:change=ev_fn(leptos::ev::change, move |ev| {
                                     use wasm_bindgen::JsCast;
                                     if let Some(input) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
                                         if let Some(files) = input.files() { read_data(files) }
                                         input.set_value("");
                                     }
-                                } /></label>
+                                }) /></label>
                         {move || (!r.data_name.get().is_empty()).then(|| view! {
                             <span class="muted small">{move || format!("{} · {} rows", r.data_name.get(), r.data.with(|d| d.len()))}</span>
-                            <button class="icon-btn" title="Remove data file" on:click=move |_| { r.data.set(vec![]); r.data_name.set(String::new()) }>"×"</button>
+                            <button class="icon-btn" title="Remove data file" on:click=ev_fn(leptos::ev::click, move |_| { r.data.set(vec![]); r.data_name.set(String::new()) })>"×"</button>
                         })}
                     </div>
                     <p class="muted small">"CSV with a header row, or a JSON array of objects. Use values as {{column}} or pm.iterationData.get(\"column\")."</p>
                 </div>
-                <label class="run-check"><input type="checkbox" prop:checked=move || r.stop_on_error.get() on:change=move |_| r.stop_on_error.update(|x| *x = !*x) />" Stop run if an error occurs"</label>
+                <label class="run-check"><input type="checkbox" prop:checked=move || r.stop_on_error.get() on:change=ev_fn(leptos::ev::change, move |_| r.stop_on_error.update(|x| *x = !*x)) />" Stop run if an error occurs"</label>
                 <p class="muted small">{move || match s.active_env.get().and_then(|id| s.envs.with(|es| es.iter().find(|e| e.id == id).map(|e| e.name.clone()))) {
                     Some(n) => format!("Environment: {n}"),
                     None => "Environment: none (select one at the top right)".to_string(),
                 }}</p>
-                <button class="btn send run-btn" disabled=move || selected() == 0 on:click=move |_| r.start(s)>
+                <button class="btn send run-btn" disabled=move || selected() == 0 on:click=ev_fn(leptos::ev::click, move |_| r.start(s))>
                     {move || format!("Run {}", s.collection(&r.collection.get_value()).map(|c| c.name).unwrap_or_default())}
                 </button>
                 {move || (!r.results.with(|x| x.is_empty())).then(|| view! {
-                    <button class="link small" on:click=move |_| r.page.set("results")>"View last results"</button>
+                    <button class="link small" on:click=ev_fn(leptos::ev::click, move |_| r.page.set("results"))>"View last results"</button>
                 })}
             </div>
         </div>
@@ -380,11 +380,11 @@ fn RunResults(r: Runner) -> impl IntoView {
                 </div>
                 <span class="spacer"></span>
                 {move || if r.running.get() {
-                    view! { <button class="btn" on:click=move |_| r.stop.set(true)>"Stop"</button> }.into_any()
+                    view! { <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| r.stop.set(true))>"Stop"</button> }.into_any()
                 } else {
                     view! {
-                        <button class="btn" on:click=move |_| r.page.set("config")>"New Run"</button>
-                        <button class="btn primary" on:click=move |_| r.start(s)>"Run Again"</button>
+                        <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| r.page.set("config"))>"New Run"</button>
+                        <button class="btn primary" on:click=ev_fn(leptos::ev::click, move |_| r.start(s))>"Run Again"</button>
                     }.into_any()
                 }}
             </div>
@@ -397,7 +397,7 @@ fn RunResults(r: Runner) -> impl IntoView {
             </div>
             <div class="subtabs">
                 {[("all", "All Tests"), ("passed", "Passed"), ("failed", "Failed"), ("skipped", "Skipped")].into_iter().map(|(k, label)| view! {
-                    <button class="subtab" class:active=move || filter.get() == k on:click=move |_| filter.set(k)>
+                    <button class="subtab" class:active=move || filter.get() == k on:click=ev_fn(leptos::ev::click, move |_| filter.set(k))>
                         {label}
                         <span class="count">{move || { let (p, f, sk, _, _) = stats.get(); match k { "passed" => p, "failed" => f, "skipped" => sk, _ => p + f + sk } }}</span>
                     </button>

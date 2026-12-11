@@ -3,7 +3,7 @@
 use crate::api;
 use crate::icons::icon;
 use crate::store::*;
-use crate::util::ago;
+use crate::util::{ago, ev_fn};
 use apiferry_core::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -39,7 +39,7 @@ pub fn changelog_button(s: Store, doc: impl Fn() -> Option<String> + Copy + Send
         <button class="btn" class:on=move || s.side.with(|p| p.as_ref().is_some_and(|p| p.kind == "changelog" && Some(&p.doc_id) == doc().as_ref()))
             title="Changelog: who changed this and when; view or restore an earlier version"
             disabled=move || doc().is_none()
-            on:click=move |_| toggle_side(s, "changelog", doc())>{icon("history")}</button>
+            on:click=ev_fn(leptos::ev::click, move |_| toggle_side(s, "changelog", doc()))>{icon("history")}</button>
     }
 }
 
@@ -49,7 +49,7 @@ pub fn comments_button(s: Store, doc: impl Fn() -> Option<String> + Copy + Send 
     view! {
         <button class="btn" class:on=move || s.side.with(|p| p.as_ref().is_some_and(|p| p.kind == "comments" && Some(&p.doc_id) == doc().as_ref()))
             title="Comments" disabled=move || doc().is_none()
-            on:click=move |_| toggle_side(s, "comments", doc())>
+            on:click=ev_fn(leptos::ev::click, move |_| toggle_side(s, "comments", doc()))>
             {icon("comment")}{move || (n() > 0).then(|| view! { <span class="count">{n()}</span> })}
         </button>
     }
@@ -66,7 +66,7 @@ pub fn SidePanel() -> impl IntoView {
                     <div class="side-head">
                         <b>{title}</b>
                         <span class="spacer"></span>
-                        <button class="icon-btn" title="Close" on:click=move |_| s.side.set(None)>"×"</button>
+                        <button class="icon-btn" title="Close" on:click=ev_fn(leptos::ev::click, move |_| s.side.set(None))>"×"</button>
                     </div>
                     {if p.kind == "changelog" { view! { <Changelog doc_id=p.doc_id.clone() /> }.into_any() } else { view! { <Comments doc_id=p.doc_id.clone() /> }.into_any() }}
                 </aside>
@@ -98,7 +98,7 @@ fn Changelog(doc_id: String) -> impl IntoView {
                     let vid = x.id;
                     let current = i == 0 && x.action != "delete";
                     view! {
-                        <div class="ver-row" on:click=move |_| s.modal.set(Some(Modal::Version { id: vid }))>
+                        <div class="ver-row" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Version { id: vid })))>
                             <div><b>{x.by.clone()}</b>" "{verb(&x.action)}{current.then(|| view! { <span class="ver-tag">"Current"</span> })}</div>
                             <div class="muted small">{ago(x.at)}</div>
                         </div>
@@ -169,7 +169,7 @@ pub fn ActivityPanel() -> impl IntoView {
                 let v2 = v.clone();
                 let kind_ico = match v.kind.as_str() { "collection" => "collection", "folder" => "folder", "environment" => "env", _ => "http" };
                 view! {
-                    <div class="act-row" class:deleted=v.action == "delete" on:click=move |_| open(&v2)
+                    <div class="act-row" class:deleted=v.action == "delete" on:click=ev_fn(leptos::ev::click, move |_| open(&v2))
                         title=if v.action == "delete" { "Deleted: click to see it and restore it" } else { "Open" }>
                         <span class="act-ico">{icon(kind_ico)}</span>
                         <span class="act-text">
@@ -180,7 +180,7 @@ pub fn ActivityPanel() -> impl IntoView {
                 }
             }).collect_view()}
             <Show when=move || more.get()>
-                <button class="btn small load-more" on:click=move |_| load(list.with_untracked(|l| l.last().map(|v| v.id)))>"Load more"</button>
+                <button class="btn small load-more" on:click=ev_fn(leptos::ev::click, move |_| load(list.with_untracked(|l| l.last().map(|v| v.id))))>"Load more"</button>
             </Show>
         </div>
     }
@@ -285,7 +285,7 @@ pub fn VersionDialog(id: i64) -> impl IntoView {
     view! {
         <div class="modal-head">
             <h3>{move || ver.with(|v| match v { Some(Ok(v)) => format!("{} · {} by {}, {}", v.name, verb(&v.action), v.by, ago(v.at)), _ => "Version".into() })}</h3>
-            <button class="icon-btn" on:click=move |_| s.modal.set(None)>"×"</button>
+            <button class="icon-btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"×"</button>
         </div>
         <div class="modal-body version-view">
             {move || match ver.get() {
@@ -318,9 +318,9 @@ pub fn VersionDialog(id: i64) -> impl IntoView {
             }}
         </div>
         <div class="modal-foot">
-            <button class="btn" on:click=move |_| s.modal.set(None)>"Close"</button>
+            <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Close"</button>
             <button class="btn primary" disabled=move || busy.get() || !s.can_edit() || !ver.with(|v| matches!(v, Some(Ok(_))))
-                on:click=restore>{move || if ver.with(|v| matches!(v, Some(Ok(v)) if v.action == "delete")) { "Restore" } else { "Restore this version" }}</button>
+                on:click=ev_fn(leptos::ev::click, restore)>{move || if ver.with(|v| matches!(v, Some(Ok(v)) if v.action == "delete")) { "Restore" } else { "Restore this version" }}</button>
         </div>
     }
 }
@@ -401,13 +401,13 @@ fn Comments(doc_id: String) -> impl IntoView {
                                 <b>{c.user_name.clone()}</b>
                                 <span class="muted small">{ago(c.at)}{(c.edited_at > 0).then_some(" · edited")}</span>
                                 <span class="spacer"></span>
-                                {mine.then(|| view! { <button class="link small" on:click=move |_| editing.set(Some((cid, body.clone())))>"Edit"</button> })}
-                                {(mine || can_manage()).then(|| view! { <button class="link small" on:click=move |_| remove(cid)>"Delete"</button> })}
+                                {mine.then(|| view! { <button class="link small" on:click=ev_fn(leptos::ev::click, move |_| editing.set(Some((cid, body.clone()))))>"Edit"</button> })}
+                                {(mine || can_manage()).then(|| view! { <button class="link small" on:click=ev_fn(leptos::ev::click, move |_| remove(cid))>"Delete"</button> })}
                             </div>
                             {move || match editing.get() {
                                 Some((e, t)) if e == cid => view! {
-                                    <textarea class="comment-input" prop:value=t on:input=move |ev| { let v = event_target_value(&ev); editing.update(|x| if let Some(x) = x { x.1 = v }) }></textarea>
-                                    <div class="inline"><button class="btn small primary" on:click=move |_| save_edit()>"Save"</button><button class="btn small" on:click=move |_| editing.set(None)>"Cancel"</button></div>
+                                    <textarea class="comment-input" prop:value=t on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); editing.update(|x| if let Some(x) = x { x.1 = v }) })></textarea>
+                                    <div class="inline"><button class="btn small primary" on:click=ev_fn(leptos::ev::click, move |_| save_edit())>"Save"</button><button class="btn small" on:click=ev_fn(leptos::ev::click, move |_| editing.set(None))>"Cancel"</button></div>
                                 }.into_any(),
                                 _ => view! { <div class="comment-body">{c.body.clone()}</div> }.into_any(),
                             }}
@@ -418,9 +418,9 @@ fn Comments(doc_id: String) -> impl IntoView {
         </div>
         <div class="comment-new">
             <textarea class="comment-input" placeholder="Add a comment (Ctrl+Enter to post)" prop:value=move || text.get()
-                on:input=move |ev| text.set(event_target_value(&ev))
-                on:keydown=move |ev: leptos::ev::KeyboardEvent| if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); post() }></textarea>
-            <button class="btn primary small" disabled=move || busy.get() || text.with(|t| t.trim().is_empty()) on:click=move |_| post()>"Comment"</button>
+                on:input=ev_fn(leptos::ev::input, move |ev| text.set(event_target_value(&ev)))
+                on:keydown=ev_fn(leptos::ev::keydown, move |ev: leptos::ev::KeyboardEvent| if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); post() })></textarea>
+            <button class="btn primary small" disabled=move || busy.get() || text.with(|t| t.trim().is_empty()) on:click=ev_fn(leptos::ev::click, move |_| post())>"Comment"</button>
         </div>
     }
 }
@@ -504,12 +504,12 @@ pub fn AuditDialog() -> impl IntoView {
     view! {
         <div class="modal-head">
             <h3>"Audit log"</h3>
-            <button class="icon-btn" on:click=move |_| s.modal.set(None)>"×"</button>
+            <button class="icon-btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"×"</button>
         </div>
         <div class="modal-body audit">
             <div class="inline audit-filters">
-                <input placeholder="Search people, emails, teams, addresses" prop:value=move || q.get() on:input=move |ev| { q.set(event_target_value(&ev)); search() } />
-                <select on:change=move |ev| { kind.set(event_target_value(&ev)); load(None) }>
+                <input placeholder="Search people, emails, teams, addresses" prop:value=move || q.get() on:input=ev_fn(leptos::ev::input, move |ev| { q.set(event_target_value(&ev)); search() }) />
+                <select on:change=ev_fn(leptos::ev::change, move |ev| { kind.set(event_target_value(&ev)); load(None) })>
                     {AUDIT_KINDS.iter().map(|(k, l)| view! { <option value=*k>{*l}</option> }).collect_view()}
                 </select>
             </div>
@@ -534,7 +534,7 @@ pub fn AuditDialog() -> impl IntoView {
             </table>
             {move || (rows.with(|r| r.is_empty()) && err.with(|e| e.is_empty())).then(|| view! { <p class="muted small pad">"Nothing recorded yet."</p> })}
             <Show when=move || more.get()>
-                <button class="btn small load-more" on:click=move |_| load(rows.with_untracked(|r| r.last().map(|x| x.id)))>"Load more"</button>
+                <button class="btn small load-more" on:click=ev_fn(leptos::ev::click, move |_| load(rows.with_untracked(|r| r.last().map(|x| x.id))))>"Load more"</button>
             </Show>
         </div>
     }
@@ -575,7 +575,7 @@ pub fn CollectionRolesDialog(id: String) -> impl IntoView {
     view! {
         <div class="modal-head">
             <h3>{format!("Roles on \"{name}\"")}</h3>
-            <button class="icon-btn" on:click=move |_| s.modal.set(None)>"×"</button>
+            <button class="icon-btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"×"</button>
         </div>
         <div class="modal-body">
             <p class="muted small">"Someone can have a different role on this collection than in the workspace: make a viewer an editor here, or keep an editor from changing it. Workspace admins and owners can always edit."</p>
@@ -599,7 +599,7 @@ pub fn CollectionRolesDialog(id: String) -> impl IntoView {
                                         view! { <span class="muted small">"Can always edit"</span> }.into_any()
                                     } else {
                                         view! {
-                                            <select on:change=move |ev| set(uid.clone(), event_target_value(&ev))>
+                                            <select on:change=ev_fn(leptos::ev::change, move |ev| set(uid.clone(), event_target_value(&ev)))>
                                                 <option value="" selected=cur.is_empty()>{format!("Same as workspace ({ws})")}</option>
                                                 <option value="editor" selected=cur == "editor">"Editor"</option>
                                                 <option value="viewer" selected=cur == "viewer">"Viewer"</option>
@@ -614,7 +614,7 @@ pub fn CollectionRolesDialog(id: String) -> impl IntoView {
                 }.into_any(),
             }}
         </div>
-        <div class="modal-foot"><button class="btn" on:click=move |_| s.modal.set(None)>"Done"</button></div>
+        <div class="modal-foot"><button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Done"</button></div>
     }
 }
 
@@ -648,19 +648,19 @@ pub fn ForkDialog(id: String) -> impl IntoView {
         });
     };
     view! {
-        <div class="modal-head"><h3>"Create a fork"</h3><button class="icon-btn" on:click=move |_| s.modal.set(None)>"×"</button></div>
-        <form class="modal-body" on:submit=move |ev| { ev.prevent_default(); go() }>
+        <div class="modal-head"><h3>"Create a fork"</h3><button class="icon-btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"×"</button></div>
+        <form class="modal-body" on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); go() })>
             <p class="muted small">"A copy you can change on your own. Later, Merge sends your changes back to the original, and Pull brings in what changed there. You see a summary before anything is written."</p>
-            <label class="field"><span>"Name"</span><input prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) /></label>
+            <label class="field"><span>"Name"</span><input prop:value=move || name.get() on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) /></label>
             <label class="field"><span>"Workspace"</span>
-                <select on:change=move |ev| target.set(event_target_value(&ev))>
+                <select on:change=ev_fn(leptos::ev::change, move |ev| target.set(event_target_value(&ev)))>
                     {spaces.iter().map(|w| { let sel = w.id == target.get_untracked(); view! { <option value=w.id.clone() selected=sel>{w.name.clone()}</option> } }).collect_view()}
                 </select>
             </label>
         </form>
         <div class="modal-foot">
-            <button class="btn" on:click=move |_| s.modal.set(None)>"Cancel"</button>
-            <button class="btn primary" disabled=move || busy.get() || target.with(|t| t.is_empty()) on:click=move |_| go()>"Fork collection"</button>
+            <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Cancel"</button>
+            <button class="btn primary" disabled=move || busy.get() || target.with(|t| t.is_empty()) on:click=ev_fn(leptos::ev::click, move |_| go())>"Fork collection"</button>
         </div>
     }
 }
@@ -683,8 +683,8 @@ pub fn ForkBar(id: String) -> impl IntoView {
             let gone = v["source_gone"].as_bool() == Some(true);
             view! {
                 <span class="fork-tag muted small" title=from.clone()>{icon("fork")}" Fork"</span>
-                <button class="btn" disabled=gone title="Bring the source's changes into this fork" on:click=move |_| s.modal.set(Some(Modal::Merge { id: id.get_value(), pull: true }))>"Pull changes"</button>
-                <button class="btn" disabled=gone title="Send this fork's changes to the source" on:click=move |_| s.modal.set(Some(Modal::Merge { id: id.get_value(), pull: false }))>"Merge changes"</button>
+                <button class="btn" disabled=gone title="Bring the source's changes into this fork" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Merge { id: id.get_value(), pull: true })))>"Pull changes"</button>
+                <button class="btn" disabled=gone title="Send this fork's changes to the source" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Merge { id: id.get_value(), pull: false })))>"Merge changes"</button>
             }
         })
     }
@@ -728,7 +728,7 @@ pub fn MergeDialog(id: String, pull: bool) -> impl IntoView {
         })
     };
     view! {
-        <div class="modal-head"><h3>{if pull { "Pull changes from the source" } else { "Merge changes into the source" }}</h3><button class="icon-btn" on:click=move |_| s.modal.set(None)>"×"</button></div>
+        <div class="modal-head"><h3>{if pull { "Pull changes from the source" } else { "Merge changes into the source" }}</h3><button class="icon-btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"×"</button></div>
         <div class="modal-body">
             {move || match plan.get() {
                 None => view! { <p class="muted">"Comparing…"</p> }.into_any(),
@@ -745,8 +745,8 @@ pub fn MergeDialog(id: String, pull: bool) -> impl IntoView {
             }}
         </div>
         <div class="modal-foot">
-            <button class="btn" on:click=move |_| s.modal.set(None)>"Cancel"</button>
-            <button class="btn primary" disabled=move || busy.get() || empty() on:click=go>{if pull { "Pull changes" } else { "Merge changes" }}</button>
+            <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(None))>"Cancel"</button>
+            <button class="btn primary" disabled=move || busy.get() || empty() on:click=ev_fn(leptos::ev::click, go)>{if pull { "Pull changes" } else { "Merge changes" }}</button>
         </div>
     }
 }

@@ -101,6 +101,9 @@ existing WebSocket events. Budget: under ~80 KB more WebAssembly for all five ph
 Result: +58 KB gzipped (823 → 881 KB; +169 KB before compression).
 Re-sync, read-only links, Digest and AWS auth: +12 KB more (881 → 893 KB gzipped).
 Visualizer, WebSocket requests, mock servers: +25 KB more (893 → 918 KB gzipped); server +0.4 MB.
+Size pass: every `on:` handler boxed to one shared type (`util::ev_fn`), so the UI library's event
+code is built once per event kind instead of once per handler: 918 → 868 KB gzipped
+(639 → 617 KB Brotli, which is what the server actually sends).
 
 1. **History and activity (done).** A `versions` table filled where documents are saved. Edits by
    the same person within 10 minutes fold into one version; at most 50 versions per document.
@@ -145,4 +148,4 @@ stays the same across restarts, is kept in `setup-code.txt` and shown by
 | Server RAM idle | < 20 MB | 9 MB |
 | Save → teammate sees it (p95) | < 10 ms | 3.3 ms |
 | Open 5,000-request workspace | < 150 ms | 64 ms |
-| Web UI download (gzip) | < 600 KB | 460 KB |
+| Web UI download (gzip) | < 600 KB | 460 KB (now 868 KB: over budget; 617 KB as sent, Brotli) |

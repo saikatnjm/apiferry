@@ -86,7 +86,7 @@ pub fn UpdatesDock() -> impl IntoView {
                 <b>"Team updates"</b>
                 <span class="muted small dock-ws">{move || s.workspace().map(|w| w.name).unwrap_or_default()}</span>
                 <span class="spacer"></span>
-                <button class="icon-btn" title="Close" on:click=move |_| s.close_dock()>"×"</button>
+                <button class="icon-btn" title="Close" on:click=ev_fn(leptos::ev::click, move |_| s.close_dock())>"×"</button>
             </div>
             {move || {
                 let e = elsewhere();
@@ -94,14 +94,14 @@ pub fn UpdatesDock() -> impl IntoView {
                     <div class="dock-else">
                         <span class="muted small">"Unread in:"</span>
                         {e.into_iter().map(|(id, name, n)| view! {
-                            <button class="link small" on:click=move |_| s.switch_workspace(id.clone())>{name}<span class="badge">{n}</span></button>
+                            <button class="link small" on:click=ev_fn(leptos::ev::click, move |_| s.switch_workspace(id.clone()))>{name}<span class="badge">{n}</span></button>
                         }).collect_view()}
                     </div>
                 })
             }}
             <div class="dock-list" node_ref=list>
                 <Show when=move || s.notices_more.get()>
-                    <button class="link small dock-more" on:click=move |_| s.load_earlier()>"Show earlier"</button>
+                    <button class="link small dock-more" on:click=ev_fn(leptos::ev::click, move |_| s.load_earlier())>"Show earlier"</button>
                 </Show>
                 <Show when=move || s.notices.with(|n| n.is_empty())>
                     <p class="muted small dock-empty">
@@ -121,12 +121,12 @@ pub fn UpdatesDock() -> impl IntoView {
                         let item_id = n.item_id.clone();
                         let (method, name) = split_label(&n.item_label);
                         let chip = (!n.item_label.is_empty()).then(|| view! {
-                            <button class="n-chip" title="Open this request" on:click=move |_| {
+                            <button class="n-chip" title="Open this request" on:click=ev_fn(leptos::ev::click, move |_| {
                                 match item_id.as_ref().filter(|i| s.item(i).is_some()) {
                                     Some(i) => s.open_item(i, false),
                                     None => s.toast("That request is no longer in this workspace."),
                                 }
-                            }>
+                            })>
                                 {method.map(|m| view! { <span class=format!("tmethod {}", method_class(m))>{method_short(m)}</span> })}
                                 <span class="n-chip-name">{name.to_string()}</span>
                             </button>
@@ -138,7 +138,7 @@ pub fn UpdatesDock() -> impl IntoView {
                                     <b class="n-name">{n.user_name.clone()}</b>
                                     <span class="muted small">{format!("{} {}", day_label(at), time_label(at))}</span>
                                     <span class="spacer"></span>
-                                    {can_delete.then(|| view! { <button class="icon-btn n-del" title="Delete this post" on:click=move |_| s.delete_notice(id)>"×"</button> })}
+                                    {can_delete.then(|| view! { <button class="icon-btn n-del" title="Delete this post" on:click=ev_fn(leptos::ev::click, move |_| s.delete_notice(id))>"×"</button> })}
                                 </div>
                                 {chip}
                                 {if n.body.is_empty() {
@@ -151,7 +151,7 @@ pub fn UpdatesDock() -> impl IntoView {
                     }
                 </For>
             </div>
-            <form class="dock-compose" on:submit=move |ev| { ev.prevent_default(); send() }>
+            <form class="dock-compose" on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); send() })>
                 {move || attached().map(|it| {
                     let label = match &it.data {
                         apiferry_core::ItemData::Request(r) => view! { <span class=format!("tmethod {}", method_class(&r.method))>{method_short(&r.method)}</span> }.into_any(),
@@ -160,18 +160,18 @@ pub fn UpdatesDock() -> impl IntoView {
                     view! {
                         <div class="n-chip attached" title="Teammates open this request with one click">
                             {label}<span class="n-chip-name">{it.name.clone()}</span>
-                            <button type="button" class="icon-btn" title="Don't attach" on:click=move |_| s.compose_item.set(None)>"×"</button>
+                            <button type="button" class="icon-btn" title="Don't attach" on:click=ev_fn(leptos::ev::click, move |_| s.compose_item.set(None))>"×"</button>
                         </div>
                     }
                 })}
                 {move || open_request().map(|it| {
                     let id = it.id.clone();
-                    view! { <button type="button" class="link small" on:click=move |_| s.compose_item.set(Some(id.clone()))>{format!("+ Attach \"{}\"", it.name)}</button> }
+                    view! { <button type="button" class="link small" on:click=ev_fn(leptos::ev::click, move |_| s.compose_item.set(Some(id.clone())))>{format!("+ Attach \"{}\"", it.name)}</button> }
                 })}
                 <textarea node_ref=input rows="3" maxlength="4000" placeholder="What changed? Enter sends, Shift+Enter makes a new line."
                     prop:value=move || text.get()
-                    on:input=move |ev| text.set(event_target_value(&ev))
-                    on:keydown=move |ev| if ev.key() == "Enter" && !ev.shift_key() && !ev.is_composing() { ev.prevent_default(); send() }></textarea>
+                    on:input=ev_fn(leptos::ev::input, move |ev| text.set(event_target_value(&ev)))
+                    on:keydown=ev_fn(leptos::ev::keydown, move |ev| if ev.key() == "Enter" && !ev.shift_key() && !ev.is_composing() { ev.prevent_default(); send() })></textarea>
                 <div class="inline">
                     <span class="muted small">{move || s.workspace().map(|w| if w.personal() { "Only you see this".to_string() } else { "Everyone in this workspace is notified".to_string() }).unwrap_or_default()}</span>
                     <span class="spacer"></span>

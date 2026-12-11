@@ -22,7 +22,7 @@ pub fn TabBody(tab: Tab) -> impl IntoView {
 
 fn sub_tab(cur: RwSignal<&'static str>, id: &'static str, label: impl Fn() -> AnyView + Send + Sync + 'static) -> impl IntoView {
     view! {
-        <button class="subtab" class:active=move || cur.get() == id on:click=move |_| cur.set(id)>{label}</button>
+        <button class="subtab" class:active=move || cur.get() == id on:click=ev_fn(leptos::ev::click, move |_| cur.set(id))>{label}</button>
     }
 }
 
@@ -138,7 +138,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
                     </Show>
                     <Show when=move || s.notices_on() && tab.item_id.with(|i| i.is_some()) && s.workspace().is_some_and(|w| !w.personal())>
                         <button class="btn" title="Tell the team this request changed: they get a notification and open it with one click"
-                            on:click=move |_| if let Some(id) = tab.item_id.get_untracked() { s.notify_about(id) }>
+                            on:click=ev_fn(leptos::ev::click, move |_| if let Some(id) = tab.item_id.get_untracked() { s.notify_about(id) })>
                             <span class="ico">{icon("bell")}</span>"Notify team"
                         </button>
                     </Show>
@@ -146,14 +146,14 @@ fn RequestView(tab: Tab) -> impl IntoView {
                     {crate::collab::comments_button(s, move || tab.item_id.get())}
                     {crate::collab::changelog_button(s, move || tab.item_id.get())}
                     // one click between top / bottom and side by side (Ctrl+Alt+V)
-                    <button class="btn pane-switch" on:click=move |_| s.toggle_two_pane()
+                    <button class="btn pane-switch" on:click=ev_fn(leptos::ev::click, move |_| s.toggle_two_pane())
                         title=move || if s.two_pane.get() { "Show the response below the request (Ctrl+Alt+V)" } else { "Show the response beside the request (Ctrl+Alt+V)" }>
                         {move || if s.two_pane.get() { icon("pane-bottom").into_any() } else { icon("pane-right").into_any() }}
                     </button>
-                    <button class="btn" title="Code snippet" on:click=move |_| s.modal.set(Some(Modal::Code { tab: tab.key }))>
+                    <button class="btn" title="Code snippet" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Code { tab: tab.key })))>
                         <span class="mono">"</>"</span>
                     </button>
-                    <button class="btn save" disabled=readonly on:click=move |_| s.save(tab, false)>
+                    <button class="btn save" disabled=readonly on:click=ev_fn(leptos::ev::click, move |_| s.save(tab, false))>
                         <span class="ico">{icon("save")}</span>"Save"
                     </button>
                 </div>
@@ -162,8 +162,8 @@ fn RequestView(tab: Tab) -> impl IntoView {
             <Show when=move || tab.conflict.get().is_some()>
                 <div class="banner warn">
                     <span>{move || format!("{} saved a newer version of this request while you were editing.", tab.conflict.get().unwrap_or_default())}</span>
-                    <button class="btn small" on:click=move |_| s.take_theirs(tab)>"Use theirs"</button>
-                    <button class="btn small primary" on:click=move |_| s.save(tab, true)>"Keep mine (overwrite)"</button>
+                    <button class="btn small" on:click=ev_fn(leptos::ev::click, move |_| s.take_theirs(tab))>"Use theirs"</button>
+                    <button class="btn small primary" on:click=ev_fn(leptos::ev::click, move |_| s.save(tab, true))>"Keep mine (overwrite)"</button>
                 </div>
             </Show>
             <Show when=move || tab.item_id.get().is_none() && tab.saved.with(|r| r.url.starts_with('\u{0}'))>
@@ -174,7 +174,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
                 <select class=move || format!("method {}", method_class(&draft.with(|d| d.method.clone())))
                     disabled=readonly
                     prop:value=move || draft.with(|d| d.method.clone())
-                    on:change=move |ev| { let m = event_target_value(&ev); draft.update(|d| d.method = m) }>
+                    on:change=ev_fn(leptos::ev::change, move |ev| { let m = event_target_value(&ev); draft.update(|d| d.method = m) })>
                     {METHODS.iter().map(|m| view! { <option value=*m class=method_class(m)>{*m}</option> }).collect_view()}
                 </select>
                 <UrlInput tab=tab set_url=Callback::new(set_url) on_key=Callback::new(on_url_key) />
@@ -182,18 +182,18 @@ fn RequestView(tab: Tab) -> impl IntoView {
                 <div class="send-group">
                     // while sending, the button cancels (as in Postman): the reply is dropped
                     <button class="btn send" class:cancel=move || tab.sending.get()
-                        on:click=move |_| if tab.sending.get_untracked() {
+                        on:click=ev_fn(leptos::ev::click, move |_| if tab.sending.get_untracked() {
                             tab.send_id.update(|n| *n += 1);
                             tab.sending.set(false);
                             s.log("info", "Request cancelled", 0);
-                        } else { s.send(tab) }>
+                        } else { s.send(tab) })>
                         {move || if tab.sending.get() { "Cancel" } else { "Send" }}
                     </button>
-                    <button class="btn send send-more" title="More send options" disabled=move || tab.sending.get() on:click=move |_| send_menu.update(|o| *o = !*o)>"▾"</button>
+                    <button class="btn send send-more" title="More send options" disabled=move || tab.sending.get() on:click=ev_fn(leptos::ev::click, move |_| send_menu.update(|o| *o = !*o))>"▾"</button>
                     <Show when=move || send_menu.get()>
-                        <div class="menu-backdrop" on:click=move |_| send_menu.set(false)></div>
+                        <div class="menu-backdrop" on:click=ev_fn(leptos::ev::click, move |_| send_menu.set(false))></div>
                         <div class="dropdown-menu send-menu">
-                            <button class="menu-item" on:click=move |_| { send_menu.set(false); tab.download.set(true); s.send(tab) }>"Send and Download"</button>
+                            <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { send_menu.set(false); tab.download.set(true); s.send(tab) })>"Send and Download"</button>
                         </div>
                     </Show>
                 </div>
@@ -220,7 +220,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
                         {sub_tab(tab.section, "capture", move || view! { "Capture" {count_badge(draft.with(|d| d.captures.iter().filter(|c| c.enabled && !c.var.is_empty()).count()))} }.into_any())}
                         {sub_tab(tab.section, "settings", move || view! { "Settings" {move || draft.with(|d| !d.settings.is_default()).then(|| view! { <span class="dot green"></span> })} }.into_any())}
                         <span class="spacer"></span>
-                        <button class="link small cookies-link" on:click=move |_| s.modal.set(Some(Modal::Cookies))>"Cookies"</button>
+                        <button class="link small cookies-link" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Cookies)))>"Cookies"</button>
                     </div>
                     <div class="section">
                         {move || match tab.section.get() {
@@ -306,7 +306,7 @@ fn Splitter() -> impl IntoView {
             crate::api::ls_set("af.split", &s.split.get_untracked().to_string());
         }
     };
-    view! { <div class="hsplit" class:active=move || dragging.get() on:pointerdown=start on:pointermove=moved on:pointerup=end on:pointercancel=end></div> }
+    view! { <div class="hsplit" class:active=move || dragging.get() on:pointerdown=ev_fn(leptos::ev::pointerdown, start) on:pointermove=ev_fn(leptos::ev::pointermove, moved) on:pointerup=ev_fn(leptos::ev::pointerup, end) on:pointercancel=ev_fn(leptos::ev::pointercancel, end)></div> }
 }
 
 /// Route all pointer events to the element under the pointer at pointerdown.
@@ -471,7 +471,7 @@ fn ResponseView(tab: Tab) -> impl IntoView {
 {time_breakdown(r.time_ms, r.timings.clone())}
                                 <span class="meta" title=format!("Body: {}  ·  Headers: {} ({})", fmt_size(r.size), r.headers.len(), fmt_size(r.headers.iter().map(|(k, v)| (k.len() + v.len() + 4) as u64).sum()))>{fmt_size(r.size)}</span>
                                 <Show when=move || tab.example.with(|e| e.is_none())>
-                                    <button class="btn small" title="Save this response as an example of the request (shared with the team)" on:click=move |_| save_example(tab)>"Save as example"</button>
+                                    <button class="btn small" title="Save this response as an example of the request (shared with the team)" on:click=ev_fn(leptos::ev::click, move |_| save_example(tab))>"Save as example"</button>
                                 </Show>
                             </div>
                         </div>
@@ -510,13 +510,13 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                             view! {
                                 <div class="body-tools">
                                     <div class="seg">
-                                        <button class:active=move || mode() == "pretty" on:click=move |_| view_mode.set("pretty")>"Pretty"</button>
-                                        <button class:active=move || mode() == "raw" on:click=move |_| view_mode.set("raw")>"Raw"</button>
+                                        <button class:active=move || mode() == "pretty" on:click=ev_fn(leptos::ev::click, move |_| view_mode.set("pretty"))>"Pretty"</button>
+                                        <button class:active=move || mode() == "raw" on:click=ev_fn(leptos::ev::click, move |_| view_mode.set("raw"))>"Raw"</button>
                                         <Show when=move || is_html.get()>
-                                            <button class:active=move || mode() == "preview" on:click=move |_| view_mode.set("preview")>"Preview"</button>
+                                            <button class:active=move || mode() == "preview" on:click=ev_fn(leptos::ev::click, move |_| view_mode.set("preview"))>"Preview"</button>
                                         </Show>
                                         <Show when=move || tab.visual.with(|v| v.is_some())>
-                                            <button class:active=move || mode() == "visualize" on:click=move |_| view_mode.set("visualize")
+                                            <button class:active=move || mode() == "visualize" on:click=ev_fn(leptos::ev::click, move |_| view_mode.set("visualize"))
                                                 title="What the post-response script drew with pm.visualizer.set()">"Visualize"</button>
                                         </Show>
                                     </div>
@@ -524,19 +524,19 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                     <Show when=move || filter_open.get() && mode() == "pretty">
                                         <input class="json-filter" class:bad=move || filter_err.get().is_some() placeholder="Filter using JSONPath: $.data[*].id"
                                             title=move || filter_err.get().unwrap_or_else(|| "e.g. $.items[0].name, $.items[*].id, $..id".into())
-                                            spellcheck="false" prop:value=move || jfilter.get() on:input=move |ev| jfilter.set(event_target_value(&ev)) />
+                                            spellcheck="false" prop:value=move || jfilter.get() on:input=ev_fn(leptos::ev::input, move |ev| jfilter.set(event_target_value(&ev))) />
                                     </Show>
                                     <Show when=move || is_json.get() && mode() == "pretty">
                                         <button class="icon-btn" class:on=move || filter_open.get() title="Filter response (JSONPath)"
-                                            on:click=move |_| { if filter_open.get_untracked() { jfilter.set(String::new()) } filter_open.update(|o| *o = !*o) }>{icon("filter")}</button>
+                                            on:click=ev_fn(leptos::ev::click, move |_| { if filter_open.get_untracked() { jfilter.set(String::new()) } filter_open.update(|o| *o = !*o) })>{icon("filter")}</button>
                                     </Show>
                                     <Show when=move || mode() != "preview" && mode() != "visualize">
                                         <button class="icon-btn" class:on=move || wrap.get() title="Wrap lines"
-                                            on:click=move |_| { let w = !wrap.get_untracked(); crate::api::ls_set("af.wrap", if w { "1" } else { "0" }); wrap.set(w) }>{icon("wrap")}</button>
+                                            on:click=ev_fn(leptos::ev::click, move |_| { let w = !wrap.get_untracked(); crate::api::ls_set("af.wrap", if w { "1" } else { "0" }); wrap.set(w) })>{icon("wrap")}</button>
                                         <FindBar />
                                     </Show>
-                                    <button class="icon-btn" title="Copy" on:click=copy>{icon("copy")}</button>
-                                    <button class="icon-btn" title="Save response to file" on:click=save_file>{icon("download")}</button>
+                                    <button class="icon-btn" title="Copy" on:click=ev_fn(leptos::ev::click, copy)>{icon("copy")}</button>
+                                    <button class="icon-btn" title="Save response to file" on:click=ev_fn(leptos::ev::click, save_file)>{icon("download")}</button>
                                 </div>
                                 {move || match mode() {
                                     "preview" => view! { <iframe class="preview" sandbox="" srcdoc=move || body_text.get()></iframe> }.into_any(),
@@ -547,7 +547,7 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                         <div class="code-view" class:wrap=move || wrap.get()>
                                             <pre class="gutter">{move || lines.get()}</pre>
                                             <pre class="resp-body" title="Click a value to save it as a variable" inner_html=move || pretty.with(|p| p.0.clone())
-                                                on:click=move |ev: leptos::ev::MouseEvent| {
+                                                on:click=ev_fn(leptos::ev::click, move |ev: leptos::ev::MouseEvent| {
                                                     use wasm_bindgen::JsCast;
                                                     let Some(el) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return };
                                                     let Some(path) = el.get_attribute("data-p") else { return };
@@ -560,7 +560,7 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                                     let key = path.rsplit(['.', '[']).next().unwrap_or("").trim_end_matches(']').trim_matches('"').to_string();
                                                     let key = if key.chars().all(|c| c.is_ascii_digit()) || key.is_empty() { "value".to_string() } else { key };
                                                     picker.set(Some(Picked { path: format!("body.{path}").replace("body.[", "body["), value, var: key, x: ev.client_x(), y: ev.client_y() }));
-                                                }></pre>
+                                                })></pre>
                                         </div>
                                     }.into_any(),
                                 }}
@@ -575,16 +575,16 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                 let x = (p.x as f64).min(w - 330.0).max(8.0);
                 let y = if p.y as f64 + 200.0 > h { p.y as f64 - 190.0 } else { p.y as f64 + 12.0 };
                 view! {
-                    <div class="menu-backdrop" on:click=move |_| picker.set(None)></div>
-                    <form class="var-pop" style=format!("left:{x}px;top:{y}px") on:submit=move |ev| { ev.prevent_default(); save_var() }>
+                    <div class="menu-backdrop" on:click=ev_fn(leptos::ev::click, move |_| picker.set(None))></div>
+                    <form class="var-pop" style=format!("left:{x}px;top:{y}px") on:submit=ev_fn(leptos::ev::submit, move |ev| { ev.prevent_default(); save_var() })>
                         <div class="var-pop-title">"Save as variable"</div>
                         <div class="muted small mono ellipsis" title=p.value.clone()>{format!("{} = {}", p.path, p.value.chars().take(60).collect::<String>())}</div>
                         <div class="inline">
                             <span class="muted">"{{"</span>
-                            <input node_ref=var_input required prop:value=p.var.clone() on:input=move |ev| { let v = event_target_value(&ev); picker.update(|pp| if let Some(pp) = pp { pp.var = v }) } />
+                            <input node_ref=var_input required prop:value=p.var.clone() on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); picker.update(|pp| if let Some(pp) = pp { pp.var = v }) }) />
                             <span class="muted">"}}"</span>
                         </div>
-                        <label class="radio"><input type="checkbox" prop:checked=move || keep.get() on:change=move |ev| keep.set(event_target_checked(&ev)) />" Update on every send"</label>
+                        <label class="radio"><input type="checkbox" prop:checked=move || keep.get() on:change=ev_fn(leptos::ev::change, move |ev| keep.set(event_target_checked(&ev))) />" Update on every send"</label>
                         <div class="inline">
                             <span class="muted small">{move || if s.active_env.get().is_some() { "Saved in the active environment" } else if tab.item_id.get().is_some() { "Saved in the collection (no environment selected)" } else { "Select an environment (top right) to store it" }}</span>
                             <span class="spacer"></span>
@@ -916,12 +916,12 @@ fn CollectionView(id: String) -> impl IntoView {
                     {move || col.with(|c| c.as_ref().map(|c| c.id.clone())).map(|id| view! { <crate::collab::ForkBar id=id /> })}
                     <Show when=move || s.role().can_manage()>
                         <button class="btn" title="Give someone Editor or Viewer on this collection only"
-                            on:click=move |_| if let Some(c) = col.get_untracked() { s.modal.set(Some(Modal::CollectionRoles { id: c.id })) }>{icon("users")}" Roles"</button>
+                            on:click=ev_fn(leptos::ev::click, move |_| if let Some(c) = col.get_untracked() { s.modal.set(Some(Modal::CollectionRoles { id: c.id })) })>{icon("users")}" Roles"</button>
                     </Show>
                     {crate::collab::comments_button(s, move || col.with(|c| c.as_ref().map(|c| c.id.clone())))}
                     {crate::collab::changelog_button(s, move || col.with(|c| c.as_ref().map(|c| c.id.clone())))}
-                    <button class="btn" title="Collection Runner" on:click=move |_| if let Some(c) = col.get_untracked() { s.open_runner(&c.id, None) }>"▶ Run"</button>
-                    <button class="btn save" disabled=readonly on:click=move |_| send(false)>{icon("save")}" Save"</button>
+                    <button class="btn" title="Collection Runner" on:click=ev_fn(leptos::ev::click, move |_| if let Some(c) = col.get_untracked() { s.open_runner(&c.id, None) })>"▶ Run"</button>
+                    <button class="btn save" disabled=readonly on:click=ev_fn(leptos::ev::click, move |_| send(false))>{icon("save")}" Save"</button>
                 </div>
             </div>
             <div class="subtabs">
@@ -1035,10 +1035,10 @@ fn EnvView(id: String) -> impl IntoView {
                 <div class="head-actions">
                     <Show when=dirty><span class="muted small">{move || doc_tag(saving.get())}</span></Show>
                     {crate::collab::changelog_button(s, move || Some(id3.get_value()))}
-                    <button class="btn" on:click=move |_| s.set_env(if is_active() { None } else { Some(id3.get_value()) })>
+                    <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| s.set_env(if is_active() { None } else { Some(id3.get_value()) }))>
                         {move || if is_active() { "✓ Active" } else { "Set active" }}
                     </button>
-                    <button class="btn save" disabled=readonly on:click=move |_| send(false)>{icon("save")}" Save"</button>
+                    <button class="btn save" disabled=readonly on:click=ev_fn(leptos::ev::click, move |_| send(false))>{icon("save")}" Save"</button>
                 </div>
             </div>
             <div class="section">
@@ -1062,11 +1062,11 @@ fn RandomVars() -> impl IntoView {
         }
     });
     view! {
-        <button class="icon-btn rand-btn" title="Random test data: {{$randomFirstName}}, {{$guid}}…" on:click=move |_| open.update(|o| *o = !*o)>"{$}"</button>
+        <button class="icon-btn rand-btn" title="Random test data: {{$randomFirstName}}, {{$guid}}…" on:click=ev_fn(leptos::ev::click, move |_| open.update(|o| *o = !*o))>"{$}"</button>
         <Show when=move || open.get()>
-            <div class="menu-backdrop" on:click=move |_| open.set(false)></div>
+            <div class="menu-backdrop" on:click=ev_fn(leptos::ev::click, move |_| open.set(false))></div>
             <div class="menu rand-menu">
-                <input node_ref=input placeholder="Filter (name, email, uuid…)" prop:value=move || filter.get() on:input=move |ev| filter.set(event_target_value(&ev)) />
+                <input node_ref=input placeholder="Filter (name, email, uuid…)" prop:value=move || filter.get() on:input=ev_fn(leptos::ev::input, move |ev| filter.set(event_target_value(&ev))) />
                 <div class="muted small" style="padding:4px 6px">"Click to copy. A fresh value is made on every send."</div>
                 {move || {
                     let f = filter.get().to_lowercase();
@@ -1076,12 +1076,12 @@ fn RandomVars() -> impl IntoView {
                             let token = format!("{{{{{n}}}}}");
                             let t2 = token.clone();
                             view! {
-                                <div class="menu-item" on:click=move |_| {
+                                <div class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| {
                                     let t = t2.clone();
                                     open.set(false);
                                     spawn_local(async move { crate::api::copy_text(t).await; });
                                     s.toast(format!("Copied {}", t2));
-                                }>
+                                })>
                                     <code class="var">{token}</code><span class="muted small">{*d}</span>
                                 </div>
                             }
@@ -1108,9 +1108,9 @@ fn TestResults(tab: Tab) -> impl IntoView {
     view! {
         <div class="section tests">
             <div class="seg">
-                <button class:active=move || filter.get() == "all" on:click=move |_| filter.set("all")>"All"</button>
-                <button class:active=move || filter.get() == "passed" on:click=move |_| filter.set("passed")>"Passed"</button>
-                <button class:active=move || filter.get() == "failed" on:click=move |_| filter.set("failed")>"Failed"</button>
+                <button class:active=move || filter.get() == "all" on:click=ev_fn(leptos::ev::click, move |_| filter.set("all"))>"All"</button>
+                <button class:active=move || filter.get() == "passed" on:click=ev_fn(leptos::ev::click, move |_| filter.set("passed"))>"Passed"</button>
+                <button class:active=move || filter.get() == "failed" on:click=ev_fn(leptos::ev::click, move |_| filter.set("failed"))>"Failed"</button>
             </div>
             <ul class="test-list">
                 {move || {
@@ -1237,23 +1237,23 @@ fn UrlInput(tab: Tab, set_url: Callback<String>, on_key: Callback<leptos::ev::Ke
             <input class="url" spellcheck="false" placeholder="Enter URL or paste text" node_ref=input
                 title=hover
                 prop:value=move || draft.with(|d| d.url.clone())
-                on:input=move |ev| { set_url.run(event_target_value(&ev)); check_ac(); sync_scroll() }
-                on:keyup=move |ev: leptos::ev::KeyboardEvent| {
+                on:input=ev_fn(leptos::ev::input, move |ev| { set_url.run(event_target_value(&ev)); check_ac(); sync_scroll() })
+                on:keyup=ev_fn(leptos::ev::keyup, move |ev: leptos::ev::KeyboardEvent| {
                     sync_scroll();
                     // caret moves change what is being completed
                     if matches!(ev.key().as_str(), "ArrowLeft" | "ArrowRight" | "Home" | "End") { check_ac() }
-                }
-                on:click=move |_| { check_ac(); sync_scroll() }
-                on:scroll=move |_| sync_scroll()
-                on:blur=move |_| set_timeout(move || ac.set(None), std::time::Duration::from_millis(150))
-                on:keydown=keydown />
+                })
+                on:click=ev_fn(leptos::ev::click, move |_| { check_ac(); sync_scroll() })
+                on:scroll=ev_fn(leptos::ev::scroll, move |_| sync_scroll())
+                on:blur=ev_fn(leptos::ev::blur, move |_| set_timeout(move || ac.set(None), std::time::Duration::from_millis(150)))
+                on:keydown=ev_fn(leptos::ev::keydown, keydown) />
             <Show when=move || ac.with(|a| a.is_some()) && candidates.with(|c| !c.is_empty())>
                 <ul class="var-ac" role="listbox">
                     {move || candidates.get().into_iter().enumerate().map(|(i, (name, hint))| {
                         let n2 = name.clone();
                         view! {
                             <li class:active=move || sel.get() == i role="option"
-                                on:mousedown=move |ev| { ev.prevent_default(); pick(n2.clone()) }>
+                                on:mousedown=ev_fn(leptos::ev::mousedown, move |ev| { ev.prevent_default(); pick(n2.clone()) })>
                                 <span class="name">{name}</span><span class="hint">{hint}</span>
                             </li>
                         }
@@ -1295,20 +1295,20 @@ fn FindBar() -> impl IntoView {
             view! {
                 <div class="find-bar">
                     <input node_ref=input placeholder="Find in response" prop:value=move || q.get()
-                        on:input=move |ev| { q.set(event_target_value(&ev)); go(0) }
-                        on:keydown=move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
+                        on:input=ev_fn(leptos::ev::input, move |ev| { q.set(event_target_value(&ev)); go(0) })
+                        on:keydown=ev_fn(leptos::ev::keydown, move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
                             "Enter" => { ev.prevent_default(); go(if ev.shift_key() { -1 } else { 1 }) }
                             "Escape" => { ev.stop_propagation(); let _ = af_find("", 0); s.find_open.set(false) }
                             _ => {}
-                        } />
+                        }) />
                     <span class="muted small count">{move || { let (c, n) = pos.get(); if q.with(|q| q.is_empty()) { String::new() } else if n == 0 { "No results".into() } else { format!("{c} of {n}") } }}</span>
-                    <button class="icon-btn" title="Previous (Shift+Enter)" on:click=move |_| go(-1)>"↑"</button>
-                    <button class="icon-btn" title="Next (Enter)" on:click=move |_| go(1)>"↓"</button>
-                    <button class="icon-btn" title="Close (Esc)" on:click=move |_| { let _ = af_find("", 0); s.find_open.set(false) }>"×"</button>
+                    <button class="icon-btn" title="Previous (Shift+Enter)" on:click=ev_fn(leptos::ev::click, move |_| go(-1))>"↑"</button>
+                    <button class="icon-btn" title="Next (Enter)" on:click=ev_fn(leptos::ev::click, move |_| go(1))>"↓"</button>
+                    <button class="icon-btn" title="Close (Esc)" on:click=ev_fn(leptos::ev::click, move |_| { let _ = af_find("", 0); s.find_open.set(false) })>"×"</button>
                 </div>
             }.into_any()
         } else {
-            view! { <button class="icon-btn" title="Find in response (Ctrl+F)" on:click=move |_| s.find_open.set(true)>{icon("search")}</button> }.into_any()
+            view! { <button class="icon-btn" title="Find in response (Ctrl+F)" on:click=ev_fn(leptos::ev::click, move |_| s.find_open.set(true))>{icon("search")}</button> }.into_any()
         }}
     }
 }
@@ -1354,10 +1354,10 @@ pub fn ScriptEditors(pre: Signal<String>, set_pre: Callback<String>, test: Signa
     view! {
         <div class="scripts">
             <div class="script-tabs">
-                <button class:active=move || which.get() == "pre" on:click=move |_| which.set("pre")>
+                <button class:active=move || which.get() == "pre" on:click=ev_fn(leptos::ev::click, move |_| which.set("pre"))>
                     "Pre-request" {move || (!pre.with(|p| p.trim().is_empty())).then(|| view! { <span class="dot green"></span> })}
                 </button>
-                <button class:active=move || which.get() == "post" on:click=move |_| which.set("post")>
+                <button class:active=move || which.get() == "post" on:click=ev_fn(leptos::ev::click, move |_| which.set("post"))>
                     "Post-response" {move || (!test.with(|p| p.trim().is_empty())).then(|| view! { <span class="dot green"></span> })}
                 </button>
             </div>
@@ -1372,7 +1372,7 @@ pub fn ScriptEditors(pre: Signal<String>, set_pre: Callback<String>, test: Signa
                 <div class="sub-label">"Snippets"</div>
                 {move || (if which.get() == "pre" { PRE_SNIPPETS } else { POST_SNIPPETS }).iter().map(|(label, code)| {
                     let code = *code;
-                    view! { <button class="snippet-link" disabled=readonly title=code on:click=move |_| add(code)>{*label}</button> }
+                    view! { <button class="snippet-link" disabled=readonly title=code on:click=ev_fn(leptos::ev::click, move |_| add(code))>{*label}</button> }
                 }).collect_view()}
             </div>
         </div>
@@ -1442,8 +1442,8 @@ fn FolderView(id: String) -> impl IntoView {
                 <div class="crumbs"><span class="crumb current">{icon("folder")}" " {move || item.with(|i| i.as_ref().map(|i| i.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
                     <Show when=dirty><span class="muted small">{move || if saving.get() { "Saving…" } else { "Unsaved changes" }}</span></Show>
-                    <button class="btn" title="Run this folder" on:click=move |_| if let Some(it) = item.get_untracked() { s.open_runner(&it.collection_id, Some(it.id)) }>"▶ Run"</button>
-                    <button class="btn save" disabled=readonly on:click=move |_| save()>{icon("save")}" Save"</button>
+                    <button class="btn" title="Run this folder" on:click=ev_fn(leptos::ev::click, move |_| if let Some(it) = item.get_untracked() { s.open_runner(&it.collection_id, Some(it.id)) })>"▶ Run"</button>
+                    <button class="btn save" disabled=readonly on:click=ev_fn(leptos::ev::click, move |_| save())>{icon("save")}" Save"</button>
                 </div>
             </div>
             <div class="subtabs">
@@ -1535,21 +1535,21 @@ fn ExamplesMenu(tab: Tab) -> impl IntoView {
     view! {
         <Show when=move || count() != 0>
             <div class="dropdown">
-                <button class="btn" title="Saved examples of this request" on:click=move |_| open.update(|o| *o = !*o)>
+                <button class="btn" title="Saved examples of this request" on:click=ev_fn(leptos::ev::click, move |_| open.update(|o| *o = !*o))>
                     {move || format!("Examples ({}) ▾", count())}
                 </button>
                 <Show when=move || open.get()>
-                    <div class="menu-backdrop" on:click=move |_| open.set(false)></div>
+                    <div class="menu-backdrop" on:click=ev_fn(leptos::ev::click, move |_| open.set(false))></div>
                     <div class="dropdown-menu examples-menu">
                         {move || tab.draft.with(|d| d.examples.clone()).into_iter().enumerate().map(|(i, e)| view! {
                             <div class="example-row">
-                                <button class="menu-item" on:click=move |_| show(i)>
+                                <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| show(i))>
                                     <span class=format!("status {}", status_class(e.status))>{e.status}</span>" "{e.name.clone()}
                                 </button>
-                                <button class="icon-btn" title="Delete example" disabled=move || !s.can_edit() on:click=move |_| {
+                                <button class="icon-btn" title="Delete example" disabled=move || !s.can_edit() on:click=ev_fn(leptos::ev::click, move |_| {
                                     tab.draft.update(|d| { if i < d.examples.len() { d.examples.remove(i); } });
                                     if tab.item_id.get_untracked().is_some() { s.save(tab, false) }
-                                }>"×"</button>
+                                })>"×"</button>
                             </div>
                         }).collect_view()}
                     </div>
@@ -1574,14 +1574,14 @@ fn RequestSettings(draft: RwSignal<RequestData>, readonly: bool) -> impl IntoVie
                 <div class="set-text"><div class="set-label">{label}</div><div class="muted small">{hint}</div></div>
                 <div class="set-ctl">
                     <button class="switch" class:on=on role="switch" aria-checked=move || on().to_string() disabled=readonly
-                        on:click=move |_| { let v = !on(); draft.update(|d| set(d, Some(v))) }>
+                        on:click=ev_fn(leptos::ev::click, move |_| { let v = !on(); draft.update(|d| set(d, Some(v))) })>
                         <span class="knob"></span>
                     </button>
                     <span class="switch-label">{move || if on() { "ON" } else { "OFF" }}</span>
                     {move || if draft.with(get).is_none() {
-                        view! { <button class="link small muted" on:click=move |_| s.modal.set(Some(Modal::Settings))>"Default: Settings"</button> }.into_any()
+                        view! { <button class="link small muted" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Settings)))>"Default: Settings"</button> }.into_any()
                     } else {
-                        view! { <button class="link small" disabled=readonly on:click=move |_| draft.update(|d| set(d, None))>"Reset"</button> }.into_any()
+                        view! { <button class="link small" disabled=readonly on:click=ev_fn(leptos::ev::click, move |_| draft.update(|d| set(d, None)))>"Reset"</button> }.into_any()
                     }}
                 </div>
             </div>
@@ -1601,7 +1601,7 @@ fn RequestSettings(draft: RwSignal<RequestData>, readonly: bool) -> impl IntoVie
                     <input type="number" min="1000" step="1000" class="num" disabled=readonly
                         placeholder=move || app().timeout_ms.to_string()
                         prop:value=move || draft.with(|d| d.settings.timeout_ms.map(|t| t.to_string()).unwrap_or_default())
-                        on:change=move |ev| { let v = event_target_value(&ev).trim().parse::<u64>().ok().map(|t| t.max(1000)); draft.update(|d| d.settings.timeout_ms = v) } />
+                        on:change=ev_fn(leptos::ev::change, move |ev| { let v = event_target_value(&ev).trim().parse::<u64>().ok().map(|t| t.max(1000)); draft.update(|d| d.settings.timeout_ms = v) }) />
                 </div>
             </div>
         </div>
@@ -1684,9 +1684,9 @@ fn EnvTable(vars: RwSignal<Vec<KV>>, env_id: String, readonly: bool) -> impl Int
         <div class="env-toolbar">
             <span class="muted small">"Initial values are shared with your team. Current values stay on this device: requests and scripts use them."</span>
             <span class="spacer"></span>
-            <label class="small run-check"><input type="checkbox" prop:checked=move || reveal.get() on:change=move |ev| reveal.set(event_target_checked(&ev)) />" Show secrets"</label>
-            <button class="btn small" disabled=readonly title="Copy every current value into the initial value (shared after Save)" on:click=persist_all>"Persist All"</button>
-            <button class="btn small" title="Clear the current values on this device" on:click=reset_all>"Reset All"</button>
+            <label class="small run-check"><input type="checkbox" prop:checked=move || reveal.get() on:change=ev_fn(leptos::ev::change, move |ev| reveal.set(event_target_checked(&ev))) />" Show secrets"</label>
+            <button class="btn small" disabled=readonly title="Copy every current value into the initial value (shared after Save)" on:click=ev_fn(leptos::ev::click, persist_all)>"Persist All"</button>
+            <button class="btn small" title="Clear the current values on this device" on:click=ev_fn(leptos::ev::click, reset_all)>"Reset All"</button>
         </div>
         <table class="kv env-table">
             <thead>
@@ -1714,13 +1714,13 @@ fn EnvTable(vars: RwSignal<Vec<KV>>, env_id: String, readonly: bool) -> impl Int
                             <tr class:off=move || !kv().enabled && !local_only() && !is_new() class:new=is_new class:local-only=local_only>
                                 <td class="chk"><Show when=move || idx().is_some()>
                                     <input type="checkbox" disabled=readonly prop:checked=move || kv().enabled
-                                        on:change=move |ev| { let c = event_target_checked(&ev); edit(idx(), String::new(), &|k| k.enabled = c) } />
+                                        on:change=ev_fn(leptos::ev::change, move |ev| { let c = event_target_checked(&ev); edit(idx(), String::new(), &|k| k.enabled = c) }) />
                                 </Show></td>
                                 <td><input class="cell" placeholder="Add new variable" readonly=move || readonly || local_only() spellcheck="false" prop:value=name
-                                    on:change=move |ev| rename(idx(), name(), event_target_value(&ev)) /></td>
+                                    on:change=ev_fn(leptos::ev::change, move |ev| rename(idx(), name(), event_target_value(&ev))) /></td>
                                 <td class="type-col">
                                     <select class="cell sel" disabled=move || readonly || is_new() prop:value=move || if secret() { "secret" } else { "default" }
-                                        on:change=move |ev| { let sec = event_target_value(&ev) == "secret"; edit(idx(), name(), &|k| k.secret = sec) }>
+                                        on:change=ev_fn(leptos::ev::change, move |ev| { let sec = event_target_value(&ev) == "secret"; edit(idx(), name(), &|k| k.secret = sec) })>
                                         <option value="default">"default"</option>
                                         <option value="secret">"secret"</option>
                                     </select>
@@ -1728,17 +1728,17 @@ fn EnvTable(vars: RwSignal<Vec<KV>>, env_id: String, readonly: bool) -> impl Int
                                 <td><input class="cell" type=move || input_type(secret()) readonly=move || readonly || is_new() spellcheck="false" autocomplete="off"
                                     placeholder=move || if local_only() { "(only on this device)" } else { "" }
                                     prop:value=move || kv().value
-                                    on:change=move |ev| { let v = event_target_value(&ev); edit(idx(), name(), &|k| k.value = v.clone()) } /></td>
+                                    on:change=ev_fn(leptos::ev::change, move |ev| { let v = event_target_value(&ev); edit(idx(), name(), &|k| k.value = v.clone()) }) /></td>
                                 <td><input class="cell" type=move || input_type(secret()) readonly=is_new spellcheck="false" autocomplete="off"
                                     placeholder=move || if secret() && !reveal.get() { "••••••".to_string() } else { kv().value }
                                     prop:value=move || { let n = name(); cur.with(|c| c.get(&n).cloned()).unwrap_or_default() }
-                                    on:change=move |ev| set_cur(&name(), Some(event_target_value(&ev))) /></td>
+                                    on:change=ev_fn(leptos::ev::change, move |ev| set_cur(&name(), Some(event_target_value(&ev)))) /></td>
                                 <td class="x"><Show when=move || !is_new() && !readonly>
                                     <button class="icon-btn del" title="Delete"
-                                        on:click=move |_| {
+                                        on:click=ev_fn(leptos::ev::click, move |_| {
                                             set_cur(&name(), None);
                                             if let Some(i) = idx() { let mut v = vars.get_untracked(); if i < v.len() { v.remove(i); } vars.set(v) }
-                                        }>"×"</button>
+                                        })>"×"</button>
                                 </Show></td>
                             </tr>
                         }
@@ -1772,7 +1772,7 @@ fn time_breakdown(total: u64, t: Option<Timings>) -> impl IntoView {
         }
     };
     view! {
-        <span class="meta time-meta" on:mouseenter=show on:mouseleave=move |_| pos.set(None)>
+        <span class="meta time-meta" on:mouseenter=ev_fn(leptos::ev::mouseenter, show) on:mouseleave=ev_fn(leptos::ev::mouseleave, move |_| pos.set(None))>
             {fmt_ms(t.dns_ms + total)}
             <div class="time-pop" style:display=move || if pos.get().is_some() { "block" } else { "none" }
                 style:left=move || pos.get().map(|p| format!("{}px", p.0)) style:top=move || pos.get().map(|p| format!("{}px", p.1))>

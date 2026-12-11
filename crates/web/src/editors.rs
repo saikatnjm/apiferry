@@ -1,4 +1,5 @@
 //! Reusable editors: key/value table, auth editor, body editor, code area.
+use crate::util::ev_fn;
 use apiferry_core::*;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -45,24 +46,24 @@ pub fn KvTable(
                                     <Show when=move || !is_new()>
                                         <input type="checkbox" disabled=readonly
                                             prop:checked=enabled
-                                            on:change=move |ev| { let c = event_target_checked(&ev); edit(i, &|k| k.enabled = c) } />
+                                            on:change=ev_fn(leptos::ev::change, move |ev| { let c = event_target_checked(&ev); edit(i, &|k| k.enabled = c) }) />
                                     </Show>
                                 </td>
                                 <td><input class="cell" placeholder=key_label readonly=readonly spellcheck="false"
                                     prop:value=move || get(|k| k.key.clone())
-                                    on:input=move |ev| { let v = event_target_value(&ev); edit(i, &|k| k.key = v.clone()) } /></td>
+                                    on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); edit(i, &|k| k.key = v.clone()) }) /></td>
                                 <td><input class="cell" placeholder=value_label readonly=readonly spellcheck="false"
                                     prop:value=move || get(|k| k.value.clone())
-                                    on:input=move |ev| { let v = event_target_value(&ev); edit(i, &|k| k.value = v.clone()) } /></td>
+                                    on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); edit(i, &|k| k.value = v.clone()) }) /></td>
                                 {description.then(|| view! {
                                     <td><input class="cell" placeholder="Description" readonly=readonly
                                         prop:value=move || get(|k| k.description.clone())
-                                        on:input=move |ev| { let v = event_target_value(&ev); edit(i, &|k| k.description = v.clone()) } /></td>
+                                        on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); edit(i, &|k| k.description = v.clone()) }) /></td>
                                 })}
                                 <td class="x">
                                     <Show when=move || !is_new() && !readonly>
                                         <button class="icon-btn del" title="Delete"
-                                            on:click=move |_| { let mut r = rows.get_untracked(); if i < r.len() { r.remove(i); } on_change.run(r) }>"×"</button>
+                                            on:click=ev_fn(leptos::ev::click, move |_| { let mut r = rows.get_untracked(); if i < r.len() { r.remove(i); } on_change.run(r) })>"×"</button>
                                     </Show>
                                 </td>
                             </tr>
@@ -128,7 +129,7 @@ pub fn AuthEditor(
                 <span>{label}</span>
                 <input type=if secret { "password" } else { "text" } spellcheck="false" placeholder=label
                     prop:value=move || auth.with(get)
-                    on:input=move |ev| { let mut a = auth.get_untracked(); set(&mut a, event_target_value(&ev)); on_change.run(a) } />
+                    on:input=ev_fn(leptos::ev::input, move |ev| { let mut a = auth.get_untracked(); set(&mut a, event_target_value(&ev)); on_change.run(a) }) />
             </label>
         }
     };
@@ -137,7 +138,7 @@ pub fn AuthEditor(
             <div class="auth-type">
                 <label class="field">
                     <span>"Auth Type"</span>
-                    <select prop:value=kind on:change=move |ev| set_kind(event_target_value(&ev))>
+                    <select prop:value=kind on:change=ev_fn(leptos::ev::change, move |ev| set_kind(event_target_value(&ev)))>
                         {allow_inherit.then(|| view! { <option value="inherit">"Inherit auth from parent"</option> })}
                         <option value="none">"No Auth"</option>
                         <option value="bearer">"Bearer Token"</option>
@@ -172,13 +173,13 @@ pub fn AuthEditor(
                             <span>"Add to"</span>
                             <select
                                 prop:value=move || if matches!(auth.get(), Auth::ApiKey { location: ApiKeyIn::Query, .. }) { "query" } else { "header" }
-                                on:change=move |ev| {
+                                on:change=ev_fn(leptos::ev::change, move |ev| {
                                     let mut a = auth.get_untracked();
                                     if let Auth::ApiKey { location, .. } = &mut a {
                                         *location = if event_target_value(&ev) == "query" { ApiKeyIn::Query } else { ApiKeyIn::Header };
                                     }
                                     on_change.run(a)
-                                }>
+                                })>
                                 <option value="header">"Header"</option>
                                 <option value="query">"Query Params"</option>
                             </select>
@@ -244,8 +245,8 @@ pub fn CodeArea(
     view! {
         <textarea class="code" spellcheck="false" placeholder=placeholder readonly=readonly
             prop:value=move || value.get()
-            on:input=move |ev| on_change.run(event_target_value(&ev))
-            on:keydown=on_key></textarea>
+            on:input=ev_fn(leptos::ev::input, move |ev| on_change.run(event_target_value(&ev)))
+            on:keydown=ev_fn(leptos::ev::keydown, on_key)></textarea>
     }
 }
 
@@ -284,7 +285,7 @@ pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #
     let radio = move |m: &'static str, label: &'static str| {
         view! {
             <label class="radio">
-                <input type="radio" name="bodymode" disabled=readonly prop:checked=move || mode_m.get() == m on:change=move |_| set_mode(m) />
+                <input type="radio" name="bodymode" disabled=readonly prop:checked=move || mode_m.get() == m on:change=ev_fn(leptos::ev::change, move |_| set_mode(m)) />
                 {label}
             </label>
         }
@@ -308,7 +309,7 @@ pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #
                 <Show when=move || mode_m.get() == "raw">
                     <select class="lang" disabled=readonly
                         prop:value=move || if let Body::Raw { lang, .. } = body.get() { lang } else { String::new() }
-                        on:change=move |ev| if let Body::Raw { text, .. } = body.get_untracked() { on_change.run(Body::Raw { text, lang: event_target_value(&ev) }) }>
+                        on:change=ev_fn(leptos::ev::change, move |ev| if let Body::Raw { text, .. } = body.get_untracked() { on_change.run(Body::Raw { text, lang: event_target_value(&ev) }) })>
                         <option value="text">"Text"</option>
                         <option value="javascript">"JavaScript"</option>
                         <option value="json">"JSON"</option>
@@ -316,7 +317,7 @@ pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #
                         <option value="xml">"XML"</option>
                     </select>
                     <span class="spacer"></span>
-                    <button class="link" on:click=beautify>"Beautify"</button>
+                    <button class="link" on:click=ev_fn(leptos::ev::click, beautify)>"Beautify"</button>
                 </Show>
             </div>
             {move || match mode() {
@@ -388,7 +389,7 @@ fn OAuth2Editor(#[prop(into)] auth: Signal<Auth>, on_change: Callback<Auth>) -> 
                 <span>{label}</span>
                 <input type=if secret { "password" } else { "text" } spellcheck="false" autocomplete="off" placeholder=ph
                     prop:value=move || auth.with(get)
-                    on:input=move |ev| { let mut a = auth.get_untracked(); set(&mut a, event_target_value(&ev)); on_change.run(a) } />
+                    on:input=ev_fn(leptos::ev::input, move |ev| { let mut a = auth.get_untracked(); set(&mut a, event_target_value(&ev)); on_change.run(a) }) />
             </label>
         }
     };
@@ -464,7 +465,7 @@ fn OAuth2Editor(#[prop(into)] auth: Signal<Auth>, on_change: Callback<Auth>) -> 
             <div class="sub-label">"Configure New Token"</div>
             <label class="field">
                 <span>"Grant Type"</span>
-                <select prop:value=grant on:change=move |ev| { let mut a = auth.get_untracked(); (f!(grant).1)(&mut a, event_target_value(&ev)); on_change.run(a) }>
+                <select prop:value=grant on:change=ev_fn(leptos::ev::change, move |ev| { let mut a = auth.get_untracked(); (f!(grant).1)(&mut a, event_target_value(&ev)); on_change.run(a) })>
                     <option value="client_credentials">"Client Credentials"</option>
                     <option value="password">"Password Credentials"</option>
                     <option value="authorization_code">"Authorization Code (paste the token above)"</option>
@@ -480,13 +481,13 @@ fn OAuth2Editor(#[prop(into)] auth: Signal<Auth>, on_change: Callback<Auth>) -> 
             {field("Scope", f!(scope), false, "e.g. read:org")}
             <label class="field">
                 <span>"Client Authentication"</span>
-                <select prop:value=move || auth.with(f!(client_auth).0) on:change=move |ev| { let mut a = auth.get_untracked(); (f!(client_auth).1)(&mut a, event_target_value(&ev)); on_change.run(a) }>
+                <select prop:value=move || auth.with(f!(client_auth).0) on:change=ev_fn(leptos::ev::change, move |ev| { let mut a = auth.get_untracked(); (f!(client_auth).1)(&mut a, event_target_value(&ev)); on_change.run(a) })>
                     <option value="header">"Send as Basic Auth header"</option>
                     <option value="body">"Send client credentials in body"</option>
                 </select>
             </label>
             <div class="oauth-actions">
-                <button class="btn primary" disabled=move || busy.get() || grant() == "authorization_code" on:click=get_token>
+                <button class="btn primary" disabled=move || busy.get() || grant() == "authorization_code" on:click=ev_fn(leptos::ev::click, get_token)>
                     {move || if busy.get() { "Getting token…" } else { "Get New Access Token" }}
                 </button>
                 <span class="muted small">{move || note.get()}</span>
@@ -526,8 +527,8 @@ fn FilePick(#[prop(into)] name: Signal<String>, #[prop(into)] has_data: Signal<b
     };
     view! {
         <span class="file-pick">
-            <input type="file" node_ref=input style="display:none" on:change=on_file />
-            <button class="btn small" disabled=readonly on:click=move |_| if let Some(i) = input.get() { i.click() }>
+            <input type="file" node_ref=input style="display:none" on:change=ev_fn(leptos::ev::change, on_file) />
+            <button class="btn small" disabled=readonly on:click=ev_fn(leptos::ev::click, move |_| if let Some(i) = input.get() { i.click() })>
                 {move || if name.with(|n| n.is_empty()) { "Select File" } else { "Change" }}
             </button>
             <span class="file-name" class:missing=move || !name.with(|n| n.is_empty()) && !has_data.get()
@@ -564,14 +565,14 @@ fn FormDataTable(#[prop(into)] rows: Signal<Vec<FormField>>, on_change: Callback
                             <tr class:off=move || !enabled() class:new=is_new>
                                 <td class="chk"><Show when=move || !is_new()>
                                     <input type="checkbox" disabled=readonly prop:checked=enabled
-                                        on:change=move |ev| { let c = event_target_checked(&ev); edit(i, &|k| k.enabled = c) } />
+                                        on:change=ev_fn(leptos::ev::change, move |ev| { let c = event_target_checked(&ev); edit(i, &|k| k.enabled = c) }) />
                                 </Show></td>
                                 <td><input class="cell" placeholder="Key" readonly=readonly spellcheck="false"
                                     prop:value=move || get(|k| k.key.clone())
-                                    on:input=move |ev| { let v = event_target_value(&ev); edit(i, &|k| k.key = v.clone()) } /></td>
+                                    on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); edit(i, &|k| k.key = v.clone()) }) /></td>
                                 <td class="type-col">
                                     <select class="cell sel" disabled=readonly prop:value=move || if is_file() { "file" } else { "text" }
-                                        on:change=move |ev| { let f = event_target_value(&ev) == "file"; edit(i, &|k| { k.kind = if f { "file".into() } else { "text".into() }; k.value.clear(); k.data.clear(); }) }>
+                                        on:change=ev_fn(leptos::ev::change, move |ev| { let f = event_target_value(&ev) == "file"; edit(i, &|k| { k.kind = if f { "file".into() } else { "text".into() }; k.value.clear(); k.data.clear(); }) })>
                                         <option value="text">"Text"</option>
                                         <option value="file">"File"</option>
                                     </select>
@@ -586,12 +587,12 @@ fn FormDataTable(#[prop(into)] rows: Signal<Vec<FormField>>, on_change: Callback
                                     view! {
                                         <input class="cell" placeholder="Value" readonly=readonly spellcheck="false"
                                             prop:value=move || get(|k| k.value.clone())
-                                            on:input=move |ev| { let v = event_target_value(&ev); edit(i, &|k| k.value = v.clone()) } />
+                                            on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); edit(i, &|k| k.value = v.clone()) }) />
                                     }.into_any()
                                 }}</td>
                                 <td class="x"><Show when=move || !is_new() && !readonly>
                                     <button class="icon-btn del" title="Delete"
-                                        on:click=move |_| { let mut r = rows.get_untracked(); if i < r.len() { r.remove(i); } on_change.run(r) }>"×"</button>
+                                        on:click=ev_fn(leptos::ev::click, move |_| { let mut r = rows.get_untracked(); if i < r.len() { r.remove(i); } on_change.run(r) })>"×"</button>
                                 </Show></td>
                             </tr>
                         }

@@ -281,3 +281,13 @@ pub fn render_json(v: &serde_json::Value) -> (String, String) {
 pub fn when(secs: i64) -> String {
     js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(secs as f64 * 1000.0)).to_locale_string("default", &wasm_bindgen::JsValue::UNDEFINED).into()
 }
+
+/// Every `on:event` handler goes through here. Boxing them into one shared type means the UI
+/// library's event plumbing is compiled once per event kind instead of once per handler: about
+/// 400 handlers, so a much smaller download. Same behaviour.
+pub fn ev_fn<E: leptos::tachys::html::event::EventDescriptor>(
+    _event: E,
+    f: impl FnMut(E::EventType) + 'static,
+) -> Box<dyn FnMut(E::EventType)> {
+    Box::new(f)
+}
