@@ -16,6 +16,23 @@ BIN = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "target", "releas
 ok = fail = 0
 
 
+def echo_server():
+    """A local HTTP server that answers with what it received (for file upload checks)."""
+    import http.server, threading
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def _any(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(n).decode("utf-8", "replace")
+            out = json.dumps({"body": body, "type": self.headers.get("Content-Type", "")}).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.end_headers()
+            self.wfile.write(out)
+        do_POST = do_PUT = do_GET = _any
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{srv.server_address[1]}/echo"
+
+
 def check(name, cond, extra=""):
     global ok, fail
     if cond:
@@ -191,6 +208,8 @@ try:
     check("create environment", st == 200 and env["workspace_id"] == mine, env)
     st, r = call("PUT", f"/api/environments/{env['id']}", {"variables": [{"key": "a", "value": "1", "enabled": True}, {"key": "", "value": "", "enabled": True}], "base_rev": env["rev"]}, A)
     check("empty variable rows are not stored", st == 200 and len(r["variables"]) == 1, r)
+    st, r = call("PUT", f"/api/environments/{env['id']}", {"variables": [{"key": "a", "value": "1", "enabled": True, "secret": True}], "base_rev": r["rev"]}, A)
+    check("a variable's secret type is kept", st == 200 and r["variables"][0].get("secret") is True, r)
     st, r = call("DELETE", f"/api/workspaces/{mine}", tok=A)
     check("the only personal workspace can't be deleted (400)", st == 400, (st, r))
     st, w2 = call("POST", "/api/workspaces", {"name": "Scratch"}, A)
@@ -532,6 +551,16 @@ try:
     print("sending, sessions, admin")
     st, r = call("POST", "/api/send", {"method": "GET", "url": BASE + "/api/info", "headers": [], "body": {"kind": "none"}}, A)
     check("send through the server", st == 200 and r.get("ok", {}).get("status") == 200, str(r)[:200])
+    echo = echo_server()
+    data = base64.b64encode(b"hello file").decode()
+    st, r = call("POST", "/api/send", {"method": "POST", "url": echo, "headers": [], "body": {"kind": "multipart", "data": [["note", "hi"]]},
+                                       "files": [{"field": "upload", "file_name": "a.txt", "data": data}]}, A)
+    got = json.loads(r.get("ok", {}).get("body", "{}") or "{}")
+    check("form-data file fields are sent as multipart file parts", 'name="upload"; filename="a.txt"' in got.get("body", "") and "hello file" in got.get("body", "") and 'name="note"' in got.get("body", ""), str(r)[:300])
+    st, r = call("POST", "/api/send", {"method": "PUT", "url": echo, "headers": [["Content-Type", "text/plain"]], "body": {"kind": "none"},
+                                       "files": [{"field": None, "file_name": "a.txt", "data": data}]}, A)
+    got = json.loads(r.get("ok", {}).get("body", "{}") or "{}")
+    check("a binary body sends the file's bytes", got.get("body") == "hello file" and got.get("type") == "text/plain", got)
     st, r = call("POST", "/api/send", {"method": "GET", "url": "http://127.0.0.1:1/", "headers": [], "body": {"kind": "none"}, "timeout_ms": 3000}, A)
     check("a failed send is reported, not a crash", st == 200 and "error" in r, r)
     st, r = call("GET", "/api/admin/users", tok=E)

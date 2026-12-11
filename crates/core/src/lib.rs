@@ -7,6 +7,7 @@ pub mod fake;
 pub mod resolve;
 pub mod snippet;
 pub mod datafile;
+pub mod jsonpath;
 
 pub use model::*;
 #[cfg(feature = "engine")]

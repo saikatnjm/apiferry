@@ -42,16 +42,19 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [x] `{{` autocomplete for variables (including `{{$random…}}` as you type, like Postman)
 - [x] Code snippets (`</>`): cURL, Fetch, Axios, Python requests, Go, C# HttpClient, HTTPie
 - [x] Cookies manager (per-domain jar), "Send and download"
-- [ ] File fields in form-data and binary bodies (desktop sends from disk)
+- [x] File fields in form-data (Text / File per key) and binary bodies; the file (up to 10 MB) is kept with the request so teammates send the same one
 - [x] Saved response examples per request
 - [x] Globals scope (`pm.globals`, kept in this browser per workspace)
-- [ ] Initial vs current (local, not synced) values for secrets
+- [x] Initial vs current values: current values stay on this device (scripts, Capture and "Set as variable" write there); secret type; Persist All / Reset All
 - [x] Collection runner (run a folder, see pass / fail table)
 - [x] Find in response body (Ctrl+F)
 - [ ] Response time breakdown (DNS / connect / TLS / TTFB)
 - [x] Keyboard-first command palette (Ctrl+K)
 - [x] Tab right-click menu (Duplicate, Close Others, Close to the Right, Close All, Reveal)
 - [x] Request Settings tab: SSL verification, follow redirects, timeout per request
+- [x] OAuth 2.0: Client Credentials and Password grants with Get New Access Token; Postman import/export
+- [x] Response filter (JSONPath: `$.items[*].id`, `$..id`, slices) and word wrap
+- [x] System theme (follows the OS light/dark setting live)
 
 ## v0.4 — scripts and tests
 - [x] Pre-request and Post-response scripts with a `pm.*`-compatible API (pm.test, pm.expect,

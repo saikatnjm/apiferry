@@ -18,9 +18,20 @@ pub fn App() -> impl IntoView {
     provide_context(RwSignal::new(None::<Menu>));
     let theme = RwSignal::new(api::ls_get("af.theme").unwrap_or_else(|| "dark".into()));
     provide_context(theme);
+    // "System" follows the operating system's light/dark setting, live.
+    let os_light = RwSignal::new(false);
+    if let Ok(Some(mq)) = window().match_media("(prefers-color-scheme: light)") {
+        os_light.set(mq.matches());
+        let mq2 = mq.clone();
+        let cb = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || os_light.set(mq2.matches()));
+        mq.set_onchange(Some(wasm_bindgen::JsCast::unchecked_ref(cb.as_ref())));
+        cb.forget();
+    }
     Effect::new(move |_| {
+        let t = theme.get();
+        let t = if t == "system" { if os_light.get() { "light".to_string() } else { "dark".to_string() } } else { t };
         if let Some(el) = document().document_element() {
-            let _ = el.set_attribute("data-theme", &theme.get());
+            let _ = el.set_attribute("data-theme", &t);
         }
     });
     s.boot();
@@ -573,10 +584,11 @@ fn Header() -> impl IntoView {
             </Show>
             <button class="icon-btn" title="Toggle theme" on:click=move |_| {
                 // quick switch between the light and dark families; Settings has every theme
-                let next = if matches!(theme.get_untracked().as_str(), "light" | "paper") { "dark" } else { "light" };
+                let cur = document().document_element().and_then(|e| e.get_attribute("data-theme")).unwrap_or_default();
+                let next = if matches!(cur.as_str(), "light" | "paper") { "dark" } else { "light" };
                 api::ls_set("af.theme", next);
                 theme.set(next.into());
-            }>{move || if matches!(theme.get().as_str(), "light" | "paper") { icon("moon").into_any() } else { icon("sun").into_any() }}</button>
+            }>{move || { theme.track(); if document().document_element().and_then(|e| e.get_attribute("data-theme")).is_some_and(|t| t == "light" || t == "paper") { icon("moon").into_any() } else { icon("sun").into_any() } }}</button>
             <button class="icon-btn" title="Settings" on:click=move |_| s.modal.set(Some(Modal::Settings))>{icon("settings")}</button>
             {api::is_desktop().then(|| view! { <ConnSwitcher /> })}
             <div class="dropdown">

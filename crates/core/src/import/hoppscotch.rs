@@ -55,6 +55,7 @@ fn kvs(list: &[Value]) -> Vec<KV> {
             value: vars(&any_str(x.get("value"))),
             enabled: x.get("active").and_then(|a| a.as_bool()).unwrap_or(true),
             description: s(x, "description"),
+            secret: x.get("secret").and_then(|v| v.as_bool()).unwrap_or(false),
         })
         .collect()
 }
@@ -111,6 +112,7 @@ fn body(b: Option<&Value>) -> Body {
                     value: if f.get("isFile").and_then(|x| x.as_bool()).unwrap_or(false) { String::new() } else { vars(&any_str(f.get("value"))) },
                     enabled: f.get("active").and_then(|x| x.as_bool()).unwrap_or(true),
                     kind: if f.get("isFile").and_then(|x| x.as_bool()).unwrap_or(false) { "file".into() } else { "text".into() },
+                    data: String::new(),
                 })
                 .collect(),
         },

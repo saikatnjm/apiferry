@@ -1,6 +1,6 @@
 //! Native HTTP engine (reqwest + rustls). Used by the server's proxy for the web app and
 //! directly by the desktop app, so requests to internal hosts go straight from the user's PC.
-use crate::model::{SendBody, SendRequest, SendResponse};
+use crate::model::{mime_for, SendBody, SendRequest, SendResponse};
 use base64::Engine;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -33,14 +33,27 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
     for (k, v) in &req.headers {
         b = b.header(k.as_str(), v.as_str());
     }
+    let decode = |d: &str| base64::engine::general_purpose::STANDARD.decode(d).map_err(|_| "A file attached to this request is damaged; choose it again.".to_string());
     b = match req.body {
-        SendBody::None => b,
+        SendBody::None => match req.files.iter().find(|f| f.field.is_none()) {
+            Some(f) => b.body(decode(&f.data)?),
+            None => b,
+        },
         SendBody::Text(t) => b.body(t),
         SendBody::Form(f) => b.form(&f),
         SendBody::Multipart(f) => {
             let mut form = reqwest::multipart::Form::new();
             for (k, v) in f {
                 form = form.text(k, v);
+            }
+            for file in req.files.iter() {
+                if let Some(k) = &file.field {
+                    let part = reqwest::multipart::Part::bytes(decode(&file.data)?)
+                        .file_name(file.file_name.clone())
+                        .mime_str(mime_for(&file.file_name))
+                        .map_err(|e| e.to_string())?;
+                    form = form.part(k.clone(), part);
+                }
             }
             b.multipart(form)
         }

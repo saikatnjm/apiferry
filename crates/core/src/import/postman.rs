@@ -65,6 +65,7 @@ fn var(v: &Value) -> KV {
         value: any_str(v.get("value").or_else(|| v.get("currentValue"))),
         enabled: v.get("enabled").and_then(|e| e.as_bool()).unwrap_or(!v.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false)),
         description: description(v.get("description")),
+        secret: s(v, "type") == "secret",
     }
 }
 
@@ -86,6 +87,7 @@ fn kv_list(v: Option<&Value>) -> Vec<KV> {
                 value: any_str(x.get("value")),
                 enabled: !x.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false),
                 description: description(x.get("description")),
+                secret: false,
             })
             .collect(),
         // v2.0 / old exports: headers as a "Key: value\n" string
@@ -295,8 +297,13 @@ fn body(b: &Value, headers: &[KV]) -> Body {
                     value: if s(f, "type") == "file" { any_str(f.get("src")) } else { any_str(f.get("value")) },
                     enabled: !f.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false),
                     kind: if s(f, "type") == "file" { "file".into() } else { "text".into() },
+                    data: String::new(),
                 })
                 .collect(),
+        },
+        "file" => Body::Binary {
+            file_name: b.pointer("/file/src").and_then(|v| v.as_str()).unwrap_or("").rsplit(['/', '\\']).next().unwrap_or("").to_string(),
+            data: String::new(),
         },
         "graphql" => Body::GraphQl {
             query: b.pointer("/graphql/query").map(|q| any_str(Some(q))).unwrap_or_default(),
@@ -335,6 +342,22 @@ fn auth(a: &Value) -> Auth {
             value: g("value"),
             location: if g("in") == "query" { ApiKeyIn::Query } else { ApiKeyIn::Header },
         },
+        "oauth2" => Auth::OAuth2 {
+            grant: match g("grant_type").as_str() {
+                "password_credentials" => "password".into(),
+                "" => "authorization_code".into(),
+                other => other.to_string(),
+            },
+            token_url: g("accessTokenUrl"),
+            client_id: g("clientId"),
+            client_secret: g("clientSecret"),
+            scope: g("scope"),
+            username: g("username"),
+            password: g("password"),
+            client_auth: if g("client_authentication") == "body" { "body".into() } else { "header".into() },
+            header_prefix: g("headerPrefix"),
+            access_token: g("accessToken"),
+        },
         other => Auth::Other { kind: other.to_string(), raw: a.clone() },
     }
 }
@@ -372,6 +395,22 @@ fn auth_out(a: &Auth) -> Option<Value> {
             "type": "apikey",
             "apikey": p(&[("key", key), ("value", value), ("in", if *location == ApiKeyIn::Query { "query" } else { "header" })])
         }),
+        Auth::OAuth2 { grant, token_url, client_id, client_secret, scope, username, password, client_auth, header_prefix, access_token } => json!({
+            "type": "oauth2",
+            "oauth2": p(&[
+                ("grant_type", if grant == "password" { "password_credentials" } else { grant.as_str() }),
+                ("accessTokenUrl", token_url),
+                ("clientId", client_id),
+                ("clientSecret", client_secret),
+                ("scope", scope),
+                ("username", username),
+                ("password", password),
+                ("client_authentication", if client_auth == "body" { "body" } else { "header" }),
+                ("headerPrefix", header_prefix),
+                ("accessToken", access_token),
+                ("addTokenTo", "header"),
+            ])
+        }),
         Auth::Other { raw, .. } => raw.clone(),
     })
 }
@@ -390,6 +429,7 @@ fn body_out(b: &Body) -> Option<Value> {
             }).collect::<Vec<_>>()
         }),
         Body::GraphQl { query, variables } => json!({ "mode": "graphql", "graphql": { "query": query, "variables": variables } }),
+        Body::Binary { file_name, .. } => json!({ "mode": "file", "file": { "src": file_name } }),
     })
 }
 
@@ -486,7 +526,7 @@ pub fn export_environment(e: &Environment) -> Value {
     json!({
         "id": e.id,
         "name": e.name,
-        "values": e.variables.iter().filter(|k| !k.is_blank()).map(|k| json!({ "key": k.key, "value": k.value, "enabled": k.enabled, "type": "default" })).collect::<Vec<_>>(),
+        "values": e.variables.iter().filter(|k| !k.is_blank()).map(|k| json!({ "key": k.key, "value": k.value, "enabled": k.enabled, "type": if k.secret { "secret" } else { "default" } })).collect::<Vec<_>>(),
         "_postman_variable_scope": "environment"
     })
 }
@@ -532,6 +572,33 @@ mod tests {
         assert_eq!(login.auth, Auth::None);
         let Body::UrlEncoded { fields } = &login.body else { panic!() };
         assert!(!fields[1].enabled);
+    }
+
+    #[test]
+    fn oauth2_round_trip() {
+        let c = r#"{"info":{"name":"O","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"auth":{"type":"oauth2","oauth2":[{"key":"grant_type","value":"client_credentials"},{"key":"accessTokenUrl","value":"https://id.example.com/token"},{"key":"clientId","value":"abc"},{"key":"scope","value":"read"},{"key":"accessToken","value":"tok"}]},"item":[]}"#;
+        let r = import_any(c).unwrap();
+        let a = r.collections[0].auth.clone();
+        match &a {
+            Auth::OAuth2 { grant, token_url, client_id, access_token, client_auth, .. } => {
+                assert_eq!(
+                    (grant.as_str(), token_url.as_str(), client_id.as_str(), access_token.as_str(), client_auth.as_str()),
+                    ("client_credentials", "https://id.example.com/token", "abc", "tok", "header")
+                );
+            }
+            a => panic!("{a:?}"),
+        }
+        assert_eq!(auth_out(&a).unwrap()["type"], "oauth2");
+        let v = crate::resolve::Vars::new(None, &[]);
+        let req = RequestData { url: "https://api.example.com".into(), ..Default::default() };
+        let sent = crate::resolve::build_request(&req, &a, &v);
+        assert!(sent.headers.iter().any(|(k, v)| k == "Authorization" && v == "Bearer tok"));
+    }
+
+    #[test]
+    fn secret_env_round_trip() {
+        let r = import_any(r#"{"name":"Dev","values":[{"key":"k","value":"v","type":"secret","enabled":true}],"_postman_variable_scope":"environment"}"#).unwrap();
+        assert!(r.environments[0].variables[0].secret);
     }
 
     #[test]

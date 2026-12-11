@@ -14,6 +14,7 @@ fn kvs(list: &[Value]) -> Vec<KV> {
             value: normalize_vars(&any_str(x.get("value"))),
             enabled: !x.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false),
             description: s(x, "description"),
+            secret: false,
         })
         .collect()
 }
@@ -52,6 +53,7 @@ fn body(b: Option<&Value>) -> Body {
                     value: if s(p, "type") == "file" { s(p, "fileName") } else { normalize_vars(&s(p, "value")) },
                     enabled: !p.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false),
                     kind: if s(p, "type") == "file" { "file".into() } else { "text".into() },
+                    data: String::new(),
                 })
                 .collect(),
         },

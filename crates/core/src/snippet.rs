@@ -57,6 +57,12 @@ fn curl(r: &SendRequest) -> String {
             }
         }
     }
+    for f in &r.files {
+        match &f.field {
+            Some(k) => out += &format!(" \\\n--form {}", sh(&format!("{k}=@\"{}\"", f.file_name))),
+            None => out += &format!(" \\\n--data-binary {}", sh(&format!("@{}", f.file_name))),
+        }
+    }
     out
 }
 
@@ -257,6 +263,7 @@ mod tests {
             insecure: false,
             timeout_ms: 1000,
             follow_redirects: true,
+            files: vec![],
         }
     }
 

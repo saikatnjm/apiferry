@@ -332,6 +332,16 @@ fn ResponseView(tab: Tab) -> impl IntoView {
         })
     });
     let is_html = Memo::new(move |_| content_type.with(|c| c.contains("html")));
+    // Postman's response filter (JSONPath) and word wrap
+    let jfilter = RwSignal::new(String::new());
+    let filter_open = RwSignal::new(false);
+    let wrap = RwSignal::new(crate::api::ls_get("af.wrap").as_deref() == Some("1"));
+    let is_json = Memo::new(move |_| body_text.with(|t| { let t = t.trim_start(); t.starts_with('{') || t.starts_with('[') }));
+    let filter_err = Memo::new(move |_| {
+        let f = jfilter.get();
+        if f.trim().is_empty() || f.trim() == "$" { return None; }
+        body_text.with(|t| serde_json::from_str::<serde_json::Value>(t).ok()).and_then(|v| apiferry_core::jsonpath::filter(&v, &f).err())
+    });
     // Syntax highlighting makes a <span> per token: past ~512 KB it costs more than it helps.
     const HIGHLIGHT_MAX: usize = 512 * 1024;
     let pretty = Memo::new(move |_| {
@@ -343,7 +353,11 @@ fn ResponseView(tab: Tab) -> impl IntoView {
             if !(tt.starts_with('{') || tt.starts_with('[')) {
                 return (crate::util::escape(t), None);
             }
-            match serde_json::from_str::<serde_json::Value>(t) {
+            let f = jfilter.get();
+            let parsed = serde_json::from_str::<serde_json::Value>(t).map(|v| {
+                if f.trim().is_empty() { v } else { apiferry_core::jsonpath::filter(&v, &f).unwrap_or(v) }
+            });
+            match parsed {
                 // values carry their path: click one to make it a variable
                 Ok(v) if t.len() <= HIGHLIGHT_MAX => {
                     let (html, text) = crate::util::render_json(&v);
@@ -500,7 +514,18 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                         </Show>
                                     </div>
                                     <span class="spacer"></span>
+                                    <Show when=move || filter_open.get() && mode() == "pretty">
+                                        <input class="json-filter" class:bad=move || filter_err.get().is_some() placeholder="Filter using JSONPath: $.data[*].id"
+                                            title=move || filter_err.get().unwrap_or_else(|| "e.g. $.items[0].name, $.items[*].id, $..id".into())
+                                            spellcheck="false" prop:value=move || jfilter.get() on:input=move |ev| jfilter.set(event_target_value(&ev)) />
+                                    </Show>
+                                    <Show when=move || is_json.get() && mode() == "pretty">
+                                        <button class="icon-btn" class:on=move || filter_open.get() title="Filter response (JSONPath)"
+                                            on:click=move |_| { if filter_open.get_untracked() { jfilter.set(String::new()) } filter_open.update(|o| *o = !*o) }>{icon("filter")}</button>
+                                    </Show>
                                     <Show when=move || mode() != "preview">
+                                        <button class="icon-btn" class:on=move || wrap.get() title="Wrap lines"
+                                            on:click=move |_| { let w = !wrap.get_untracked(); crate::api::ls_set("af.wrap", if w { "1" } else { "0" }); wrap.set(w) }>{icon("wrap")}</button>
                                         <FindBar />
                                     </Show>
                                     <button class="icon-btn" title="Copy" on:click=copy>{icon("copy")}</button>
@@ -508,9 +533,9 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                 </div>
                                 {move || match mode() {
                                     "preview" => view! { <iframe class="preview" sandbox="" srcdoc=move || body_text.get()></iframe> }.into_any(),
-                                    "raw" => view! { <pre class="resp-body raw">{move || body_text.get()}</pre> }.into_any(),
+                                    "raw" => view! { <pre class="resp-body raw" class:wrap=move || wrap.get()>{move || body_text.get()}</pre> }.into_any(),
                                     _ => view! {
-                                        <div class="code-view">
+                                        <div class="code-view" class:wrap=move || wrap.get()>
                                             <pre class="gutter">{move || lines.get()}</pre>
                                             <pre class="resp-body" title="Click a value to save it as a variable" inner_html=move || pretty.with(|p| p.0.clone())
                                                 on:click=move |ev: leptos::ev::MouseEvent| {
@@ -519,6 +544,8 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                                     let Some(path) = el.get_attribute("data-p") else { return };
                                                     // only on a plain click, not when selecting text
                                                     if window().get_selection().ok().flatten().is_some_and(|s| !s.is_collapsed()) { return }
+                                                    // paths are relative to the filtered value: Capture can't use them
+                                                    if !jfilter.get_untracked().trim().is_empty() { return }
                                                     let raw = el.text_content().unwrap_or_default();
                                                     let value = serde_json::from_str::<serde_json::Value>(&raw).ok().map(|v| match v { serde_json::Value::String(s) => s, other => other.to_string() }).unwrap_or(raw);
                                                     let key = path.rsplit(['.', '[']).next().unwrap_or("").trim_end_matches(']').trim_matches('"').to_string();
@@ -998,8 +1025,7 @@ fn EnvView(id: String) -> impl IntoView {
                 </div>
             </div>
             <div class="section">
-                <KvTable rows=Signal::derive(move || vars.get()) on_change=Callback::new(move |v| vars.set(v)) key_label="Variable" readonly=readonly() />
-                <p class="hint">"Use variables as {{name}} in URLs, headers, bodies and auth. Values are shared with everyone in this workspace."</p>
+                <EnvTable vars=vars env_id=id3.get_value() readonly=readonly() />
             </div>
         </div>
     }
@@ -1561,5 +1587,147 @@ fn RequestSettings(draft: RwSignal<RequestData>, readonly: bool) -> impl IntoVie
                 </div>
             </div>
         </div>
+    }
+}
+
+/// Postman's environment table: Variable, Type, Initial value (shared with the team) and
+/// Current value (this device only; what requests use). Persist All / Reset All.
+#[component]
+fn EnvTable(vars: RwSignal<Vec<KV>>, env_id: String, readonly: bool) -> impl IntoView {
+    let s = store();
+    let env_id = StoredValue::new(env_id);
+    let cur = Memo::new(move |_| s.current_values(&env_id.get_value()));
+    let reveal = RwSignal::new(false);
+    // rows: the shared variables, then names that only have a current value here
+    let rows = Memo::new(move |_| {
+        let v = vars.get();
+        let c = cur.get();
+        let mut out: Vec<(Option<usize>, String)> = v.iter().enumerate().map(|(i, k)| (Some(i), k.key.clone())).collect();
+        for k in c.keys() {
+            if !v.iter().any(|x| &x.key == k) {
+                out.push((None, k.clone()));
+            }
+        }
+        out
+    });
+    let set_cur = move |name: &str, val: Option<String>| {
+        let mut c = cur.get_untracked();
+        match val {
+            Some(v) if !v.is_empty() => { c.insert(name.to_string(), v); }
+            _ => { c.remove(name); }
+        }
+        s.set_current_values(&env_id.get_value(), &c);
+    };
+    let edit = move |i: Option<usize>, name: String, f: &dyn Fn(&mut KV)| {
+        let mut v = vars.get_untracked();
+        let i = match i {
+            Some(i) if i < v.len() => i,
+            _ => {
+                v.push(KV::new(name, ""));
+                v.len() - 1
+            }
+        };
+        f(&mut v[i]);
+        vars.set(v);
+    };
+    let rename = move |i: Option<usize>, old: String, new: String| {
+        // the current value follows the variable
+        let mut c = cur.get_untracked();
+        if let Some(val) = c.remove(&old) {
+            c.insert(new.clone(), val);
+            s.set_current_values(&env_id.get_value(), &c);
+        }
+        if i.is_some() {
+            edit(i, old, &|k| k.key = new.clone());
+        } else if old.is_empty() && !new.trim().is_empty() {
+            // the empty last row: a new variable
+            edit(None, new.trim().to_string(), &|_| {});
+        }
+    };
+    let persist_all = move |_| {
+        let c = cur.get_untracked();
+        let mut v = vars.get_untracked();
+        for (k, val) in &c {
+            match v.iter_mut().find(|x| &x.key == k) {
+                Some(x) => x.value = val.clone(),
+                None => v.push(KV::new(k.clone(), val.clone())),
+            }
+        }
+        vars.set(v);
+        s.set_current_values(&env_id.get_value(), &Default::default());
+        s.toast("Current values copied to initial values: Save to share them with the team");
+    };
+    let reset_all = move |_| {
+        s.set_current_values(&env_id.get_value(), &Default::default());
+        s.toast("Current values reset to the initial values");
+    };
+    let input_type = move |secret: bool| if secret && !reveal.get() { "password" } else { "text" };
+    view! {
+        <div class="env-toolbar">
+            <span class="muted small">"Initial values are shared with your team. Current values stay on this device: requests and scripts use them."</span>
+            <span class="spacer"></span>
+            <label class="small run-check"><input type="checkbox" prop:checked=move || reveal.get() on:change=move |ev| reveal.set(event_target_checked(&ev)) />" Show secrets"</label>
+            <button class="btn small" disabled=readonly title="Copy every current value into the initial value (shared after Save)" on:click=persist_all>"Persist All"</button>
+            <button class="btn small" title="Clear the current values on this device" on:click=reset_all>"Reset All"</button>
+        </div>
+        <table class="kv env-table">
+            <thead>
+                <tr>
+                    <th class="chk"></th>
+                    <th>"Variable"</th>
+                    <th class="type-col">"Type"</th>
+                    <th>"Initial value"</th>
+                    <th>"Current value"</th>
+                    <th class="x"></th>
+                </tr>
+            </thead>
+            <tbody>
+                <For each=move || 0..rows.with(|r| r.len()) + if readonly { 0 } else { 1 } key=|i| *i let:row>
+                    {
+                        // (index in the shared list, name) of this row; None past the end
+                        let at = move || rows.with(|r| r.get(row).cloned());
+                        let is_new = move || at().is_none();
+                        let local_only = move || matches!(at(), Some((None, _)));
+                        let idx = move || at().and_then(|(i, _)| i);
+                        let name = move || at().map(|(_, n)| n).unwrap_or_default();
+                        let kv = move || idx().and_then(|i| vars.with(|v| v.get(i).cloned())).unwrap_or_default();
+                        let secret = move || kv().secret;
+                        view! {
+                            <tr class:off=move || !kv().enabled && !local_only() && !is_new() class:new=is_new class:local-only=local_only>
+                                <td class="chk"><Show when=move || idx().is_some()>
+                                    <input type="checkbox" disabled=readonly prop:checked=move || kv().enabled
+                                        on:change=move |ev| { let c = event_target_checked(&ev); edit(idx(), String::new(), &|k| k.enabled = c) } />
+                                </Show></td>
+                                <td><input class="cell" placeholder="Add new variable" readonly=move || readonly || local_only() spellcheck="false" prop:value=name
+                                    on:change=move |ev| rename(idx(), name(), event_target_value(&ev)) /></td>
+                                <td class="type-col">
+                                    <select class="cell sel" disabled=move || readonly || is_new() prop:value=move || if secret() { "secret" } else { "default" }
+                                        on:change=move |ev| { let sec = event_target_value(&ev) == "secret"; edit(idx(), name(), &|k| k.secret = sec) }>
+                                        <option value="default">"default"</option>
+                                        <option value="secret">"secret"</option>
+                                    </select>
+                                </td>
+                                <td><input class="cell" type=move || input_type(secret()) readonly=move || readonly || is_new() spellcheck="false" autocomplete="off"
+                                    placeholder=move || if local_only() { "(only on this device)" } else { "" }
+                                    prop:value=move || kv().value
+                                    on:change=move |ev| { let v = event_target_value(&ev); edit(idx(), name(), &|k| k.value = v.clone()) } /></td>
+                                <td><input class="cell" type=move || input_type(secret()) readonly=is_new spellcheck="false" autocomplete="off"
+                                    placeholder=move || if secret() && !reveal.get() { "••••••".to_string() } else { kv().value }
+                                    prop:value=move || { let n = name(); cur.with(|c| c.get(&n).cloned()).unwrap_or_default() }
+                                    on:change=move |ev| set_cur(&name(), Some(event_target_value(&ev))) /></td>
+                                <td class="x"><Show when=move || !is_new() && !readonly>
+                                    <button class="icon-btn del" title="Delete"
+                                        on:click=move |_| {
+                                            set_cur(&name(), None);
+                                            if let Some(i) = idx() { let mut v = vars.get_untracked(); if i < v.len() { v.remove(i); } vars.set(v) }
+                                        }>"×"</button>
+                                </Show></td>
+                            </tr>
+                        }
+                    }
+                </For>
+            </tbody>
+        </table>
+        <p class="hint">"Use variables as {{name}} in URLs, headers, bodies and auth. pm.environment.set() in scripts and the Capture tab change current values."</p>
     }
 }

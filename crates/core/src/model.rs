@@ -10,6 +10,9 @@ pub struct KV {
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// Environment variables: Postman's "secret" type (values hidden on screen).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
 }
 
 fn yes() -> bool {
@@ -18,7 +21,7 @@ fn yes() -> bool {
 
 impl KV {
     pub fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
-        KV { key: key.into(), value: value.into(), enabled: true, description: String::new() }
+        KV { key: key.into(), value: value.into(), enabled: true, description: String::new(), secret: false }
     }
     pub fn is_blank(&self) -> bool {
         self.key.is_empty() && self.value.is_empty() && self.description.is_empty()
@@ -43,7 +46,33 @@ pub enum Auth {
     Bearer { token: String },
     Basic { username: String, password: String },
     ApiKey { key: String, value: String, #[serde(rename = "in")] location: ApiKeyIn },
-    /// An auth type this version can't send yet (OAuth 2, digest, ...): kept so nothing is lost.
+    /// OAuth 2.0: "Get New Access Token" fetches the token; requests send it as a header.
+    OAuth2 {
+        /// client_credentials | password | authorization_code (kept from imports)
+        #[serde(default)]
+        grant: String,
+        #[serde(default)]
+        token_url: String,
+        #[serde(default)]
+        client_id: String,
+        #[serde(default)]
+        client_secret: String,
+        #[serde(default)]
+        scope: String,
+        #[serde(default)]
+        username: String,
+        #[serde(default)]
+        password: String,
+        /// "header" (Basic auth) or "body"
+        #[serde(default)]
+        client_auth: String,
+        /// "Bearer" when empty
+        #[serde(default)]
+        header_prefix: String,
+        #[serde(default)]
+        access_token: String,
+    },
+    /// An auth type this version can't send yet (digest, AWS, ...): kept so nothing is lost.
     Other { kind: String, raw: serde_json::Value },
 }
 
@@ -55,6 +84,7 @@ impl Auth {
             Auth::Bearer { .. } => "Bearer Token",
             Auth::Basic { .. } => "Basic Auth",
             Auth::ApiKey { .. } => "API Key",
+            Auth::OAuth2 { .. } => "OAuth 2.0",
             Auth::Other { .. } => "Unsupported",
         }
     }
@@ -66,9 +96,12 @@ pub struct FormField {
     pub value: String,
     #[serde(default = "yes")]
     pub enabled: bool,
-    /// "text" or "file". File fields are kept from imports; v1 sends only text fields.
+    /// "text" or "file". For a file, `value` is the file name and `data` its bytes (base64),
+    /// stored with the request so every teammate sends the same file.
     #[serde(default = "text_kind")]
     pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub data: String,
 }
 
 fn text_kind() -> String {
@@ -85,6 +118,13 @@ pub enum Body {
     UrlEncoded { fields: Vec<KV> },
     FormData { fields: Vec<FormField> },
     GraphQl { query: String, variables: String },
+    /// Postman's "binary": one file sent as the whole body (bytes as base64).
+    Binary {
+        #[serde(default)]
+        file_name: String,
+        #[serde(default)]
+        data: String,
+    },
 }
 
 impl Body {
@@ -95,6 +135,7 @@ impl Body {
             Body::UrlEncoded { .. } => "urlencoded",
             Body::FormData { .. } => "formdata",
             Body::GraphQl { .. } => "graphql",
+            Body::Binary { .. } => "binary",
         }
     }
 }
@@ -451,6 +492,38 @@ pub struct SendRequest {
     pub timeout_ms: u64,
     #[serde(default = "yes")]
     pub follow_redirects: bool,
+    /// Files: form-data file parts (with `body` Multipart), or the whole body (field None).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<SendFile>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SendFile {
+    /// The form field name; None sends the file as the whole body.
+    pub field: Option<String>,
+    pub file_name: String,
+    /// base64
+    pub data: String,
+}
+
+/// A content type from a file name, for file uploads.
+pub fn mime_for(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "json" => "application/json",
+        "txt" | "log" => "text/plain",
+        "csv" => "text/csv",
+        "xml" => "application/xml",
+        "html" | "htm" => "text/html",
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "zip" => "application/zip",
+        _ => "application/octet-stream",
+    }
 }
 
 fn default_timeout() -> u64 {

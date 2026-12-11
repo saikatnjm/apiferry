@@ -141,7 +141,7 @@ fn request(args: &[String]) -> Option<RequestData> {
                 let f = take(&mut i);
                 if let Some((k, v)) = f.split_once('=') {
                     let file = v.starts_with('@') && flag != "--form-string";
-                    form.push(FormField { key: k.into(), value: v.trim_start_matches('@').into(), enabled: true, kind: if file { "file".into() } else { "text".into() } });
+                    form.push(FormField { key: k.into(), value: v.trim_start_matches('@').into(), enabled: true, kind: if file { "file".into() } else { "text".into() }, data: String::new() });
                 }
             }
             "-u" | "--user" => {

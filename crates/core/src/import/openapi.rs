@@ -237,7 +237,7 @@ fn request_body(spec: &Value, rb: &Value) -> Body {
             _ => vec![],
         };
         if ct.contains("multipart") {
-            return Body::FormData { fields: fields.into_iter().map(|(k, v)| FormField { key: k, value: v, enabled: true, kind: "text".into() }).collect() };
+            return Body::FormData { fields: fields.into_iter().map(|(k, v)| FormField { key: k, value: v, enabled: true, kind: "text".into(), data: String::new() }).collect() };
         }
         return Body::UrlEncoded { fields: fields.into_iter().map(|(k, v)| KV::new(k, v)).collect() };
     }

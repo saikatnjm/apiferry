@@ -177,6 +177,8 @@ pub struct Store {
     /// The Console (as in Postman): each request sent, and what scripts logged. Newest last.
     pub console: RwSignal<Vec<ConsoleLine>>,
     pub console_open: RwSignal<bool>,
+    /// Bumped when an environment's current values (this device only) change.
+    pub cur_rev: RwSignal<u64>,
     /// Postman's two-pane view (Ctrl+Alt+V): response beside the request.
     pub two_pane: RwSignal<bool>,
     /// Ctrl+\ hides the left sidebar.
@@ -453,6 +455,7 @@ impl Store {
             doc_saves: RwSignal::new(vec![]),
             console: RwSignal::new(vec![]),
             console_open: RwSignal::new(false),
+            cur_rev: RwSignal::new(0),
             two_pane: RwSignal::new(ls_get("af.twopane").as_deref() == Some("1")),
             sidebar_hidden: RwSignal::new(ls_get("af.sidebar").as_deref() == Some("hidden")),
             find_open: RwSignal::new(false),
@@ -473,6 +476,58 @@ impl Store {
                 c.drain(..c.len() - 500);
             }
         });
+    }
+
+    /// An environment's current values, as in Postman: kept on this device only, never sent to
+    /// the server or the team. They win over the shared initial values.
+    pub fn current_values(&self, env_id: &str) -> BTreeMap<String, String> {
+        self.cur_rev.track();
+        ls_get(&format!("af.cur.{env_id}")).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn set_current_values(&self, env_id: &str, m: &BTreeMap<String, String>) {
+        let k = format!("af.cur.{env_id}");
+        if m.is_empty() {
+            api::ls_del(&k);
+        } else {
+            ls_set(&k, &serde_json::to_string(m).unwrap_or_default());
+        }
+        self.cur_rev.update(|n| *n += 1);
+    }
+
+    /// The variables a request uses: initial values, with this device's current values on top
+    /// (and variables only set here, by scripts or by hand).
+    pub fn effective_env(&self, e: &Environment) -> Vec<KV> {
+        let cur = self.current_values(&e.id);
+        let mut v = e.variables.clone();
+        for x in v.iter_mut() {
+            if let Some(c) = cur.get(&x.key) {
+                x.value = c.clone();
+            }
+        }
+        for (k, c) in &cur {
+            if !v.iter().any(|x| &x.key == k) {
+                v.push(KV::new(k.clone(), c.clone()));
+            }
+        }
+        v
+    }
+
+    /// Scripts, captures and "Set as variable" change current values (this device only), as in
+    /// Postman: a token you log in with is never shared by accident.
+    fn set_current(&self, env_id: &str, changes: &BTreeMap<String, Option<String>>) {
+        let mut cur = untrack(|| self.current_values(env_id));
+        for (k, v) in changes {
+            match v {
+                Some(v) => {
+                    cur.insert(k.clone(), v.clone());
+                }
+                None => {
+                    cur.remove(k);
+                }
+            }
+        }
+        self.set_current_values(env_id, &cur);
     }
 
     pub fn toggle_two_pane(&self) {
@@ -1544,23 +1599,14 @@ impl Store {
         }
         let names = vals.iter().map(|(k, _)| format!("{{{{{k}}}}}")).collect::<Vec<_>>().join(", ");
         let s = *self;
+        if let Some(env) = self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).cloned())) {
+            let ch: BTreeMap<String, Option<String>> = vals.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect();
+            self.set_current(&env.id, &ch);
+            s.toast(format!("Set {names} in {} (current value, on this device)", env.name));
+            return;
+        }
         if !self.can_edit() {
             return self.error("You can view this workspace but not change its variables.");
-        }
-        if let Some(env) = self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).cloned())) {
-            let mut vars = env.variables.clone();
-            merge(&mut vars, &vals);
-            spawn_local(async move {
-                match api::put::<Environment>(&format!("/environments/{}", env.id), &serde_json::json!({ "variables": vars, "force": true })).await {
-                    Ok(e) => {
-                        let en = e.name.clone();
-                        s.apply(Event::EnvironmentUpserted { workspace_id: String::new(), environment: e });
-                        s.toast(format!("Set {names} in {en}"));
-                    }
-                    Err(e) => s.error(e.msg),
-                }
-            });
-            return;
         }
         let Some(col) = item_id.and_then(|id| self.item(&id)).and_then(|it| self.collection(&it.collection_id)) else {
             return self.error("Select an environment (top right) to store captured values.");
@@ -1580,7 +1626,7 @@ impl Store {
     }
 
     pub fn vars_for(&self, tab: &Tab) -> Vars {
-        let env = self.active_env.get().and_then(|id| self.envs.with(|es| es.iter().find(|e| e.id == id).map(|e| e.variables.clone())));
+        let env = self.active_env.get().and_then(|id| self.envs.with(|es| es.iter().find(|e| e.id == id).cloned())).map(|e| self.effective_env(&e));
         let col_vars = tab
             .item_id
             .get()
@@ -1635,7 +1681,8 @@ impl Store {
     }
 
     fn env_vars(&self) -> Option<Vec<KV>> {
-        self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).map(|e| e.variables.clone())))
+        let e = self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).cloned()))?;
+        Some(untrack(|| self.effective_env(&e)))
     }
 
     fn col_vars(&self, item_id: Option<&str>) -> Vec<KV> {
@@ -1798,7 +1845,10 @@ impl Store {
                 SendBody::None => String::new(),
                 SendBody::Text(t) => cap_text(t),
                 SendBody::Form(f) | SendBody::Multipart(f) => f.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n"),
-            },
+            } + &req.files.iter().map(|f| match &f.field {
+                Some(k) => format!("\n{k}: [file] {}", f.file_name),
+                None => format!("[file] {}", f.file_name),
+            }).collect::<String>(),
             ..Default::default()
         };
         let res = api::send(req).await;
@@ -1967,17 +2017,8 @@ impl Store {
             self.set_globals(&g);
         }
         if !ch.environment.is_empty() {
-            match self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).cloned())) {
-                Some(env) if self.can_edit() => {
-                    let mut vars = env.variables.clone();
-                    merge_into(&mut vars, &ch.environment);
-                    if vars != env.variables {
-                        let id = env.id.clone();
-                        self.envs.update(|es| if let Some(e) = es.iter_mut().find(|e| e.id == id) { e.variables = vars.clone() });
-                        self.queue_vars_save(format!("e:{id}"), format!("/environments/{id}"), vars);
-                    }
-                }
-                Some(_) => self.log("warn", "pm.environment.set: you can view this workspace but not change its variables.", 0),
+            match self.active_env.get_untracked() {
+                Some(id) => self.set_current(&id, &ch.environment),
                 None => self.log("warn", "pm.environment.set: no environment is selected (top right), so nothing was stored.", 0),
             }
         }

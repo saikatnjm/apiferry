@@ -101,6 +101,7 @@ name = "apiferry-web"
 version = "0.1.0"
 dependencies = [
  "apiferry-core",
+ "base64 0.22.1",
  "console_error_panic_hook",
  "gloo-net",
  "js-sys",

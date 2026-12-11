@@ -398,6 +398,13 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
                 headers.push(("Authorization".into(), format!("Bearer {}", vars.apply(token))));
             }
         }
+        Auth::OAuth2 { access_token, header_prefix, .. } => {
+            let t = vars.apply(access_token);
+            if !t.is_empty() && !has_header(&headers, "authorization") {
+                let p = if header_prefix.trim().is_empty() { "Bearer".to_string() } else { vars.apply(header_prefix.trim()) };
+                headers.push(("Authorization".into(), format!("{p} {t}")));
+            }
+        }
         Auth::Basic { username, password } => {
             if !has_header(&headers, "authorization") {
                 let raw = format!("{}:{}", vars.apply(username), vars.apply(password));
@@ -428,6 +435,7 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         _ => {}
     }
 
+    let mut files: Vec<SendFile> = Vec::new();
     let body = match &req.body {
         Body::None => SendBody::None,
         Body::Raw { text, lang } => {
@@ -453,6 +461,9 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         Body::FormData { fields } => {
             // the boundary is set by the HTTP client; a hand-written header would break it
             headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
+            for f in fields.iter().filter(|f| f.enabled && !f.key.is_empty() && f.kind == "file" && !f.data.is_empty()) {
+                files.push(SendFile { field: Some(vars.apply(&f.key)), file_name: f.value.clone(), data: f.data.clone() });
+            }
             SendBody::Multipart(
             fields
                 .iter()
@@ -460,6 +471,15 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
                 .map(|f| (vars.apply(&f.key), vars.apply(&f.value)))
                 .collect(),
             )
+        }
+        Body::Binary { file_name, data } => {
+            if !data.is_empty() {
+                if !has_header(&headers, "content-type") {
+                    headers.push(("Content-Type".into(), mime_for(file_name).into()));
+                }
+                files.push(SendFile { field: None, file_name: file_name.clone(), data: data.clone() });
+            }
+            SendBody::None
         }
         Body::GraphQl { query, variables } => {
             if !has_header(&headers, "content-type") {
@@ -486,6 +506,7 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         insecure: req.settings.ssl_verify == Some(false),
         timeout_ms: req.settings.timeout_ms.unwrap_or(60_000),
         follow_redirects: req.settings.follow_redirects.unwrap_or(true),
+        files,
     }
 }
 

@@ -36,7 +36,7 @@ pub fn import(v: &Value) -> Result<ImportResult, String> {
                     Body::FormData {
                         fields: params
                             .iter()
-                            .map(|x| FormField { key: s(x, "name"), value: if x.get("fileName").is_some() { s(x, "fileName") } else { s(x, "value") }, enabled: true, kind: if x.get("fileName").is_some() { "file".into() } else { "text".into() } })
+                            .map(|x| FormField { key: s(x, "name"), value: if x.get("fileName").is_some() { s(x, "fileName") } else { s(x, "value") }, enabled: true, kind: if x.get("fileName").is_some() { "file".into() } else { "text".into() }, data: String::new() })
                             .collect(),
                     }
                 } else {

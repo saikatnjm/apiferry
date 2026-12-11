@@ -1256,6 +1256,7 @@ fn Appearance() -> impl IntoView {
     let theme = expect_context::<RwSignal<String>>();
     // (id, label, [bg, panel, accent, send])
     const THEMES: &[(&str, &str, [&str; 4])] = &[
+        ("system", "System", ["#212121", "#ffffff", "#22c7e0", "#097bed"]),
         ("dark", "Dark", ["#212121", "#2f2f2f", "#22c7e0", "#097bed"]),
         ("light", "Light", ["#ffffff", "#f2f2f2", "#0e8fa8", "#097bed"]),
         ("midnight", "Midnight", ["#0b1020", "#141d33", "#22d3ee", "#7c5cff"]),
