@@ -218,7 +218,7 @@
       // real load time, from navigation start to a running app (shown in the intro and the status bar)
       window.afLoadMs = window.afLoadMs || Math.round(performance.now());
       const l = document.getElementById("splash-line");
-      if (l) l.innerHTML = `🦀 ready in ${window.afLoadMs} ms <i>✓</i>`;
+      if (l) l.innerHTML = `ready in ${window.afLoadMs} ms <i>✓</i>`;
     }).finally(() => setTimeout(hide, Math.max(0, MIN - (performance.now() - t0))));
   </script>
 </body>

@@ -9,6 +9,14 @@ description = "Self-hosted team server: users, teams, collections, real-time syn
 name = "apiferry-server"
 path = "src/main.rs"
 
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["web"]
+# Embed the web app (the desktop app brings its own and leaves this off).
+web = ["dep:rust-embed", "dep:mime_guess"]
+
 [dependencies]
 apiferry-core = { workspace = true, features = ["engine", "yaml"] }
 serde.workspace = true
@@ -21,8 +29,8 @@ argon2 = "0.5"
 getrandom = "0.2"
 sha2 = "0.10"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
-rust-embed = { version = "8", features = ["interpolate-folder-path"] }
-mime_guess = "2"
+rust-embed = { version = "8", features = ["interpolate-folder-path"], optional = true }
+mime_guess = { version = "2", optional = true }
 
 [build-dependencies]
 brotli = { version = "8", default-features = false, features = ["std"] }

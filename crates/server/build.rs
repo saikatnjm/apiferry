@@ -9,6 +9,9 @@ fn main() {
     let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("br");
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).unwrap();
+    if std::env::var_os("CARGO_FEATURE_WEB").is_none() {
+        return; // no web app in this build (the desktop app's built-in server)
+    }
     let Ok(dir) = fs::read_dir(src) else { return };
     for e in dir.flatten() {
         let p = e.path();

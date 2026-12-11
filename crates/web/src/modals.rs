@@ -1,4 +1,5 @@
 //! Dialogs: New, Import, Rename, Confirm, Save As, teams and workspaces, Users (admin), Account, Settings.
+use crate::icons::icon;
 use crate::api;
 use crate::editors::KvTable;
 use crate::store::*;
@@ -96,7 +97,7 @@ fn NewMenu() -> impl IntoView {
     let tile = move |ico: &'static str, title: &'static str, desc: &'static str, f: Callback<()>| {
         view! {
             <button class="tile" on:click=move |_| { close(); f.run(()) }>
-                <span class="tile-ico">{ico}</span>
+                <span class="tile-ico">{icon(ico)}</span>
                 <span><b>{title}</b><br /><span class="muted small">{desc}</span></span>
             </button>
         }
@@ -104,10 +105,10 @@ fn NewMenu() -> impl IntoView {
     view! {
         <ModalHead title="Create New".into() />
         <div class="modal-body new-grid">
-            {tile("⇄", "HTTP Request", "Create a basic HTTP request", Callback::new(move |_| s.new_request_tab(RequestData::default(), "Untitled Request")))}
-            {tile("📁", "Collection", "Save your requests in a collection", Callback::new(move |_| s.create_collection("New Collection")))}
-            {tile("🌐", "Environment", "Save values you use often in variables", Callback::new(move |_| s.create_env()))}
-            {tile("⇪", "Import", "Postman, Insomnia, Hoppscotch, OpenAPI", Callback::new(move |_| s.modal.set(Some(Modal::Import))))}
+            {tile("http", "HTTP Request", "Create a basic HTTP request", Callback::new(move |_| s.new_request_tab(RequestData::default(), "Untitled Request")))}
+            {tile("collection", "Collection", "Save your requests in a collection", Callback::new(move |_| s.create_collection("New Collection")))}
+            {tile("env", "Environment", "Save values you use often in variables", Callback::new(move |_| s.create_env()))}
+            {tile("import", "Import", "Postman, Insomnia, Hoppscotch, OpenAPI", Callback::new(move |_| s.modal.set(Some(Modal::Import))))}
         </div>
     }
 }
@@ -326,7 +327,7 @@ fn SaveAsDialog(tab: u64) -> impl IntoView {
                         <div class="row" class:selected=move || target.get().as_ref() == Some(&key)
                             style=format!("padding-left:{}px", 10 + depth * 16)
                             on:click=move |_| target.set(Some(key2.clone()))>
-                            {if fid.is_some() { "🗀 " } else { "📁 " }}{label}
+                            {if fid.is_some() { icon("folder").into_any() } else { icon("collection").into_any() }}" "{label}
                         </div>
                     }
                 }).collect_view()}
@@ -489,7 +490,7 @@ fn TeamDialog(id: String) -> impl IntoView {
                         let (id, id2) = (w.id.clone(), w.id.clone());
                         view! {
                             <tr>
-                                <td>{if w.private { "🔒 " } else { "👥 " }}{w.name.clone()}</td>
+                                <td class="ico-text">{if w.private { icon("lock").into_any() } else { icon("users").into_any() }}" "{w.name.clone()}</td>
                                 <td>{if w.private { "Private: only the people added to it" } else { "Everyone in the team" }}</td>
                                 <td class="actions">
                                     <button class="btn small" on:click=move |_| s.switch_workspace(id.clone())>"Open"</button>
@@ -833,16 +834,16 @@ fn WorkspaceDialog(id: String) -> impl IntoView {
 
                 <div class="sub-label">"Who can see it"</div>
                 {move || match team_id() {
-                    None => view! { <p class="muted">"👤 Personal: only you. Move it into a team (below) to share it."</p> }.into_any(),
+                    None => view! { <p class="muted">"Personal: only you. Move it into a team (below) to share it."</p> }.into_any(),
                     Some(_) => {
                         let private = ws.get().is_some_and(|w| w.private);
                         view! {
                             <label class="radio block"><input type="radio" name="vis" prop:checked=!private disabled=move || !can_manage()
                                 on:change=move |_| update(serde_json::json!({ "private": false }), "Now open to the whole team") />
-                                {format!("👥 Everyone in the team \"{}\"", team_name())}</label>
+                                {format!("Everyone in the team \"{}\"", team_name())}</label>
                             <label class="radio block"><input type="radio" name="vis" prop:checked=private disabled=move || !can_manage()
                                 on:change=move |_| update(serde_json::json!({ "private": true }), "Now private") />
-                                "🔒 Private: only the people listed below (and the team's admins)"</label>
+                                "Private: only the people listed below (and the team's admins)"</label>
                         }.into_any()
                     }
                 }}
@@ -1206,7 +1207,7 @@ fn SettingsDialog() -> impl IntoView {
                             match api::put::<serde_json::Value>("/admin/settings", &serde_json::json!({ "notices": on })).await {
                                 Ok(_) => {
                                     s.on_server_settings(on);
-                                    s.toast(if on { "Team updates are on: the 🔔 at the top opens them" } else { "Team updates are off" });
+                                    s.toast(if on { "Team updates are on: the bell at the top opens them" } else { "Team updates are off" });
                                 }
                                 Err(e) => s.error(e.msg),
                             }
@@ -1234,7 +1235,11 @@ fn SettingsDialog() -> impl IntoView {
             </Show>
             {api::is_desktop().then(|| view! {
                 <div class="sub-label">"SERVER"</div>
-                <p class="muted">"Connected to " <code>{api::ls_get("af.server").unwrap_or_default()}</code> ". Sign out to connect to a different server."</p>
+                <p class="muted">{if api::is_local() {
+                    view! { "Working on this computer: no server, everything is kept on this PC. Add or switch to a team server from the This computer menu at the top." }.into_any()
+                } else {
+                    view! { "Connected to " <code>{api::ls_get("af.server").unwrap_or_default()}</code> ". Switch to this computer or another server from the server menu at the top." }.into_any()
+                }}</p>
             })}
             <ApiTokens />
             <div class="sub-label">"ACCOUNT"</div>

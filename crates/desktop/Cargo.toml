@@ -16,6 +16,10 @@ tauri = { version = "2", features = [] }
 # Team updates: a system notification when a teammate posts (the UI asks for it, see index.html).
 tauri-plugin-notification = "2"
 apiferry-core = { path = "../core", features = ["engine"] }
+# "This computer": the team server's own code, run privately on 127.0.0.1 with a local database,
+# so the app works with no server at all. Without the web feature: the app has its own copy.
+apiferry-server = { path = "../server", default-features = false }
+tokio = { version = "1", features = ["sync"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 
 # Small and lean: the shell only hosts the WebView and forwards requests, so size beats raw speed

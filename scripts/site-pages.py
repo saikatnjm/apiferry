@@ -243,7 +243,7 @@ def page(file, title, desc, body, num=True):
 </main>
 <footer class="wrap">
   <p class="sbar"><b>NORMAL</b><span>{file}</span><a href="{REPO}">GitHub</a><a href="{REPO}/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="{REPO}/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a></p>
-  <p class="legal">🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+  <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
 </footer>
 </body>
 </html>
@@ -647,7 +647,7 @@ page("connect.html", "Connect to an Apiferry server — office network, internet
     ''' + head("invite your team", "4 · Invite your team") + '''
     <div class="card rv"><ol class="steps">
       <li><h3>Create a team</h3><p><b>Workspaces → + Create team</b>. The team gets its first workspace, and you can add more, open to the whole team or private to chosen people. Your personal "My Workspace" stays yours alone.</p></li>
-      <li><h3>Add people by email</h3><p>In the team, click <b>👥 Invite</b>. Type a teammate's email and pick a role (Viewer, Editor or Admin). No account yet? As the server's admin you get one made, and you are shown a <b>temporary password once</b> to pass on. They choose their own at first sign-in.</p></li>
+      <li><h3>Add people by email</h3><p>In the team, click <b>Invite</b>. Type a teammate's email and pick a role (Viewer, Editor or Admin). No account yet? As the server's admin you get one made, and you are shown a <b>temporary password once</b> to pass on. They choose their own at first sign-in.</p></li>
       <li><h3>Or send an invite link</h3><p>In the same dialog, pick a role and click <b>Create invite link</b>. It's copied for you, and works for 7 days and up to 25 people. Teammates open it in a browser, sign in or create their account right there with their own password, and they're in. Desktop users then sign in from the app with that account. Team owners who are not the server's admin invite this way.</p></li>
       <li><h3>Manage</h3><p>Revoke a link any time. Change roles from the team dialog. The server's admin can also add accounts directly: user menu → <b>Users (admin)</b>. Everyone changes their own name and password under <b>Account</b>.</p></li>
     </ol>

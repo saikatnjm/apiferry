@@ -1,4 +1,5 @@
 //! App shell: sign-in screen, header, tab bar, status bar, keyboard shortcuts.
+use crate::icons::icon;
 use crate::api;
 use crate::modals::Modals;
 use crate::request::TabBody;
@@ -153,7 +154,7 @@ fn AuthScreen() -> impl IntoView {
             match res {
                 Ok(v) => {
                     if let Some(t) = v.get("token").and_then(|t| t.as_str()) {
-                        api::ls_set("af.token", t);
+                        api::set_token(t);
                         match api::get::<Me>("/me").await {
                             Ok(me) => s.signed_in(me),
                             Err(e) => err.set(e.msg),
@@ -174,7 +175,12 @@ fn AuthScreen() -> impl IntoView {
                 <div class="brand big"><Logo /><span>"Apiferry"</span></div>
                 <p class="muted tagline">"Fast, self-hosted API client for your team"</p>
                 {desktop.then(|| view! {
-                    <form class="server-row" on:submit=move |ev| { ev.prevent_default(); api::ls_set("af.server", server.get_untracked().trim()); check() }>
+                    <div class="local-choice">
+                        <button class="btn primary wide" on:click=move |_| api::switch_conn(api::LOCAL)>{icon("laptop")}" Use on this computer"</button>
+                        <p class="muted small">"No server needed. Everything is kept on this PC, only for you. You can add team servers any time."</p>
+                        <div class="or"><span>"or connect to a team server"</span></div>
+                    </div>
+                    <form class="server-row" on:submit=move |ev| { ev.prevent_default(); api::use_server(&server.get_untracked()); check() }>
                         <label class="field">
                             <span>"Server URL"</span>
                             <div class="inline">
@@ -505,7 +511,7 @@ fn Header() -> impl IntoView {
                                 view! {
                                     <button class="menu-item" class:active=Some(&w.id) == cur.as_ref()
                                         on:click=move |_| { ws_open.set(false); s.switch_workspace(id.clone()) }>
-                                        <span>{if w.personal() { "👤 " } else if w.private { "🔒 " } else { "👥 " }}{w.name.clone()}</span>
+                                        <span class="ico-text">{if w.personal() { icon("user").into_any() } else if w.private { icon("lock").into_any() } else { icon("users").into_any() }}{w.name.clone()}</span>
                                         <span class="role">{(n > 0).then(|| view! { <span class="badge">{n}</span> })}{w.role.as_str()}</span>
                                     </button>
                                 }
@@ -540,24 +546,25 @@ fn Header() -> impl IntoView {
             </div>
             <span class="spacer"></span>
             <button class="search-box" title="Search requests, collections, environments and commands" on:click=move |_| s.palette.set(true)>
-                <span class="ico">"⌕"</span><span class="ph">"Search Apiferry"</span><kbd>"Ctrl K"</kbd>
+                <span class="ico">{icon("search")}</span><span class="ph">"Search Apiferry"</span><kbd>"Ctrl K"</kbd>
             </button>
             <span class="spacer"></span>
             {move || current().map(|w| {
                 let wid = w.id.clone();
                 match w.team_id {
                     Some(tid) => view! {
-                        <button class="btn ghost" on:click=move |_| s.modal.set(Some(Modal::Team { id: tid.clone() }))>"👥 Invite"</button>
+                        <button class="btn ghost" on:click=move |_| s.modal.set(Some(Modal::Team { id: tid.clone() }))>{icon("users")}" Invite"</button>
                     }.into_any(),
+                    None if api::is_local() => ().into_any(),
                     None => view! {
-                        <button class="btn ghost" title="Move this workspace into a team to share it" on:click=move |_| s.modal.set(Some(Modal::Workspace { id: wid.clone() }))>"👥 Share"</button>
+                        <button class="btn ghost" title="Move this workspace into a team to share it" on:click=move |_| s.modal.set(Some(Modal::Workspace { id: wid.clone() }))>{icon("users")}" Share"</button>
                     }.into_any(),
                 }
             })}
             <Show when=move || s.notices_on()>
                 <button class="icon-btn bell" class:on=move || s.dock.get() title="Team updates"
                     on:click=move |_| if s.dock.get_untracked() { s.close_dock() } else { s.open_dock() }>
-                    "🔔"
+                    {icon("bell")}
                     {move || {
                         let n = s.unread_total();
                         (n > 0).then(|| view! { <span class="badge">{if n > 99 { "99+".to_string() } else { n.to_string() }}</span> })
@@ -569,8 +576,9 @@ fn Header() -> impl IntoView {
                 let next = if matches!(theme.get_untracked().as_str(), "light" | "paper") { "dark" } else { "light" };
                 api::ls_set("af.theme", next);
                 theme.set(next.into());
-            }>{move || if matches!(theme.get().as_str(), "light" | "paper") { "☾" } else { "☀" }}</button>
-            <button class="icon-btn" title="Settings" on:click=move |_| s.modal.set(Some(Modal::Settings))>"⚙"</button>
+            }>{move || if matches!(theme.get().as_str(), "light" | "paper") { icon("moon").into_any() } else { icon("sun").into_any() }}</button>
+            <button class="icon-btn" title="Settings" on:click=move |_| s.modal.set(Some(Modal::Settings))>{icon("settings")}</button>
+            {api::is_desktop().then(|| view! { <ConnSwitcher /> })}
             <div class="dropdown">
                 <button class="avatar" on:click=move |_| user_open.update(|o| *o = !*o) title=move || s.me.with(|m| m.as_ref().map(|m| m.user.email.clone()).unwrap_or_default())>
                     {move || s.me.with(|m| m.as_ref().and_then(|m| m.user.name.chars().next()).unwrap_or('?').to_uppercase().to_string())}
@@ -585,8 +593,11 @@ fn Header() -> impl IntoView {
                         </Show>
                         <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Settings)) }>"Settings"</button>
                         <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Shortcuts)) }>"Keyboard shortcuts"</button>
-                        <div class="menu-sep"></div>
-                        <button class="menu-item danger" on:click=move |_| { user_open.set(false); s.sign_out() }>"Sign out"</button>
+                        // "This computer" has nothing to sign out of
+                        {(!api::is_local()).then(|| view! {
+                            <div class="menu-sep"></div>
+                            <button class="menu-item danger" on:click=move |_| { user_open.set(false); s.sign_out() }>"Sign out"</button>
+                        })}
                     </div>
                 </Show>
             </div>
@@ -607,10 +618,10 @@ fn TabsBar() -> impl IntoView {
                                 let m = t.draft.with(|d| d.method.clone());
                                 view! { <span class=format!("tmethod {}", method_class(&m))>{method_short(&m)}</span> }.into_any()
                             }
-                            TabKind::Collection(_) => view! { <span class="tmethod">"📁"</span> }.into_any(),
-                            TabKind::Environment(_) => view! { <span class="tmethod">"🌐"</span> }.into_any(),
+                            TabKind::Collection(_) => view! { <span class="tmethod ticon">{icon("collection")}</span> }.into_any(),
+                            TabKind::Environment(_) => view! { <span class="tmethod ticon">{icon("env")}</span> }.into_any(),
                             TabKind::Runner(..) => view! { <span class="tmethod">"▶"</span> }.into_any(),
-                            TabKind::Folder(_) => view! { <span class="tmethod">"🗀"</span> }.into_any(),
+                            TabKind::Folder(_) => view! { <span class="tmethod ticon">{icon("folder")}</span> }.into_any(),
                         };
                         view! {
                             <div class="tab" class:active=move || s.active.get() == Some(t.key) class:preview=move || t.preview.get()
@@ -638,7 +649,7 @@ fn TabsBar() -> impl IntoView {
                     {move || s.envs.get().into_iter().map(|e| view! { <option value=e.id.clone()>{e.name.clone()}</option> }).collect_view()}
                 </select>
                 <button class="icon-btn" title="Environment quick look" disabled=move || s.active_env.get().is_none()
-                    on:click=move |_| if let Some(id) = s.active_env.get_untracked() { s.open_env_tab(&id) }>"👁"</button>
+                    on:click=move |_| if let Some(id) = s.active_env.get_untracked() { s.open_env_tab(&id) }>{icon("eye")}</button>
             </div>
         </div>
     }
@@ -654,13 +665,17 @@ fn Landing() -> impl IntoView {
                 <button class="tile" on:click=move |_| s.new_request_tab(RequestData::default(), "Untitled Request")>
                     <span class="tile-ico m-get">"GET"</span><span>"New HTTP request"</span></button>
                 <button class="tile" disabled=move || !s.can_edit() on:click=move |_| s.create_collection("New Collection")>
-                    <span class="tile-ico">"📁"</span><span>"New collection"</span></button>
+                    <span class="tile-ico">{icon("collection")}</span><span>"New collection"</span></button>
                 <button class="tile" disabled=move || !s.can_edit() on:click=move |_| s.modal.set(Some(Modal::Import))>
-                    <span class="tile-ico">"⇪"</span><span>"Import Postman, Insomnia, Hoppscotch, OpenAPI"</span></button>
+                    <span class="tile-ico">{icon("import")}</span><span>"Import Postman, Insomnia, Hoppscotch, OpenAPI"</span></button>
                 <button class="tile" disabled=move || !s.can_edit() on:click=move |_| s.create_env()>
-                    <span class="tile-ico">"🌐"</span><span>"New environment"</span></button>
+                    <span class="tile-ico">{icon("env")}</span><span>"New environment"</span></button>
             </div>
-            <p class="muted small">"Tip: Ctrl+Enter sends, Ctrl+S saves. Everything you save syncs to your team instantly."</p>
+            <p class="muted small">{if api::is_local() {
+                "Tip: Ctrl+Enter sends, Ctrl+S saves. Everything is kept on this computer; add a team server from the menu at the top to share."
+            } else {
+                "Tip: Ctrl+Enter sends, Ctrl+S saves. Everything you save syncs to your team instantly."
+            }}</p>
         </div>
     }
 }
@@ -681,7 +696,7 @@ fn StatusBar() -> impl IntoView {
             }}</span>
             <span class="spacer"></span>
             <span class="muted">{move || if api::is_desktop() { "Requests sent from this PC" } else { "Requests sent via server" }}</span>
-            {load_ms().map(|ms| view! { <span class="muted load-ms" title="Time from opening to a running app. Rust compiled to WebAssembly.">{format!("🦀 ready in {ms} ms")}</span> })}
+            {load_ms().map(|ms| view! { <span class="muted load-ms" title="Time from opening to a running app. Rust compiled to WebAssembly.">{format!("ready in {ms} ms")}</span> })}
             <button class="link small" class:active=move || s.console_open.get() title="Console (Alt+Ctrl+C): requests sent and what scripts logged"
                 on:click=move |_| s.console_open.update(|o| *o = !*o)>
                 {move || {
@@ -692,7 +707,7 @@ fn StatusBar() -> impl IntoView {
             <button class="link small" title="Manage Cookies" on:click=move |_| s.modal.set(Some(Modal::Cookies))>"Cookies"</button>
             <button class="link small" title="Global variables (pm.globals)" on:click=move |_| s.modal.set(Some(Modal::Globals))>"Globals"</button>
             <button class="link small" on:click=move |_| s.modal.set(Some(Modal::Shortcuts))>"Shortcuts"</button>
-            <button class="icon-btn layout-btn" title="Layout" on:click=move |ev: leptos::ev::MouseEvent| layout_menu(ev.client_x() as f64, ev.client_y() as f64)>"▥"</button>
+            <button class="icon-btn layout-btn" title="Layout" on:click=move |ev: leptos::ev::MouseEvent| layout_menu(ev.client_x() as f64, ev.client_y() as f64)>{icon("layout")}</button>
             <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a>
         </footer>
     }
@@ -755,7 +770,7 @@ fn ConsolePanel() -> impl IntoView {
                     <option value="error">"Error"</option>
                 </select>
                 <button class="btn small" on:click=move |_| { s.console.set(vec![]); open.set(Default::default()) }>"Clear"</button>
-                <button class="icon-btn" title="Copy all" on:click=copy_all>"⧉"</button>
+                <button class="icon-btn" title="Copy all" on:click=copy_all>{icon("copy")}</button>
                 <button class="icon-btn" title="Close (Alt+Ctrl+C)" on:click=move |_| s.console_open.set(false)>"×"</button>
             </div>
             // newest at the bottom, as in Postman; stays scrolled to the end while new lines come in
@@ -1043,4 +1058,50 @@ fn layout_menu(x: f64, y: f64) {
     ];
     // open upwards from the footer
     menu.set(Some(Menu { x: x - 230.0, y: y - 170.0, entries }));
+}
+
+/// Desktop: which place the app works in, as in Postman's workspace switcher: "This computer"
+/// (no server) or one of any number of team servers. Switching restarts the app on it.
+#[component]
+fn ConnSwitcher() -> impl IntoView {
+    let open = RwSignal::new(false);
+    let list = RwSignal::new(api::conns());
+    let cur = api::active_conn();
+    let is_local = cur == api::LOCAL;
+    let label = if is_local {
+        "This computer".to_string()
+    } else {
+        format!("{}", list.with_untracked(|l| l.iter().find(|c| c.id == cur).map(|c| c.name.clone())).unwrap_or_else(|| "Team server".into()))
+    };
+    let cur2 = cur.clone();
+    view! {
+        <div class="dropdown conn-switch">
+            <button class="btn ghost conn-btn" title="Where your work is kept: this computer, or a team server" on:click=move |_| open.update(|o| *o = !*o)>{if is_local { icon("laptop").into_any() } else { icon("globe").into_any() }}" "{label}" ▾"</button>
+            <Show when=move || open.get()>
+                <div class="menu-backdrop" on:click=move |_| open.set(false)></div>
+                <div class="dropdown-menu right conn-menu">
+                    <div class="menu-title">"Work on"</div>
+                    <button class="menu-item" on:click=move |_| { open.set(false); if api::active_conn() != api::LOCAL { api::switch_conn(api::LOCAL) } }>
+                        <span class="check">{if cur2 == api::LOCAL { "✓" } else { "" }}</span>{icon("laptop")}" This computer"<span class="muted small">" · no server"</span>
+                    </button>
+                    {move || list.get().into_iter().map(|c| {
+                        let id = c.id.clone();
+                        let id2 = c.id.clone();
+                        let on = api::active_conn() == c.id;
+                        view! {
+                            <div class="conn-row">
+                                <button class="menu-item" title=c.url.clone() on:click=move |_| { open.set(false); if !on { api::switch_conn(&id) } }>
+                                    <span class="check">{if on { "✓" } else { "" }}</span>{icon("globe")}" "{c.name.clone()}
+                                </button>
+                                <button class="icon-btn small" title="Remove this server from the app (your data on it stays)"
+                                    on:click=move |_| { api::remove_server(&id2); list.set(api::conns()) }>"×"</button>
+                            </div>
+                        }
+                    }).collect_view()}
+                    <div class="menu-sep"></div>
+                    <button class="menu-item" on:click=move |_| { open.set(false); api::add_server() }>{icon("plus")}" Add a team server…"</button>
+                </div>
+            </Show>
+        </div>
+    }
 }

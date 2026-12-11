@@ -219,7 +219,7 @@ pub struct Login {
     password: String,
 }
 
-fn new_session(state: &AppState, user: &User) -> Result<String, ApiError> {
+pub(crate) fn new_session(state: &AppState, user: &User) -> Result<String, ApiError> {
     let mut b = [0u8; 32];
     getrandom::getrandom(&mut b).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "random"))?;
     let token: String = b.iter().map(|x| format!("{x:02x}")).collect();

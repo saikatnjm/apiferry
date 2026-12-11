@@ -582,5 +582,50 @@ finally:
         server.kill()
     shutil.rmtree(data, ignore_errors=True)
 
+# ---------- "This computer": the desktop app's built-in server (--local) ----------
+print("\nstandalone (--local)")
+ldata = tempfile.mkdtemp(prefix="apiferry-local-")
+def local_run():
+    p = subprocess.Popen([BIN, "--local", "--data", ldata], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    url = tok = None
+    for _ in range(40):
+        line = p.stdout.readline()
+        if line.strip().startswith("api:"):
+            url = line.split()[1]
+        if line.strip().startswith("token:"):
+            tok = line.split()[1]
+            break
+    return p, url, tok
+def lcall(url, method, path, body=None, tok=None):
+    global BASE
+    keep, BASE = BASE, url
+    try:
+        return call(method, path, body, tok)
+    finally:
+        BASE = keep
+lp, lurl, ltok = local_run()
+try:
+    check("starts on 127.0.0.1 with a session", bool(lurl) and lurl.startswith("http://127.0.0.1:") and bool(ltok), lurl)
+    st, me = lcall(lurl, "GET", "/api/me", tok=ltok)
+    check("signed in to the built-in account, with a personal workspace", st == 200 and len(me["workspaces"]) == 1, (st, me))
+    ws = me["workspaces"][0]["id"]
+    st, col = lcall(lurl, "POST", f"/api/workspaces/{ws}/collections", {"name": "Kept locally"}, ltok)
+    check("saves a collection", st == 200, (st, col))
+    check("no token: 401", lcall(lurl, "GET", "/api/me")[0] == 401)
+    check("password sign-in to it is refused", lcall(lurl, "POST", "/api/auth/login", {"email": "me@this.computer", "password": "anything-123"})[0] == 401)
+    check("sign-up is closed", lcall(lurl, "POST", "/api/auth/register", {"name": "x", "email": "x@test.local", "password": "abcdefgh12", "setup_code": ""})[0] in (400, 403))
+    if os.name == "posix":
+        check("data folder readable only by this user", (os.stat(ldata).st_mode & 0o077) == 0, oct(os.stat(ldata).st_mode))
+finally:
+    lp.terminate(); lp.wait(timeout=5)
+lp, lurl2, ltok2 = local_run()
+try:
+    check("next start: a new session, the old one is gone", ltok2 != ltok and lcall(lurl2, "GET", "/api/me", tok=ltok)[0] == 401)
+    st, snap = lcall(lurl2, "GET", f"/api/workspaces/{ws}/snapshot", tok=ltok2)
+    check("...and the saved collection is still there", st == 200 and any(c["name"] == "Kept locally" for c in snap["collections"]), (st, snap if st != 200 else [c["name"] for c in snap["collections"]]))
+finally:
+    lp.terminate(); lp.wait(timeout=5)
+    shutil.rmtree(ldata, ignore_errors=True)
+
 print(f"\n{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

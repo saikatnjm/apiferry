@@ -1,4 +1,5 @@
 //! The main editor area: request builder + response viewer, collection and environment tabs.
+use crate::icons::icon;
 use crate::editors::*;
 use crate::store::*;
 use crate::util::*;
@@ -137,15 +138,20 @@ fn RequestView(tab: Tab) -> impl IntoView {
                     <Show when=move || s.notices_on() && tab.item_id.with(|i| i.is_some()) && s.workspace().is_some_and(|w| !w.personal())>
                         <button class="btn" title="Tell the team this request changed: they get a notification and open it with one click"
                             on:click=move |_| if let Some(id) = tab.item_id.get_untracked() { s.notify_about(id) }>
-                            <span class="ico">"🔔"</span>"Notify team"
+                            <span class="ico">{icon("bell")}</span>"Notify team"
                         </button>
                     </Show>
                     <ExamplesMenu tab=tab />
+                    // one click between top / bottom and side by side (Ctrl+Alt+V)
+                    <button class="btn pane-switch" on:click=move |_| s.toggle_two_pane()
+                        title=move || if s.two_pane.get() { "Show the response below the request (Ctrl+Alt+V)" } else { "Show the response beside the request (Ctrl+Alt+V)" }>
+                        {move || if s.two_pane.get() { icon("pane-bottom").into_any() } else { icon("pane-right").into_any() }}
+                    </button>
                     <button class="btn" title="Code snippet" on:click=move |_| s.modal.set(Some(Modal::Code { tab: tab.key }))>
                         <span class="mono">"</>"</span>
                     </button>
                     <button class="btn save" disabled=readonly on:click=move |_| s.save(tab, false)>
-                        <span class="ico">"💾"</span>"Save"
+                        <span class="ico">{icon("save")}</span>"Save"
                     </button>
                 </div>
             </div>
@@ -405,19 +411,13 @@ fn ResponseView(tab: Tab) -> impl IntoView {
         let mime = if ct.is_empty() { "text/plain".to_string() } else { ct };
         crate::api::download_typed(&format!("response.{ext}"), &shown_text(), &mime);
     };
-    let st = store();
     view! {
         <div class="resp-pane">
-            // one click between top / bottom and side by side (Ctrl+Alt+V)
-            <button class="icon-btn pane-switch" on:click=move |_| st.toggle_two_pane()
-                title=move || if st.two_pane.get() { "Show the response below the request (Ctrl+Alt+V)" } else { "Show the response beside the request (Ctrl+Alt+V)" }>
-                {move || if st.two_pane.get() { "⬓" } else { "◨" }}
-            </button>
             {move || resp.with(|r| match r {
                 None => view! {
                     <div class="resp-empty">
                         <div class="resp-title">"Response"</div>
-                        <div class="empty-art">"⇅"</div>
+                        <div class="empty-art">{icon("updown")}</div>
                         <p>{move || if tab.sending.get() { "Sending request…" } else { "Enter the URL and click Send to get a response" }}</p>
                     </div>
                 }.into_any(),
@@ -503,8 +503,8 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                     <Show when=move || mode() != "preview">
                                         <FindBar />
                                     </Show>
-                                    <button class="icon-btn" title="Copy" on:click=copy>"⧉"</button>
-                                    <button class="icon-btn" title="Save response to file" on:click=save_file>"⤓"</button>
+                                    <button class="icon-btn" title="Copy" on:click=copy>{icon("copy")}</button>
+                                    <button class="icon-btn" title="Save response to file" on:click=save_file>{icon("download")}</button>
                                 </div>
                                 {move || match mode() {
                                     "preview" => view! { <iframe class="preview" sandbox="" srcdoc=move || body_text.get()></iframe> }.into_any(),
@@ -874,11 +874,11 @@ fn CollectionView(id: String) -> impl IntoView {
     view! {
         <div class="request settings-view">
             <div class="req-head">
-                <div class="crumbs"><span class="crumb current">"📁 " {move || col.with(|c| c.as_ref().map(|c| c.name.clone()).unwrap_or_default())}</span></div>
+                <div class="crumbs"><span class="crumb current">{icon("collection")}" " {move || col.with(|c| c.as_ref().map(|c| c.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
                     <Show when=dirty><span class="muted small">{move || doc_tag(saving.get())}</span></Show>
                     <button class="btn" title="Collection Runner" on:click=move |_| if let Some(c) = col.get_untracked() { s.open_runner(&c.id, None) }>"▶ Run"</button>
-                    <button class="btn save" disabled=readonly on:click=move |_| send(false)>"💾 Save"</button>
+                    <button class="btn save" disabled=readonly on:click=move |_| send(false)>{icon("save")}" Save"</button>
                 </div>
             </div>
             <div class="subtabs">
@@ -988,13 +988,13 @@ fn EnvView(id: String) -> impl IntoView {
     view! {
         <div class="request settings-view">
             <div class="req-head">
-                <div class="crumbs"><span class="crumb current">"🌐 " {move || env.with(|e| e.as_ref().map(|e| e.name.clone()).unwrap_or_default())}</span></div>
+                <div class="crumbs"><span class="crumb current">{icon("env")}" " {move || env.with(|e| e.as_ref().map(|e| e.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
                     <Show when=dirty><span class="muted small">{move || doc_tag(saving.get())}</span></Show>
                     <button class="btn" on:click=move |_| s.set_env(if is_active() { None } else { Some(id3.get_value()) })>
                         {move || if is_active() { "✓ Active" } else { "Set active" }}
                     </button>
-                    <button class="btn save" disabled=readonly on:click=move |_| send(false)>"💾 Save"</button>
+                    <button class="btn save" disabled=readonly on:click=move |_| send(false)>{icon("save")}" Save"</button>
                 </div>
             </div>
             <div class="section">
@@ -1265,7 +1265,7 @@ fn FindBar() -> impl IntoView {
                 </div>
             }.into_any()
         } else {
-            view! { <button class="icon-btn" title="Find in response (Ctrl+F)" on:click=move |_| s.find_open.set(true)>"⌕"</button> }.into_any()
+            view! { <button class="icon-btn" title="Find in response (Ctrl+F)" on:click=move |_| s.find_open.set(true)>{icon("search")}</button> }.into_any()
         }}
     }
 }
@@ -1395,11 +1395,11 @@ fn FolderView(id: String) -> impl IntoView {
     view! {
         <div class="request settings-view">
             <div class="req-head">
-                <div class="crumbs"><span class="crumb current">"🗀 " {move || item.with(|i| i.as_ref().map(|i| i.name.clone()).unwrap_or_default())}</span></div>
+                <div class="crumbs"><span class="crumb current">{icon("folder")}" " {move || item.with(|i| i.as_ref().map(|i| i.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
                     <Show when=dirty><span class="muted small">{move || if saving.get() { "Saving…" } else { "Unsaved changes" }}</span></Show>
                     <button class="btn" title="Run this folder" on:click=move |_| if let Some(it) = item.get_untracked() { s.open_runner(&it.collection_id, Some(it.id)) }>"▶ Run"</button>
-                    <button class="btn save" disabled=readonly on:click=move |_| save()>"💾 Save"</button>
+                    <button class="btn save" disabled=readonly on:click=move |_| save()>{icon("save")}" Save"</button>
                 </div>
             </div>
             <div class="subtabs">

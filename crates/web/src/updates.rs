@@ -2,6 +2,7 @@
 //! attached with "Notify team") and everyone in the workspace gets a badge, a toast and, if
 //! they like, a sound and a system notification; a click on the request opens it.
 //! Off until the server's admin switches it on in Settings.
+use crate::icons::icon;
 use crate::store::*;
 use crate::util::*;
 use leptos::prelude::*;
@@ -154,7 +155,7 @@ pub fn UpdatesDock() -> impl IntoView {
                 {move || attached().map(|it| {
                     let label = match &it.data {
                         apiferry_core::ItemData::Request(r) => view! { <span class=format!("tmethod {}", method_class(&r.method))>{method_short(&r.method)}</span> }.into_any(),
-                        apiferry_core::ItemData::Folder(_) => view! { <span class="tmethod">"🗀"</span> }.into_any(),
+                        apiferry_core::ItemData::Folder(_) => view! { <span class="tmethod ticon">{icon("folder")}</span> }.into_any(),
                     };
                     view! {
                         <div class="n-chip attached" title="Teammates open this request with one click">

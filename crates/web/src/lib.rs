@@ -3,6 +3,7 @@
 mod api;
 mod app;
 mod editors;
+mod icons;
 mod modals;
 mod request;
 mod scripts;
@@ -35,5 +36,10 @@ pub fn start() {
     web_sys::console::log_1(&JsValue::from_str(
         "Built by Saikat · https://saikatroy.netlify.app/ · ☕ https://buymeacoffee.com/njmsaikat · https://github.com/saikatnjm",
     ));
-    leptos::mount::mount_to_body(app::App);
+    // desktop: connect to "This computer" (the built-in server) or the open team server first
+    // plain browser task: Leptos's own task runner starts only when the app mounts
+    wasm_bindgen_futures::spawn_local(async {
+        api::prepare().await;
+        leptos::mount::mount_to_body(app::App);
+    });
 }

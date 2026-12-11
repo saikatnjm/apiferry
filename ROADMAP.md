@@ -4,7 +4,7 @@ Principles: **robust first, then fast and light.** Every feature ships with test
 and a benchmark check (startup, RAM, sync latency, bundle size) so we never get slower.
 
 ## Next (asked 2026-12-08, for the Fable session)
-- [ ] **Standalone desktop app:** works with no server. It runs the server's code inside the app on
+- [x] **Standalone desktop app:** works with no server. It runs the server's code inside the app on
       127.0.0.1 with a local SQLite database in the app's data folder and signs in by itself
       ("Use on this computer" on the first screen). Connecting to a team server stays an option.
 - [x] **One-click downloads:** modern Windows / macOS / Linux buttons on the site that download the

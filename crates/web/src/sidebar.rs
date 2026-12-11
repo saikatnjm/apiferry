@@ -1,4 +1,5 @@
 //! Left side: icon rail + Collections / Environments / History panels.
+use crate::icons::icon;
 use crate::store::*;
 use crate::util::*;
 use apiferry_core::*;
@@ -72,10 +73,10 @@ pub fn ContextMenu() -> impl IntoView {
 #[component]
 pub fn Sidebar() -> impl IntoView {
     let s = store();
-    let rail = move |p: Panel, icon: &'static str, label: &'static str| {
+    let rail = move |p: Panel, ico: &'static str, label: &'static str| {
         view! {
             <button class="rail-btn" class:active=move || s.panel.get() == p on:click=move |_| { if s.panel.get_untracked() != p { s.filter.set(String::new()) } s.panel.set(p) } title=label>
-                <span class="rail-ico">{icon}</span>
+                <span class="rail-ico">{icon(ico)}</span>
                 <span class="rail-label">{label}</span>
             </button>
         }
@@ -95,9 +96,9 @@ pub fn Sidebar() -> impl IntoView {
     view! {
         <aside class="sidebar">
             <nav class="rail">
-                {rail(Panel::Collections, "▤", "Collections")}
-                {rail(Panel::Environments, "◎", "Environments")}
-                {rail(Panel::History, "↺", "History")}
+                {rail(Panel::Collections, "collection", "Collections")}
+                {rail(Panel::Environments, "env", "Environments")}
+                {rail(Panel::History, "history", "History")}
             </nav>
             <div class="panel" style:width=move || format!("{}px", s.sidebar_w.get())>
                 <div class="panel-top">
@@ -417,7 +418,7 @@ fn ItemNode(id: String, depth: usize, collection: String) -> AnyView {
                 on:drop=on_drop
                 on:click=click on:dblclick=dbl on:contextmenu=menu>
                 {move || if is_folder() {
-                    view! { <span class="chev" class:open=open>"›"</span><span class="folder-ico">"🗀"</span> }.into_any()
+                    view! { <span class="chev" class:open=open>"›"</span><span class="folder-ico">{icon("folder")}</span> }.into_any()
                 } else {
                     let m = item.with(|i| i.as_ref().map(|i| i.2.clone()).unwrap_or_default());
                     view! { <span class=format!("mbadge {}", method_class(&m))>{method_short(&m)}</span> }.into_any()
@@ -440,7 +441,7 @@ fn EnvironmentsPanel() -> impl IntoView {
         <PanelSearch placeholder="Search environments" on_add=Callback::new(move |_| s.create_env()) />
         <div class="tree">
             <div class="row globals-row" title="Variables for every request in this workspace, kept in this browser (pm.globals)" on:click=move |_| s.modal.set(Some(Modal::Globals))>
-                <span class="check">"🌐"</span>
+                <span class="check">{icon("globe")}</span>
                 <span class="name">"Globals"</span>
             </div>
             <div class="row" class:selected=move || s.active_env.get().is_none() on:click=move |_| s.set_env(None)>
@@ -515,7 +516,7 @@ fn HistoryPanel() -> impl IntoView {
     view! {
         <div class="panel-search">
             <input class="search" placeholder="Search history" prop:value=move || s.filter.get() on:input=move |ev| s.filter.set(event_target_value(&ev)) />
-            <button class="icon-btn" title="Clear all" on:click=move |_| { s.history.set(vec![]); crate::api::ls_del(&s.history_key()) }>"🗑"</button>
+            <button class="icon-btn" title="Clear all" on:click=move |_| { s.history.set(vec![]); crate::api::ls_del(&s.history_key()) }>{icon("trash")}</button>
         </div>
         <div class="tree">
             <Show when=move || s.history.with(|h| h.is_empty())>
