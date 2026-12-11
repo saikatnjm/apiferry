@@ -1,0 +1,151 @@
+//! Pre-request and test scripts, the Postman way (`pm.*`). They run in the browser's own
+//! JavaScript engine, in a throwaway Web Worker (assets/sandbox.js via `window.afScript`), so
+//! no script engine is added to the WebAssembly bundle.
+use apiferry_core::{KV, SendResponse};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = window, js_name = afScript, catch)]
+    async fn af_script(input: &str) -> Result<JsValue, JsValue>;
+}
+
+#[derive(Serialize, Default)]
+pub struct VarScopes {
+    pub environment: BTreeMap<String, String>,
+    pub collection: BTreeMap<String, String>,
+    pub globals: BTreeMap<String, String>,
+}
+
+#[derive(Serialize)]
+pub struct ScriptRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<KV>,
+}
+
+#[derive(Serialize)]
+struct ScriptResponse<'a> {
+    code: u16,
+    status: &'a str,
+    time: u64,
+    size: u64,
+    headers: &'a [(String, String)],
+    body: &'a str,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct TestResult {
+    pub name: String,
+    pub passed: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub skipped: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LogLine {
+    pub level: String,
+    pub text: String,
+}
+
+/// What a script changed: a value, or None for "unset".
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct VarChanges {
+    #[serde(default)]
+    pub environment: BTreeMap<String, Option<String>>,
+    #[serde(default)]
+    pub collection: BTreeMap<String, Option<String>>,
+    #[serde(default)]
+    pub globals: BTreeMap<String, Option<String>>,
+}
+
+impl VarChanges {
+    pub fn is_empty(&self) -> bool {
+        self.environment.is_empty() && self.collection.is_empty() && self.globals.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ChangedRequest {
+    pub url: String,
+    pub method: String,
+    pub headers: Vec<KV>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct ScriptOut {
+    #[serde(default)]
+    pub tests: Vec<TestResult>,
+    #[serde(default)]
+    pub logs: Vec<LogLine>,
+    #[serde(default)]
+    pub vars: VarChanges,
+    #[serde(default)]
+    pub request: Option<ChangedRequest>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub skip: bool,
+}
+
+pub struct ScriptRun<'a> {
+    pub phase: &'static str,
+    pub code: &'a str,
+    pub vars: &'a VarScopes,
+    pub request: ScriptRequest,
+    pub response: Option<&'a SendResponse>,
+    pub request_name: &'a str,
+    pub request_id: &'a str,
+}
+
+pub async fn run(r: ScriptRun<'_>) -> ScriptOut {
+    let response = r.response.map(|x| ScriptResponse {
+        code: x.status,
+        status: &x.status_text,
+        time: x.time_ms,
+        size: x.size,
+        headers: &x.headers,
+        // a binary body is not text: scripts get an empty one
+        body: if x.body_is_base64 { "" } else { &x.body },
+    });
+    let input = serde_json::json!({
+        "phase": r.phase,
+        "code": r.code,
+        "vars": r.vars,
+        "request": r.request,
+        "response": response,
+        "info": { "requestName": r.request_name, "requestId": r.request_id },
+    })
+    .to_string();
+    match af_script(&input).await {
+        Ok(v) => {
+            let text = v.as_string().unwrap_or_default();
+            serde_json::from_str(&text).unwrap_or_else(|e| ScriptOut { error: Some(format!("Script result unreadable: {e}")), ..Default::default() })
+        }
+        Err(e) => ScriptOut { error: Some(e.as_string().unwrap_or_else(|| "Scripts can't run here.".into())), ..Default::default() },
+    }
+}
+
+pub fn kv_map(list: &[KV]) -> BTreeMap<String, String> {
+    list.iter().filter(|k| k.enabled && !k.key.is_empty()).map(|k| (k.key.clone(), k.value.clone())).collect()
+}
+
+/// Apply set/unset changes to a variable list, as the editors show it.
+pub fn merge_into(list: &mut Vec<KV>, changes: &BTreeMap<String, Option<String>>) {
+    for (k, v) in changes {
+        match v {
+            Some(v) => match list.iter_mut().find(|x| &x.key == k) {
+                Some(x) => {
+                    x.value = v.clone();
+                    x.enabled = true;
+                }
+                None => list.push(KV::new(k.clone(), v.clone())),
+            },
+            None => list.retain(|x| &x.key != k),
+        }
+    }
+}

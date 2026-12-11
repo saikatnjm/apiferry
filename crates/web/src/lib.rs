@@ -5,6 +5,7 @@ mod app;
 mod editors;
 mod modals;
 mod request;
+mod scripts;
 mod sidebar;
 mod store;
 mod updates;

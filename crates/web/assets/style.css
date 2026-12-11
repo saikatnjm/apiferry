@@ -420,3 +420,31 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
 .dock-compose .inline { margin-bottom: 0; }
 .dock-compose .link { align-self: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 @media (max-width: 1100px) { .dock { position: absolute; right: 0; top: 44px; bottom: 26px; z-index: 30; box-shadow: -8px 0 30px rgba(0,0,0,.35); } }
+
+/* ---- Test Results (response pane) ---- */
+.tests-tab.ok { color: var(--ok); }
+.tests-tab.bad { color: var(--bad); }
+.section.tests { padding: 8px 12px; overflow: auto; }
+.test-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.test-list .test { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.test-list .tag { flex: none; width: 58px; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-align: center; padding: 2px 0; border-radius: 3px; }
+.test.pass .tag { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.test.fail .tag { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.test.skip .tag { color: var(--muted); background: var(--raise); }
+.test-list .err { color: var(--muted); font-family: var(--mono); font-size: 12px; word-break: break-word; }
+
+/* ---- Console (bottom pane, over the editor; opened from the status bar) ---- */
+.console-panel { position: fixed; left: 0; right: 0; bottom: 26px; height: 34vh; min-height: 160px; z-index: 40;
+  display: flex; flex-direction: column; background: var(--bg2); border-top: 1px solid var(--border2); box-shadow: 0 -6px 18px rgba(0,0,0,.18); }
+.console-head { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.console-filter { width: 220px; padding: 3px 8px; }
+.console-lines { flex: 1; overflow: auto; padding: 4px 12px; font-family: var(--mono); font-size: 12px; }
+.console-lines .line { display: flex; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.console-lines .line pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; }
+.console-lines .time { flex: none; color: var(--faint); }
+.console-lines .req-line pre { color: var(--text); font-weight: 600; }
+.console-lines .req-line.bad pre, .console-lines .error pre { color: var(--bad); }
+.console-lines .warn pre { color: var(--warn); }
+.statusbar .link.active { color: var(--accent); }
+.code-dialog .snippet { margin: 12px 0 8px; padding: 12px; max-height: 52vh; overflow: auto; background: var(--input); border: 1px solid var(--border); border-radius: var(--radius); font-family: var(--mono); font-size: 12.5px; white-space: pre; }
+.mono { font-family: var(--mono); font-size: 12px; }

@@ -40,19 +40,23 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 ## v0.3 — daily-driver parity with Postman
 - [ ] Variable highlighting in the URL bar (green = resolved, red = missing) with hover values
 - [ ] `{{` autocomplete for variables (including `{{$random…}}` as you type, like Postman)
-- [ ] Code snippets: cURL, fetch, axios, Python requests, Go, Rust reqwest
+- [x] Code snippets (`</>`): cURL, Fetch, Axios, Python requests, Go, C# HttpClient, HTTPie
 - [ ] Cookies manager (per-domain jar), "Send and download"
 - [ ] File fields in form-data and binary bodies (desktop sends from disk)
 - [ ] Saved response examples per request
-- [ ] Globals scope; initial vs current (local, not synced) values for secrets
+- [x] Globals scope (`pm.globals`, kept in this browser per workspace)
+- [ ] Initial vs current (local, not synced) values for secrets
 - [ ] Collection runner (run a folder, see pass / fail table)
 - [ ] Find in response body, response time breakdown (DNS / connect / TLS / TTFB)
 - [ ] Keyboard-first command palette (Ctrl+K)
 
 ## v0.4 — scripts and tests
-- [ ] Pre-request and test scripts with a `pm.*`-compatible API (sandboxed JS engine:
-      QuickJS / Boa in Rust), so imported Postman tests run unchanged
-- [ ] Test results tab
+- [x] Pre-request and Post-response scripts with a `pm.*`-compatible API (pm.test, pm.expect,
+      pm.response, pm.environment / collectionVariables / globals / variables, pm.request,
+      pm.sendRequest, console.*). Runs in a throwaway Web Worker: the browser's own JS engine,
+      no bytes added to the WebAssembly bundle, 10 s limit
+- [x] Test Results tab (All / Passed / Failed) and a Console (Ctrl+Alt+C)
+- [ ] Collection- and folder-level scripts
 - [x] Chained requests: `pm.environment.set` from a response (common lines), click-to-capture, Capture tab
 
 ## v0.5 — team features

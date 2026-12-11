@@ -194,8 +194,6 @@ fn AuthScreen() -> impl IntoView {
                         </Show>
                         <Show when=move || mode.get() == "setup">
                             <p class="hint">"This is a new server. The first account becomes the administrator, who can add your teammates."</p>
-                            <label class="field"><span>"Setup code"</span>
-                                <input required autocomplete="off" placeholder="Shown in the server console on first start" prop:value=move || code.get() on:input=move |ev| code.set(event_target_value(&ev)) /></label>
                         </Show>
                         <Show when=move || mode.get() != "login">
                             <label class="field"><span>"Name"</span>
@@ -206,6 +204,14 @@ fn AuthScreen() -> impl IntoView {
                         <label class="field"><span>"Password"</span>
                             <input type="password" required minlength="8" autocomplete=move || if mode.get() == "login" { "current-password" } else { "new-password" }
                                 prop:value=move || password.get() on:input=move |ev| password.set(event_target_value(&ev)) /></label>
+                        // Last, and marked as a one-time code: browsers fill the first text box of a
+                        // sign-in form with a saved username, which landed in this field.
+                        <Show when=move || mode.get() == "setup">
+                            <label class="field"><span>"Setup code"</span>
+                                <input required name="setup-code" autocomplete="one-time-code" spellcheck="false" autocapitalize="characters" placeholder="8 letters and digits, e.g. K7MPQ2XR"
+                                    prop:value=move || code.get() on:input=move |ev| code.set(event_target_value(&ev)) /></label>
+                            <p class="muted small">"Printed by the server when it starts. Running as a service? Run "<code>"journalctl --user -u apiferry | grep \"Setup code\""</code></p>
+                        </Show>
                         <button class="btn primary wide" type="submit" disabled=move || busy.get()>
                             {move || if busy.get() { "Please wait…" } else if mode.get() == "login" { "Sign in" } else { "Create account" }}
                         </button>
@@ -274,6 +280,11 @@ fn Workspace() -> impl IntoView {
         let tab = s.active_tab_untracked();
         let req_tab = tab.filter(|t| t.kind.with_value(|k| *k == TabKind::Request));
         match (m, ev.alt_key(), key.as_str()) {
+            // Postman: Alt+Ctrl+C opens the Console
+            (true, true, "c") => {
+                ev.prevent_default();
+                s.console_open.update(|o| *o = !*o);
+            }
             (true, _, "enter") => {
                 if let Some(t) = req_tab {
                     ev.prevent_default();
@@ -627,6 +638,7 @@ fn Landing() -> impl IntoView {
 fn StatusBar() -> impl IntoView {
     let s = store();
     view! {
+        <Show when=move || s.console_open.get()><ConsolePanel /></Show>
         <footer class="statusbar">
             <span class=move || if s.online.get() { "sync on" } else { "sync off" }>
                 {move || if s.online.get() { "● Synced" } else { "● Offline — reconnecting…" }}
@@ -638,6 +650,13 @@ fn StatusBar() -> impl IntoView {
             <span class="spacer"></span>
             <span class="muted">{move || if api::is_desktop() { "Requests sent from this PC" } else { "Requests sent via server" }}</span>
             {load_ms().map(|ms| view! { <span class="muted load-ms" title="Time from opening to a running app. Rust compiled to WebAssembly.">{format!("🦀 ready in {ms} ms")}</span> })}
+            <button class="link small" class:active=move || s.console_open.get() title="Console (Alt+Ctrl+C): requests sent and what scripts logged"
+                on:click=move |_| s.console_open.update(|o| *o = !*o)>
+                {move || {
+                    let errors = s.console.with(|c| c.iter().filter(|l| l.level == "error").count());
+                    if errors > 0 { format!("Console ({errors} ⚠)") } else { "Console".to_string() }
+                }}
+            </button>
             <button class="link small" on:click=move |_| s.modal.set(Some(Modal::Shortcuts))>"Shortcuts"</button>
             <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a>
         </footer>
@@ -659,4 +678,44 @@ fn load_ms() -> Option<u64> {
     let ms = window().performance()?.now().round();
     let _ = js_sys::Reflect::set(&window(), &key, &ms.into());
     Some(ms as u64)
+}
+
+/// The Console, as in Postman: every request sent (method, URL, status, time, size) and
+/// what scripts printed. Kept in memory only, at most 500 lines.
+#[component]
+fn ConsolePanel() -> impl IntoView {
+    let s = store();
+    let filter = RwSignal::new(String::new());
+    let list = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        s.console.track();
+        if let Some(el) = list.get() {
+            el.set_scroll_top(el.scroll_height());
+        }
+    });
+    view! {
+        <div class="console-panel">
+            <div class="console-head">
+                <b>"Console"</b>
+                <input class="console-filter" placeholder="Filter" prop:value=move || filter.get() on:input=move |ev| filter.set(event_target_value(&ev)) />
+                <span class="spacer"></span>
+                <button class="link small" on:click=move |_| s.console.set(vec![])>"Clear"</button>
+                <button class="icon-btn" title="Close" on:click=move |_| s.console_open.set(false)>"×"</button>
+            </div>
+            // newest at the bottom, as in Postman; stays scrolled to the end while new lines come in
+            <div class="console-lines" node_ref=list>
+                {move || {
+                    let f = filter.get().to_lowercase();
+                    let lines = s.console.with(|c| c.iter().filter(|l| f.is_empty() || l.text.to_lowercase().contains(&f)).cloned().collect::<Vec<_>>());
+                    if lines.is_empty() {
+                        return view! { <p class="muted small">"Send a request: it shows here, with anything scripts log (console.log)."</p> }.into_any();
+                    }
+                    lines.into_iter().map(|l| {
+                        let cls = if l.level == "request" { if l.status == 0 || l.status >= 400 { "line req-line bad" } else { "line req-line" } } else { match l.level.as_str() { "error" => "line error", "warn" => "line warn", _ => "line" } };
+                        view! { <div class=cls><span class="time">{crate::util::clock(l.at)}</span><pre>{l.text}</pre></div> }
+                    }).collect_view().into_any()
+                }}
+            </div>
+        </div>
+    }
 }

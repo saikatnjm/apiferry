@@ -44,6 +44,7 @@ pub fn Modals() -> impl IntoView {
                             Modal::Users => view! { <UsersDialog /> }.into_any(),
                             Modal::Settings => view! { <SettingsDialog /> }.into_any(),
                             Modal::Shortcuts => view! { <ShortcutsDialog /> }.into_any(),
+                            Modal::Code { tab } => view! { <CodeDialog tab=tab /> }.into_any(),
                             Modal::Account => view! { <AccountDialog /> }.into_any(),
                         }}
                     </div>
@@ -1374,6 +1375,7 @@ fn ShortcutsDialog() -> impl IntoView {
         ("New request", "Ctrl + N (desktop)"),
         ("Next / previous tab", "Ctrl + Tab / Ctrl + Shift + Tab (desktop)"),
         ("Import", "Ctrl / ⌘ + O"),
+        ("Console", "Ctrl / ⌘ + Alt + C"),
         ("Keyboard shortcuts", "Ctrl / ⌘ + /"),
         ("Close dialog / menu", "Esc"),
         ("Open request permanently", "Double-click"),
@@ -1391,4 +1393,37 @@ fn ShortcutsDialog() -> impl IntoView {
 #[allow(dead_code)]
 fn _cast(e: web_sys::EventTarget) -> Option<web_sys::HtmlInputElement> {
     e.dyn_into().ok()
+}
+
+/// Code snippet (Postman's `</>`): the request as it would be sent, in another language.
+#[component]
+fn CodeDialog(tab: u64) -> impl IntoView {
+    use apiferry_core::snippet::{generate, LANGS};
+    let s = store();
+    let lang = RwSignal::new(api::ls_get("af.snippet").unwrap_or_else(|| "curl".into()));
+    let req = s.tabs.with_untracked(|ts| ts.iter().find(|t| t.key == tab).copied()).map(|t| s.built_request(&t));
+    let code = Memo::new(move |_| req.as_ref().map(|r| generate(&lang.get(), r)).unwrap_or_default());
+    view! {
+        <ModalHead title="Code snippet".into() />
+        <div class="modal-body code-dialog">
+            <div class="inline">
+                <select prop:value=move || lang.get() on:change=move |ev| {
+                    let v = event_target_value(&ev);
+                    api::ls_set("af.snippet", &v);
+                    lang.set(v);
+                }>
+                    {LANGS.iter().map(|(id, label)| view! { <option value=*id>{*label}</option> }).collect_view()}
+                </select>
+                <span class="spacer"></span>
+                <button class="btn primary" on:click=move |_| {
+                    let text = code.get_untracked();
+                    spawn_local(async move {
+                        if api::copy_text(text).await { s.toast("Copied to clipboard") } else { s.error("Could not copy: the browser blocked clipboard access.") }
+                    });
+                }>"Copy snippet"</button>
+            </div>
+            <pre class="snippet">{move || code.get()}</pre>
+            <p class="muted small">"Variables are filled in with their current values, and the request's auth is included."</p>
+        </div>
+    }
 }

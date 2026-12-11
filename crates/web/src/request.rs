@@ -137,6 +137,9 @@ fn RequestView(tab: Tab) -> impl IntoView {
                             <span class="ico">"🔔"</span>"Notify team"
                         </button>
                     </Show>
+                    <button class="btn" title="Code snippet" on:click=move |_| s.modal.set(Some(Modal::Code { tab: tab.key }))>
+                        <span class="mono">"</>"</span>
+                    </button>
                     <button class="btn save" disabled=readonly on:click=move |_| s.save(tab, false)>
                         <span class="ico">"💾"</span>"Save"
                     </button>
@@ -217,12 +220,12 @@ fn RequestView(tab: Tab) -> impl IntoView {
                                     readonly=readonly() />
                             }.into_any(),
                             "scripts" => view! {
-                                <p class="hint">"Postman-style lines like pm.environment.set(\"token\", pm.response.json().token) in Post-response run after every send, no setup needed. Other script code is kept and synced but not run yet."</p>
+                                <p class="hint">"JavaScript with Postman's pm API: pm.environment.set(…), pm.test(…), pm.expect(…), pm.response.json(), console.log(…). Pre-request runs before the request is sent, Post-response after it. Results: Test Results tab; logs: Console (bottom bar)."</p>
                                 <div class="graphql">
                                     <div class="gq-col"><div class="sub-label">"PRE-REQUEST"</div>
                                         <CodeArea value=Signal::derive(move || draft.with(|d| d.pre_request_script.clone()))
                                             on_change=Callback::new(move |v| draft.update(|d| d.pre_request_script = v)) readonly=readonly() /></div>
-                                    <div class="gq-col"><div class="sub-label">"POST-RESPONSE (TESTS)"</div>
+                                    <div class="gq-col"><div class="sub-label">"POST-RESPONSE"</div>
                                         <CodeArea value=Signal::derive(move || draft.with(|d| d.test_script.clone()))
                                             on_change=Callback::new(move |v| draft.update(|d| d.test_script = v)) readonly=readonly() /></div>
                                 </div>
@@ -406,6 +409,12 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                             <div class="subtabs">
                                 {sub_tab(tab.resp_section, "body", move || view! { "Body" }.into_any())}
                                 {sub_tab(tab.resp_section, "headers", move || view! { "Headers" {count_badge(header_count)} }.into_any())}
+                                {move || tab.tests.with(|t| t.as_ref().map(|t| {
+                                    let (pass, all) = (t.iter().filter(|x| x.passed && !x.skipped).count(), t.iter().filter(|x| !x.skipped).count());
+                                    let label = format!("Test Results ({pass}/{all})");
+                                    let cls = if pass == all { "ok" } else { "bad" };
+                                    sub_tab(tab.resp_section, "tests", move || view! { <span class=format!("tests-tab {cls}")>{label.clone()}</span> }.into_any())
+                                }))}
                             </div>
                             <div class="resp-meta">
                                 <span class=format!("status {}", status_class(r.status))>{format!("{} {}", r.status, r.status_text)}</span>
@@ -413,7 +422,9 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                 <span class="meta">{fmt_size(r.size)}</span>
                             </div>
                         </div>
-                        {move || if tab.resp_section.get() == "headers" {
+                        {move || if tab.resp_section.get() == "tests" {
+                            view! { <TestResults tab=tab /> }.into_any()
+                        } else if tab.resp_section.get() == "headers" {
                             let headers = headers.clone();
                             view! {
                                 <div class="section">
@@ -964,5 +975,47 @@ fn RandomVars() -> impl IntoView {
                 }}
             </div>
         </Show>
+    }
+}
+
+/// Test Results, like Postman's: All / Passed / Failed, one line per pm.test.
+#[component]
+fn TestResults(tab: Tab) -> impl IntoView {
+    let filter = RwSignal::new("all");
+    let list = move || {
+        tab.tests.with(|t| {
+            t.clone().unwrap_or_default().into_iter().filter(|x| match filter.get() {
+                "passed" => x.passed && !x.skipped,
+                "failed" => !x.passed,
+                _ => true,
+            }).collect::<Vec<_>>()
+        })
+    };
+    view! {
+        <div class="section tests">
+            <div class="seg">
+                <button class:active=move || filter.get() == "all" on:click=move |_| filter.set("all")>"All"</button>
+                <button class:active=move || filter.get() == "passed" on:click=move |_| filter.set("passed")>"Passed"</button>
+                <button class:active=move || filter.get() == "failed" on:click=move |_| filter.set("failed")>"Failed"</button>
+            </div>
+            <ul class="test-list">
+                {move || {
+                    let l = list();
+                    if l.is_empty() {
+                        return view! { <li class="muted small">"No tests here. Write pm.test(…) in Scripts → Post-response."</li> }.into_any();
+                    }
+                    l.into_iter().map(|t| {
+                        let (cls, tag) = if t.skipped { ("skip", "SKIPPED") } else if t.passed { ("pass", "PASS") } else { ("fail", "FAIL") };
+                        view! {
+                            <li class=format!("test {cls}")>
+                                <span class="tag">{tag}</span>
+                                <span class="name">{t.name}</span>
+                                {t.error.map(|e| view! { <span class="err">{format!("| {e}")}</span> })}
+                            </li>
+                        }
+                    }).collect_view().into_any()
+                }}
+            </ul>
+        </div>
     }
 }

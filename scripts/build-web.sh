@@ -12,6 +12,9 @@ DIR=wasm-release
 if [[ "${1:-}" == "--dev" ]]; then PROFILE=dev; DIR=debug; fi
 
 # Gentle on the machine: low priority, limited parallel jobs (see .cargo/config.toml).
+# erase_components: Leptos type-erases its views, so far less generic code is generated:
+# about 13% smaller (gzipped) and a faster build. Same UI. Only for the optimised build.
+if [[ "$PROFILE" != dev ]]; then export RUSTFLAGS="${RUSTFLAGS:-} --cfg erase_components"; fi
 nice -n 19 cargo build -p apiferry-web --target wasm32-unknown-unknown --profile "$PROFILE"
 
 OUT=crates/server/web-dist
@@ -43,7 +46,9 @@ cp "$TMP/app.js" "$OUT/app-$H_JS.js"
 cp "$TMP/app_bg.wasm" "$OUT/app-$H_WASM.wasm"
 cp crates/web/assets/style.css "$OUT/style-$H_CSS.css"
 sed -e "s#/__JS__#/app-$H_JS.js#; s#/__WASM__#/app-$H_WASM.wasm#g; s#/__CSS__#/style-$H_CSS.css#" \
-  crates/web/assets/index.html > "$OUT/index.html"
+  crates/web/assets/index.html | awk -v f=crates/web/assets/sandbox.js '
+    /@@SANDBOX@@/ { while ((getline line < f) > 0) print line; next } { print }' > "$OUT/index.html"
+grep -q "@@SANDBOX@@" "$OUT/index.html" && { echo "error: sandbox.js was not put into index.html" >&2; exit 1; }
 rm -rf "$TMP"
 
 echo "Web UI built into $OUT:"

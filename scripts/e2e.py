@@ -565,6 +565,7 @@ try:
     check("10 failed sign-ins, then 429", codes[:10] == [401] * 10 and codes[10] == 429, codes)
     st, html = call("GET", "/", raw=True)
     check("the web app is served", st == 200 and b"<html" in html.lower() and b"afNotify" in html)
+    check("...with the pm script sandbox inlined (scripts run in a Worker)", b"af-sandbox" in html and b"@@SANDBOX@@" not in html and b"sendRequest" in html, len(html))
 finally:
     server.terminate()
     try:

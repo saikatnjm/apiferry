@@ -5,6 +5,7 @@ pub mod model;
 pub mod capture;
 pub mod fake;
 pub mod resolve;
+pub mod snippet;
 
 pub use model::*;
 #[cfg(feature = "engine")]

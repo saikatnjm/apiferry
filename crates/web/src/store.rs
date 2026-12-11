@@ -46,6 +46,8 @@ pub struct Tab {
     pub section: RwSignal<&'static str>,
     pub resp_section: RwSignal<&'static str>,
     pub preview: RwSignal<bool>,
+    /// The last run of the request's test script (Test Results).
+    pub tests: RwSignal<Option<Vec<crate::scripts::TestResult>>>,
 }
 
 impl Tab {
@@ -105,6 +107,8 @@ pub enum Modal {
     Shortcuts,
     /// Your own name and password.
     Account,
+    /// Code snippet of a request tab (Postman's `</>`).
+    Code { tab: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -154,6 +158,20 @@ pub struct Store {
     pub compose_item: RwSignal<Option<String>>,
     /// Saves of collection / environment settings that are on their way ("c:<id>", "e:<id>").
     pub doc_saves: RwSignal<Vec<String>>,
+    /// The Console (as in Postman): each request sent, and what scripts logged. Newest last.
+    pub console: RwSignal<Vec<ConsoleLine>>,
+    pub console_open: RwSignal<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConsoleLine {
+    pub id: u64,
+    pub at: f64,
+    /// log | info | warn | error | request
+    pub level: String,
+    pub text: String,
+    /// For a request line: the response status (0 = failed).
+    pub status: u16,
 }
 
 thread_local! {
@@ -337,6 +355,31 @@ impl Store {
             dock: RwSignal::new(ls_get("af.dock").is_some()),
             compose_item: RwSignal::new(None),
             doc_saves: RwSignal::new(vec![]),
+            console: RwSignal::new(vec![]),
+            console_open: RwSignal::new(false),
+        }
+    }
+
+    pub fn log(&self, level: &str, text: impl Into<String>, status: u16) {
+        let line = ConsoleLine { id: next_id(), at: api::now_ms(), level: level.into(), text: text.into(), status };
+        self.console.update(|c| {
+            c.push(line);
+            // a ring: the console never grows without bound
+            if c.len() > 500 {
+                c.drain(..c.len() - 500);
+            }
+        });
+    }
+
+    /// Globals (pm.globals): kept in this browser, per workspace.
+    pub fn globals(&self) -> Vec<KV> {
+        let Some(w) = self.workspace_id.get_untracked() else { return vec![] };
+        ls_get(&format!("af.globals.{w}")).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn set_globals(&self, list: &[KV]) {
+        if let Some(w) = self.workspace_id.get_untracked() {
+            ls_set(&format!("af.globals.{w}"), &serde_json::to_string(list).unwrap_or_default());
         }
     }
 
@@ -975,6 +1018,7 @@ impl Store {
             section: RwSignal::new("params"),
             resp_section: RwSignal::new("body"),
             preview: RwSignal::new(false),
+            tests: RwSignal::new(None),
         });
         if t.kind.with_value(|k| *k == TabKind::Request) {
             let s = *self;
@@ -1377,7 +1421,11 @@ impl Store {
             .and_then(|it| self.collection(&it.collection_id))
             .map(|c| c.variables)
             .unwrap_or_default();
-        Vars::new(env.as_deref(), &col_vars)
+        let mut v = Vars::new(env.as_deref(), &col_vars);
+        for g in untrack(|| self.globals()).iter().filter(|g| g.enabled && !g.key.is_empty()) {
+            v.set_default(&g.key, &g.value);
+        }
+        v
     }
 
     // ---------- send / save ----------
@@ -1391,8 +1439,14 @@ impl Store {
             return self.error("Enter a URL first.");
         }
         resolve::set_clock(api::now_ms() as u64);
-        let vars = untrack(|| self.vars_for(&tab));
-        let auth = match tab.item_id.get_untracked().and_then(|id| self.item(&id)) {
+        tab.sending.set(true);
+        let s = *self;
+        spawn_local(async move { s.send_async(tab, draft).await });
+    }
+
+    /// The auth a request is sent with: its own, or inherited from its folders and collection.
+    fn auth_for(&self, tab: &Tab, draft: &RequestData) -> Auth {
+        match tab.item_id.get_untracked().and_then(|id| self.item(&id)) {
             Some(it) => match self.collection(&it.collection_id) {
                 Some(col) => {
                     let items = self.items.get_untracked();
@@ -1401,7 +1455,81 @@ impl Store {
                 None => effective_auth([&draft.auth]),
             },
             None => effective_auth([&draft.auth]),
-        };
+        }
+    }
+
+    /// The request as Send would build it now (variables resolved, auth applied), for snippets.
+    pub fn built_request(&self, tab: &Tab) -> SendRequest {
+        let draft = tab.draft.get_untracked();
+        let vars = untrack(|| self.vars_for(tab));
+        build_request(&draft, &self.auth_for(tab, &draft), &vars)
+    }
+
+    /// The scopes a script sees, as they are now.
+    fn script_scopes(&self, tab: &Tab) -> crate::scripts::VarScopes {
+        use crate::scripts::kv_map;
+        let env = self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).map(|e| e.variables.clone())));
+        let col = tab.item_id.get_untracked().and_then(|id| self.item(&id)).and_then(|it| self.collection(&it.collection_id)).map(|c| c.variables).unwrap_or_default();
+        crate::scripts::VarScopes { environment: env.as_deref().map(kv_map).unwrap_or_default(), collection: kv_map(&col), globals: kv_map(&self.globals()) }
+    }
+
+    fn log_script(&self, phase: &str, out: &crate::scripts::ScriptOut) {
+        for l in &out.logs {
+            self.log(&l.level, l.text.clone(), 0);
+        }
+        if let Some(e) = &out.error {
+            self.log("error", format!("{phase} script: {e}"), 0);
+        }
+    }
+
+    async fn send_async(&self, tab: Tab, mut draft: RequestData) {
+        use crate::scripts::{run, ScriptRequest, ScriptRun};
+        let s = *self;
+        let name = tab.name.get_untracked();
+        let item_id = tab.item_id.get_untracked().unwrap_or_default();
+        let mut vars = untrack(|| self.vars_for(&tab));
+        tab.tests.set(None);
+
+        // 1. pre-request script: may set variables and change the request before it is built
+        if !draft.pre_request_script.trim().is_empty() {
+            let scopes = self.script_scopes(&tab);
+            let out = run(ScriptRun {
+                phase: "prerequest",
+                code: &draft.pre_request_script,
+                vars: &scopes,
+                request: ScriptRequest { method: draft.method.clone(), url: draft.url.clone(), headers: draft.headers.clone() },
+                response: None,
+                request_name: &name,
+                request_id: &item_id,
+            })
+            .await;
+            self.log_script("Pre-request", &out);
+            if let Some(e) = &out.error {
+                s.error(format!("Pre-request script: {e}"));
+            }
+            for scope in [&out.vars.globals, &out.vars.collection, &out.vars.environment] {
+                for (k, v) in scope {
+                    match v {
+                        Some(v) => vars.set(k, v),
+                        None => vars.remove(k),
+                    }
+                }
+            }
+            if let Some(r) = &out.request {
+                draft.url = r.url.clone();
+                draft.method = r.method.clone();
+                draft.headers = r.headers.clone();
+            }
+            self.store_script_vars(&tab, &out.vars);
+            if out.skip {
+                tab.sending.set(false);
+                self.log("info", format!("{name}: skipped by pm.execution.skipRequest()"), 0);
+                return;
+            }
+        }
+
+        // 2. send
+        let auth = self.auth_for(&tab, &draft);
         if let Auth::Other { kind, .. } = &auth {
             self.error(format!("\"{kind}\" auth isn't supported yet; sending without it."));
         }
@@ -1409,53 +1537,120 @@ impl Store {
         let settings = self.settings.get_untracked();
         req.insecure = settings.insecure;
         req.timeout_ms = settings.timeout_ms;
-        tab.sending.set(true);
-        let s = *self;
-        let name = tab.name.get_untracked();
-        spawn_local(async move {
-            let res = api::send(req).await;
-            let status = match &res {
-                Ok(r) => r.status,
-                Err(_) => 0,
-            };
-            // No-code captures: response values → variables (e.g. a login token).
-            // Postman habit: `pm.environment.set("token", pm.response.json().token)` in the
-            // post-response script works as-is (the common set-variable lines are understood).
-            let mut rules = draft.captures.clone();
-            for c in apiferry_core::capture::from_script(&draft.test_script) {
-                if !rules.iter().any(|r| r.var == c.var) {
-                    rules.push(c);
-                }
+        let line = format!("{} {}", req.method, req.url);
+        let res = api::send(req).await;
+        let status = match &res {
+            Ok(r) => r.status,
+            Err(_) => 0,
+        };
+        match &res {
+            Ok(r) => self.log("request", format!("{line}  →  {} {} · {} ms · {}", r.status, r.status_text, r.time_ms, crate::util::fmt_size(r.size)), r.status),
+            Err(e) => self.log("request", format!("{line}  →  failed: {e}"), 0),
+        }
+
+        // 3. no-code captures (Capture tab)
+        let captured: Vec<(String, String)> = match &res {
+            Ok(r) => draft
+                .captures
+                .iter()
+                .filter(|c| c.enabled && !c.var.trim().is_empty())
+                .filter_map(|c| apiferry_core::capture::extract(r, &c.from).map(|v| (c.var.trim().to_string(), v)))
+                .collect(),
+            Err(_) => vec![],
+        };
+
+        // 4. test script (Postman's "Post-response")
+        if let (Ok(r), false) = (&res, draft.test_script.trim().is_empty()) {
+            let scopes = self.script_scopes(&tab);
+            let out = run(ScriptRun {
+                phase: "test",
+                code: &draft.test_script,
+                vars: &scopes,
+                request: ScriptRequest { method: draft.method.clone(), url: draft.url.clone(), headers: draft.headers.clone() },
+                response: Some(r),
+                request_name: &name,
+                request_id: &item_id,
+            })
+            .await;
+            self.log_script("Post-response", &out);
+            if let Some(e) = &out.error {
+                s.error(format!("Post-response script: {e}"));
             }
-            let captured: Vec<(String, String)> = match &res {
-                Ok(r) => rules
-                    .iter()
-                    .filter(|c| c.enabled && !c.var.trim().is_empty())
-                    .filter_map(|c| apiferry_core::capture::extract(r, &c.from).map(|v| (c.var.trim().to_string(), v)))
-                    .collect(),
-                Err(_) => vec![],
-            };
-            tab.response.set(Some(match res {
-                Ok(r) => RespState::Done(r),
-                Err(e) => RespState::Failed(e),
-            }));
-            tab.sending.set(false);
-            if !captured.is_empty() {
-                s.set_variables(tab.item_id.get_untracked(), captured);
+            self.store_script_vars(&tab, &out.vars);
+            tab.tests.set(Some(out.tests));
+        }
+
+        tab.response.set(Some(match res {
+            Ok(r) => RespState::Done(r),
+            Err(e) => RespState::Failed(e),
+        }));
+        tab.sending.set(false);
+        if !captured.is_empty() {
+            s.set_variables(tab.item_id.get_untracked(), captured);
+        }
+        // keep localStorage small: big bodies are not worth storing in history
+        if let Body::Raw { text, .. } = &mut draft.body {
+            if text.len() > 32 * 1024 {
+                text.truncate(text.char_indices().nth(32 * 1024).map(|(i, _)| i).unwrap_or(text.len()));
             }
-            let mut req = draft;
-            // keep localStorage small: big bodies are not worth storing in history
-            if let Body::Raw { text, .. } = &mut req.body {
-                if text.len() > 32 * 1024 {
-                    text.truncate(text.char_indices().nth(32 * 1024).map(|(i, _)| i).unwrap_or(text.len()));
-                }
-            }
-            s.history.update(|h| {
-                h.insert(0, HistoryEntry { at: api::now_ms(), name, req, status });
-                h.truncate(100);
-            });
-            ls_set(&s.history_key(), &serde_json::to_string(&s.history.get_untracked()).unwrap_or_default());
+        }
+        s.history.update(|h| {
+            h.insert(0, HistoryEntry { at: api::now_ms(), name, req: draft, status });
+            h.truncate(100);
         });
+        ls_set(&s.history_key(), &serde_json::to_string(&s.history.get_untracked()).unwrap_or_default());
+    }
+
+    /// Keep what a script set: environment (the selected one), collection variables, globals.
+    /// Quietly, like Postman: the Console says what changed.
+    fn store_script_vars(&self, tab: &Tab, ch: &crate::scripts::VarChanges) {
+        use crate::scripts::merge_into;
+        if ch.is_empty() {
+            return;
+        }
+        let s = *self;
+        if !ch.globals.is_empty() {
+            let mut g = self.globals();
+            merge_into(&mut g, &ch.globals);
+            self.set_globals(&g);
+        }
+        if !ch.environment.is_empty() {
+            match self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).cloned())) {
+                Some(env) if self.can_edit() => {
+                    let mut vars = env.variables.clone();
+                    merge_into(&mut vars, &ch.environment);
+                    if vars != env.variables {
+                        spawn_local(async move {
+                            match api::put::<Environment>(&format!("/environments/{}", env.id), &serde_json::json!({ "variables": vars, "force": true })).await {
+                                Ok(e) => s.apply(Event::EnvironmentUpserted { workspace_id: String::new(), environment: e }),
+                                Err(e) => s.error(e.msg),
+                            }
+                        });
+                    }
+                }
+                Some(_) => self.log("warn", "pm.environment.set: you can view this workspace but not change its variables.", 0),
+                None => self.log("warn", "pm.environment.set: no environment is selected (top right), so nothing was stored.", 0),
+            }
+        }
+        if !ch.collection.is_empty() {
+            let col = tab.item_id.get_untracked().and_then(|id| self.item(&id)).and_then(|it| self.collection(&it.collection_id));
+            match col {
+                Some(col) if self.can_edit() => {
+                    let mut vars = col.variables.clone();
+                    merge_into(&mut vars, &ch.collection);
+                    if vars != col.variables {
+                        spawn_local(async move {
+                            match api::put::<Collection>(&format!("/collections/{}", col.id), &serde_json::json!({ "variables": vars, "force": true })).await {
+                                Ok(c) => s.apply(Event::CollectionUpserted { workspace_id: String::new(), collection: c }),
+                                Err(e) => s.error(e.msg),
+                            }
+                        });
+                    }
+                }
+                Some(_) => self.log("warn", "pm.collectionVariables.set: you can view this workspace but not change its variables.", 0),
+                None => self.log("warn", "pm.collectionVariables.set: save the request into a collection first.", 0),
+            }
+        }
     }
 
     pub fn save(&self, tab: Tab, force: bool) {

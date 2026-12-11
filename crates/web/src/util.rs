@@ -159,6 +159,12 @@ pub fn day_label(ms: f64) -> String {
     format!("{} {}", M[d.get_month() as usize % 12], d.get_date())
 }
 
+/// "14:03:27" for the Console.
+pub fn clock(ms: f64) -> String {
+    let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms));
+    format!("{:02}:{:02}:{:02}", d.get_hours(), d.get_minutes(), d.get_seconds())
+}
+
 pub fn time_label(ms: f64) -> String {
     let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms));
     format!("{:02}:{:02}", d.get_hours(), d.get_minutes())

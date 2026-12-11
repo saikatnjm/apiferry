@@ -30,6 +30,20 @@ impl Vars {
         dynamic_var(key)
     }
 
+    /// Set a value (a script's `pm.*.set`, which wins over what was there).
+    pub fn set(&mut self, key: &str, value: &str) {
+        self.map.insert(key.to_string(), value.to_string());
+    }
+
+    /// Add a value only where no other scope has one (globals: the lowest scope).
+    pub fn set_default(&mut self, key: &str, value: &str) {
+        self.map.entry(key.to_string()).or_insert_with(|| value.to_string());
+    }
+
+    pub fn remove(&mut self, key: &str) {
+        self.map.remove(key);
+    }
+
     pub fn has(&self, key: &str) -> bool {
         self.map.contains_key(key) || dynamic_var(key).is_some()
     }
