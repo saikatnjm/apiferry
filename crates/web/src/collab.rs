@@ -424,3 +424,325 @@ fn Comments(doc_id: String) -> impl IntoView {
         </div>
     }
 }
+
+#[derive(Clone, serde::Deserialize)]
+struct AuditRow {
+    id: i64,
+    at: i64,
+    actor: String,
+    ip: String,
+    action: String,
+    target: String,
+}
+
+const AUDIT_KINDS: &[(&str, &str)] = &[
+    ("", "Everything"),
+    ("signin", "Sign-ins"),
+    ("signin.failed", "Failed sign-ins"),
+    ("signin.blocked", "Blocked sign-ins"),
+    ("user.create", "Accounts created"),
+    ("user.signup", "Sign-ups"),
+    ("user.update", "Accounts changed"),
+    ("user.delete", "Accounts deleted"),
+    ("password.change", "Password changes"),
+    ("member.add", "Members added"),
+    ("member.role", "Role changes"),
+    ("member.remove", "Members removed"),
+    ("member.leave", "Members who left"),
+    ("invite.create", "Invite links made"),
+    ("invite.accept", "Invites used"),
+    ("invite.delete", "Invite links revoked"),
+    ("team.rename", "Teams renamed"),
+    ("team.delete", "Teams deleted"),
+    ("workspace.delete", "Workspaces deleted"),
+    ("token.create", "API tokens made"),
+    ("token.delete", "API tokens revoked"),
+    ("collection.role", "Collection roles"),
+    ("server.settings", "Server settings"),
+    ("server.setup", "Server set up"),
+];
+
+fn audit_label(a: &str) -> &'static str {
+    AUDIT_KINDS.iter().find(|(k, _)| *k == a).map(|(_, l)| *l).unwrap_or("Other")
+}
+
+/// Admins: the server's audit log, newest first.
+#[component]
+pub fn AuditDialog() -> impl IntoView {
+    let s = store();
+    let rows = RwSignal::new(Vec::<AuditRow>::new());
+    let more = RwSignal::new(false);
+    let q = RwSignal::new(String::new());
+    let kind = RwSignal::new(String::new());
+    let err = RwSignal::new(String::new());
+    let load = move |before: Option<i64>| {
+        let mut url = format!("/admin/audit?action={}&q={}", js_sys::encode_uri_component(&kind.get_untracked()), js_sys::encode_uri_component(&q.get_untracked()));
+        if let Some(b) = before {
+            url.push_str(&format!("&before={b}"));
+        }
+        spawn_local(async move {
+            match api::get::<Vec<AuditRow>>(&url).await {
+                Ok(v) => {
+                    more.set(v.len() == 100);
+                    if before.is_some() { rows.update(|r| r.extend(v)) } else { rows.set(v) }
+                    err.set(String::new());
+                }
+                Err(e) => err.set(e.msg),
+            }
+        });
+    };
+    load(None);
+    let timer = StoredValue::new(None::<TimeoutHandle>);
+    let search = move || {
+        if let Some(h) = timer.get_value() { h.clear() }
+        timer.set_value(set_timeout_with_handle(move || load(None), Duration::from_millis(300)).ok());
+    };
+    view! {
+        <div class="modal-head">
+            <h3>"Audit log"</h3>
+            <button class="icon-btn" on:click=move |_| s.modal.set(None)>"×"</button>
+        </div>
+        <div class="modal-body audit">
+            <div class="inline audit-filters">
+                <input placeholder="Search people, emails, teams, addresses" prop:value=move || q.get() on:input=move |ev| { q.set(event_target_value(&ev)); search() } />
+                <select on:change=move |ev| { kind.set(event_target_value(&ev)); load(None) }>
+                    {AUDIT_KINDS.iter().map(|(k, l)| view! { <option value=*k>{*l}</option> }).collect_view()}
+                </select>
+            </div>
+            <p class="muted small">"Sign-ins, accounts, team members and roles, invite links, API tokens and server settings. The newest 20,000 entries are kept."</p>
+            {move || (!err.get().is_empty()).then(|| view! { <p class="error">{err.get()}</p> })}
+            <table class="audit-table">
+                <thead><tr><th>"When"</th><th>"Who"</th><th>"What"</th><th>"Details"</th><th>"From"</th></tr></thead>
+                <tbody>
+                    {move || rows.get().into_iter().map(|r| {
+                        let warn = r.action.starts_with("signin.") || r.action.ends_with(".delete");
+                        view! {
+                            <tr class:warn=warn data-id=r.id>
+                                <td class="nowrap" title=crate::util::when(r.at)>{ago(r.at)}</td>
+                                <td>{r.actor}</td>
+                                <td class="nowrap">{audit_label(&r.action)}</td>
+                                <td>{r.target}</td>
+                                <td class="mono small">{r.ip}</td>
+                            </tr>
+                        }
+                    }).collect_view()}
+                </tbody>
+            </table>
+            {move || (rows.with(|r| r.is_empty()) && err.with(|e| e.is_empty())).then(|| view! { <p class="muted small pad">"Nothing recorded yet."</p> })}
+            <Show when=move || more.get()>
+                <button class="btn small load-more" on:click=move |_| load(rows.with_untracked(|r| r.last().map(|x| x.id)))>"Load more"</button>
+            </Show>
+        </div>
+    }
+}
+
+/// Workspace admins: give one person Editor or Viewer on one collection.
+#[component]
+pub fn CollectionRolesDialog(id: String) -> impl IntoView {
+    let s = store();
+    let cid = StoredValue::new(id);
+    let members = RwSignal::new(None::<Result<Vec<Member>, String>>);
+    let own = RwSignal::new(std::collections::HashMap::<String, String>::new());
+    let name = s.collection(&cid.get_value()).map(|c| c.name).unwrap_or_default();
+    let load = move || {
+        let Some(wid) = s.workspace_id.get_untracked() else { return };
+        let id = cid.get_value();
+        spawn_local(async move {
+            if let Ok(v) = api::get::<Vec<serde_json::Value>>(&format!("/collections/{id}/roles")).await {
+                own.set(v.iter().filter_map(|r| Some((r["user_id"].as_str()?.to_string(), r["role"].as_str()?.to_string()))).collect());
+            }
+            members.set(Some(api::get::<Vec<Member>>(&format!("/workspaces/{wid}/members")).await.map_err(|e| e.msg)));
+        });
+    };
+    load();
+    let set = move |uid: String, role: String| {
+        let id = cid.get_value();
+        spawn_local(async move {
+            let body = serde_json::json!({ "role": if role.is_empty() { serde_json::Value::Null } else { role.into() } });
+            match api::put::<serde_json::Value>(&format!("/collections/{id}/roles/{uid}"), &body).await {
+                Ok(_) => {
+                    s.toast("Role saved");
+                    load();
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
+    };
+    view! {
+        <div class="modal-head">
+            <h3>{format!("Roles on \"{name}\"")}</h3>
+            <button class="icon-btn" on:click=move |_| s.modal.set(None)>"×"</button>
+        </div>
+        <div class="modal-body">
+            <p class="muted small">"Someone can have a different role on this collection than in the workspace: make a viewer an editor here, or keep an editor from changing it. Workspace admins and owners can always edit."</p>
+            {move || match members.get() {
+                None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                Some(Err(e)) => view! { <p class="error">{e}</p> }.into_any(),
+                Some(Ok(list)) => view! {
+                    <table class="roles-table">
+                        <thead><tr><th>"Person"</th><th>"Workspace role"</th><th>"On this collection"</th></tr></thead>
+                        <tbody>
+                        {list.into_iter().map(|m| {
+                            let fixed = m.role.can_manage();
+                            let cur = own.with(|o| o.get(&m.user_id).cloned()).unwrap_or_default();
+                            let uid = m.user_id.clone();
+                            let ws = if m.role.can_edit() { "Editor" } else { "Viewer" };
+                            view! {
+                                <tr>
+                                    <td><b>{m.name.clone()}</b><br /><span class="muted small">{m.email.clone()}</span></td>
+                                    <td>{let r = m.role.as_str(); format!("{}{}", r[..1].to_uppercase(), &r[1..])}</td>
+                                    <td>{if fixed {
+                                        view! { <span class="muted small">"Can always edit"</span> }.into_any()
+                                    } else {
+                                        view! {
+                                            <select on:change=move |ev| set(uid.clone(), event_target_value(&ev))>
+                                                <option value="" selected=cur.is_empty()>{format!("Same as workspace ({ws})")}</option>
+                                                <option value="editor" selected=cur == "editor">"Editor"</option>
+                                                <option value="viewer" selected=cur == "viewer">"Viewer"</option>
+                                            </select>
+                                        }.into_any()
+                                    }}</td>
+                                </tr>
+                            }
+                        }).collect_view()}
+                        </tbody>
+                    </table>
+                }.into_any(),
+            }}
+        </div>
+        <div class="modal-foot"><button class="btn" on:click=move |_| s.modal.set(None)>"Done"</button></div>
+    }
+}
+
+/// Copy a collection into any workspace you can edit, linked to its source.
+#[component]
+pub fn ForkDialog(id: String) -> impl IntoView {
+    let s = store();
+    let src = s.collection(&id);
+    let name = RwSignal::new(src.as_ref().map(|c| format!("{} (fork)", c.name)).unwrap_or_default());
+    let spaces: Vec<WorkspaceInfo> = s.me.with_untracked(|m| m.as_ref().map(|m| m.workspaces.iter().filter(|w| w.role.can_edit()).cloned().collect()).unwrap_or_default());
+    let target = RwSignal::new(s.workspace_id.get_untracked().filter(|w| spaces.iter().any(|x| &x.id == w)).or_else(|| spaces.first().map(|w| w.id.clone())).unwrap_or_default());
+    let busy = RwSignal::new(false);
+    let id = StoredValue::new(id);
+    let go = move || {
+        busy.set(true);
+        let (wid, n) = (target.get_untracked(), name.get_untracked());
+        let cid = id.get_value();
+        spawn_local(async move {
+            match api::post::<Collection>(&format!("/collections/{cid}/fork"), &serde_json::json!({ "workspace_id": wid, "name": n })).await {
+                Ok(c) => {
+                    s.modal.set(None);
+                    if s.workspace_id.get_untracked().as_deref() == Some(c.workspace_id.as_str()) {
+                        s.toast("Fork created");
+                    } else {
+                        s.toast("Fork created in the other workspace: open it from the workspace menu");
+                    }
+                }
+                Err(e) => s.error(e.msg),
+            }
+            busy.set(false);
+        });
+    };
+    view! {
+        <div class="modal-head"><h3>"Create a fork"</h3><button class="icon-btn" on:click=move |_| s.modal.set(None)>"×"</button></div>
+        <form class="modal-body" on:submit=move |ev| { ev.prevent_default(); go() }>
+            <p class="muted small">"A copy you can change on your own. Later, Merge sends your changes back to the original, and Pull brings in what changed there. You see a summary before anything is written."</p>
+            <label class="field"><span>"Name"</span><input prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev)) /></label>
+            <label class="field"><span>"Workspace"</span>
+                <select on:change=move |ev| target.set(event_target_value(&ev))>
+                    {spaces.iter().map(|w| { let sel = w.id == target.get_untracked(); view! { <option value=w.id.clone() selected=sel>{w.name.clone()}</option> } }).collect_view()}
+                </select>
+            </label>
+        </form>
+        <div class="modal-foot">
+            <button class="btn" on:click=move |_| s.modal.set(None)>"Cancel"</button>
+            <button class="btn primary" disabled=move || busy.get() || target.with(|t| t.is_empty()) on:click=move |_| go()>"Fork collection"</button>
+        </div>
+    }
+}
+
+/// In a collection's header: where a fork came from, with Pull and Merge.
+#[component]
+pub fn ForkBar(id: String) -> impl IntoView {
+    let s = store();
+    let info = RwSignal::new(None::<serde_json::Value>);
+    let cid = id.clone();
+    spawn_local(async move {
+        if let Ok(v) = api::get::<serde_json::Value>(&format!("/collections/{cid}/fork")).await {
+            info.set(Some(v));
+        }
+    });
+    let id = StoredValue::new(id);
+    move || {
+        info.get().filter(|v| v["fork"].as_bool() == Some(true)).map(|v| {
+            let from = v["source_name"].as_str().map(|n| format!("Forked from \"{n}\"")).unwrap_or_else(|| if v["source_gone"].as_bool() == Some(true) { "Its source was deleted".into() } else { "A fork".into() });
+            let gone = v["source_gone"].as_bool() == Some(true);
+            view! {
+                <span class="fork-tag muted small" title=from.clone()>{icon("fork")}" Fork"</span>
+                <button class="btn" disabled=gone title="Bring the source's changes into this fork" on:click=move |_| s.modal.set(Some(Modal::Merge { id: id.get_value(), pull: true }))>"Pull changes"</button>
+                <button class="btn" disabled=gone title="Send this fork's changes to the source" on:click=move |_| s.modal.set(Some(Modal::Merge { id: id.get_value(), pull: false }))>"Merge changes"</button>
+            }
+        })
+    }
+}
+
+/// The summary of a Merge or Pull, then the write.
+#[component]
+pub fn MergeDialog(id: String, pull: bool) -> impl IntoView {
+    let s = store();
+    let dir = if pull { "pull" } else { "merge" };
+    let plan = RwSignal::new(None::<Result<serde_json::Value, String>>);
+    let busy = RwSignal::new(false);
+    let cid = id.clone();
+    spawn_local(async move {
+        plan.set(Some(api::get::<serde_json::Value>(&format!("/collections/{cid}/merge?dir={dir}")).await.map_err(|e| e.msg)));
+    });
+    let empty = move || plan.with(|p| match p {
+        Some(Ok(v)) => ["changed", "added", "removed"].iter().all(|k| v[*k].as_array().is_none_or(|a| a.is_empty())) && v["settings"].as_bool() != Some(true),
+        _ => true,
+    });
+    let id = StoredValue::new(id);
+    let go = move |_| {
+        busy.set(true);
+        let cid = id.get_value();
+        spawn_local(async move {
+            match api::post::<serde_json::Value>(&format!("/collections/{cid}/merge"), &serde_json::json!({ "dir": dir })).await {
+                Ok(_) => {
+                    s.modal.set(None);
+                    s.toast(if pull { "Pulled the source's changes into this fork" } else { "Merged into the source" });
+                }
+                Err(e) => s.error(e.msg),
+            }
+            busy.set(false);
+        });
+    };
+    let list = |title: &'static str, v: &serde_json::Value, cls: &'static str| {
+        let names: Vec<String> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        (!names.is_empty()).then(|| view! {
+            <div class="merge-group"><b>{format!("{title} ({})", names.len())}</b>
+                <ul class=cls>{names.into_iter().map(|n| view! { <li>{n}</li> }).collect_view()}</ul></div>
+        })
+    };
+    view! {
+        <div class="modal-head"><h3>{if pull { "Pull changes from the source" } else { "Merge changes into the source" }}</h3><button class="icon-btn" on:click=move |_| s.modal.set(None)>"×"</button></div>
+        <div class="modal-body">
+            {move || match plan.get() {
+                None => view! { <p class="muted">"Comparing…"</p> }.into_any(),
+                Some(Err(e)) => view! { <p class="error">{e}</p> }.into_any(),
+                Some(Ok(_)) if empty() => view! { <p class="muted">"Nothing to do: both are the same."</p> }.into_any(),
+                Some(Ok(v)) => view! {
+                    <p class="muted small">{if pull { "These changes from the source will be written into this fork:" } else { "These changes from this fork will be written into the source:" }}</p>
+                    {list("Changed", &v["changed"], "merge-changed")}
+                    {list("Added", &v["added"], "merge-added")}
+                    {list("Removed", &v["removed"], "merge-removed")}
+                    {(v["settings"].as_bool() == Some(true)).then(|| view! { <p>"The collection's description, authorization, variables or scripts change too."</p> })}
+                    <p class="muted small">"Each request keeps its earlier version in its Changelog, so you can undo this request by request."</p>
+                }.into_any(),
+            }}
+        </div>
+        <div class="modal-foot">
+            <button class="btn" on:click=move |_| s.modal.set(None)>"Cancel"</button>
+            <button class="btn primary" disabled=move || busy.get() || empty() on:click=go>{if pull { "Pull changes" } else { "Merge changes" }}</button>
+        </div>
+    }
+}

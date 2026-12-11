@@ -186,6 +186,7 @@ pub enum Modal {
     /// A workspace: name, who can see it, its people, moving it to a team.
     Workspace { id: String },
     Users,
+    Audit,
     Settings,
     Shortcuts,
     /// Your own name and password.
@@ -198,6 +199,9 @@ pub enum Modal {
     Globals,
     /// One version from a Changelog or the Activity feed: what changed, and Restore.
     Version { id: i64 },
+    CollectionRoles { id: String },
+    Fork { id: String },
+    Merge { id: String, pull: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -248,6 +252,8 @@ pub struct Store {
     pub activity_rev: RwSignal<u64>,
     /// Comments per document in the open workspace (for the Comments buttons).
     pub comment_counts: RwSignal<std::collections::HashMap<String, i64>>,
+    /// This person's own roles on single collections ("editor"/"viewer"), over the workspace role.
+    pub col_roles: RwSignal<std::collections::HashMap<String, String>>,
     /// The request the next post is about ("Notify team").
     pub compose_item: RwSignal<Option<String>>,
     /// Saves of collection / environment settings that are on their way ("c:<id>", "e:<id>").
@@ -532,6 +538,7 @@ impl Store {
             side: RwSignal::new(None),
             activity_rev: RwSignal::new(0),
             comment_counts: RwSignal::new(Default::default()),
+            col_roles: RwSignal::new(Default::default()),
             compose_item: RwSignal::new(None),
             doc_saves: RwSignal::new(vec![]),
             console: RwSignal::new(vec![]),
@@ -694,6 +701,40 @@ impl Store {
 
     pub fn can_edit(&self) -> bool {
         self.role().can_edit()
+    }
+
+    /// May change things in this collection: the person's own role on it, else the workspace
+    /// role. Workspace admins and owners always may.
+    pub fn can_edit_col(&self, collection_id: &str) -> bool {
+        let r = self.role();
+        if r.can_manage() {
+            return true;
+        }
+        match self.col_roles.with(|m| m.get(collection_id).cloned()).as_deref() {
+            Some("editor") => true,
+            Some(_) => false,
+            None => r.can_edit(),
+        }
+    }
+
+    /// The same for a saved request or folder (unsaved ones: the workspace role).
+    pub fn can_edit_item(&self, item_id: Option<&str>) -> bool {
+        match item_id.and_then(|i| self.item(i)) {
+            Some(it) => self.can_edit_col(&it.collection_id),
+            None => self.can_edit(),
+        }
+    }
+
+    pub fn load_col_roles(&self) {
+        let Some(wid) = self.workspace_id.get_untracked() else { return };
+        let s = *self;
+        spawn_local(async move {
+            if let Ok(m) = api::get::<std::collections::HashMap<String, String>>(&format!("/workspaces/{wid}/my-collection-roles")).await {
+                if s.workspace_id.get_untracked().as_ref() == Some(&wid) {
+                    s.col_roles.set(m);
+                }
+            }
+        });
     }
 
     pub fn tab(&self, key: u64) -> Option<Tab> {
@@ -945,6 +986,7 @@ impl Store {
                 }
             }
         });
+        self.load_col_roles();
         spawn_local(async move {
             let res = api::get::<Snapshot>(&format!("/workspaces/{tid}/snapshot")).await;
             if sync(|st| st.snap_gen) != generation || s.workspace_id.get_untracked().as_ref() != Some(&tid) {
@@ -1233,6 +1275,11 @@ impl Store {
             Event::ServerSettings { notices } => self.on_server_settings(notices),
             Event::NoticePosted { workspace_id, notice } => self.on_notice(workspace_id, notice),
             Event::NoticeDeleted { workspace_id, id } => self.on_notice_deleted(&workspace_id, id),
+            Event::CollectionRolesChanged { user_id, .. } => {
+                if self.me.with_untracked(|m| m.as_ref().is_some_and(|m| m.user.id == user_id)) {
+                    self.load_col_roles();
+                }
+            }
             Event::CommentsChanged { doc_id, count, .. } => self.comment_counts.update(|m| {
                 if count > 0 {
                     m.insert(doc_id, count);
@@ -1467,7 +1514,7 @@ impl Store {
             && t.item_id.with_untracked(|i| i.is_some())
             && t.conflict.with_untracked(|c| c.is_none())
             && self.online.get_untracked()
-            && self.workspace_untracked().is_some_and(|w| w.role.can_edit())
+            && self.can_edit_item(t.item_id.get_untracked().as_deref())
     }
 
     /// Runs inside the tab's own effect, so it reruns whenever something it reads changes:
@@ -1489,7 +1536,7 @@ impl Store {
             && t.item_id.with(|i| i.is_some())
             && !t.saving.get()
             && t.conflict.with(|c| c.is_none())
-            && self.can_edit();
+            && self.can_edit_item(t.item_id.get().as_deref());
         cancel_autosave(t.key, false);
         if !ready {
             return;
@@ -2128,7 +2175,7 @@ impl Store {
         if !ch.collection.is_empty() {
             let col = item_id.and_then(|id| self.item(id)).and_then(|it| self.collection(&it.collection_id));
             match col {
-                Some(col) if self.can_edit() => {
+                Some(col) if self.can_edit_col(&col.id) => {
                     let mut vars = col.variables.clone();
                     merge_into(&mut vars, &ch.collection);
                     if vars != col.variables {

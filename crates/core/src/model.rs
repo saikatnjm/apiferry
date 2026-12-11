@@ -495,6 +495,8 @@ pub enum Event {
     Restored { workspace_id: String, ids: Vec<String> },
     /// A comment was added, edited or deleted on a document.
     CommentsChanged { workspace_id: String, doc_id: String, count: i64 },
+    /// Someone's role on one collection changed: that person reloads their own.
+    CollectionRolesChanged { workspace_id: String, user_id: String },
 }
 
 impl Event {
@@ -511,7 +513,8 @@ impl Event {
             | Event::NoticePosted { workspace_id, .. }
             | Event::NoticeDeleted { workspace_id, .. }
             | Event::Restored { workspace_id, .. }
-            | Event::CommentsChanged { workspace_id, .. } => Some(workspace_id),
+            | Event::CommentsChanged { workspace_id, .. }
+            | Event::CollectionRolesChanged { workspace_id, .. } => Some(workspace_id),
             Event::TeamsChanged { .. } | Event::ServerSettings { .. } => None,
         }
     }

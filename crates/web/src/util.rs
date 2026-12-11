@@ -276,3 +276,8 @@ pub fn render_json(v: &serde_json::Value) -> (String, String) {
     go(v, "", 0, &mut html, &mut text);
     (html, text)
 }
+
+/// A time as the user's own date and clock (seconds since 1970).
+pub fn when(secs: i64) -> String {
+    js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(secs as f64 * 1000.0)).to_locale_string("default", &wasm_bindgen::JsValue::UNDEFINED).into()
+}

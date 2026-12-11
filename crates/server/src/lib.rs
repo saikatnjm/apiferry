@@ -6,8 +6,11 @@
 //! Also a library: the desktop app runs the same server privately on 127.0.0.1
 //! ([`start_local`]), so it works with no server at all and keeps its data on the PC.
 mod api;
+mod audit;
 mod comments;
 mod db;
+mod fork;
+mod roles;
 mod history;
 mod mcp;
 mod ws;
@@ -48,6 +51,8 @@ pub struct AppState {
     pub notices: std::sync::atomic::AtomicBool,
     /// Posts per person in the current minute: (count, window start).
     pub notice_posts: std::sync::Mutex<std::collections::HashMap<String, (u32, i64)>>,
+    /// The audit log's writer (None: not kept, as in the single-user desktop mode).
+    pub audit_tx: Option<tokio::sync::mpsc::UnboundedSender<audit::Entry>>,
 }
 
 impl AppState {
@@ -263,9 +268,11 @@ pub async fn run_cli() {
     let first_run = db::user_count(&conn).unwrap_or(0) == 0;
     let notices = db::setting(&conn, "notices").ok().flatten().as_deref() == Some("1");
     let (events, _) = broadcast::channel(1024);
+    let (audit_tx, audit_rx) = tokio::sync::mpsc::unbounded_channel();
     let state = Arc::new(AppState {
         db: std::sync::Mutex::new(conn),
         events,
+        audit_tx: Some(audit_tx),
         allow_signup: cfg.allow_signup,
         users_create_teams: cfg.users_create_teams,
         failed_logins: Default::default(),
@@ -281,6 +288,7 @@ pub async fn run_cli() {
         notices: notices.into(),
         notice_posts: Default::default(),
     });
+    tokio::spawn(audit::writer(state.clone(), audit_rx));
     let setup_code = state.setup_code.lock().ok().and_then(|c| c.clone());
     let team_url = state.team_url.clone();
     let app = router(state);
@@ -330,6 +338,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/admin/users", get(api::admin_users).post(api::admin_create_user))
         .route("/admin/users/{id}", put(api::admin_update_user).delete(api::admin_delete_user))
         .route("/admin/settings", put(api::admin_update_settings))
+        .route("/admin/audit", get(audit::list))
         .route("/teams", post(api::create_team))
         .route("/teams/{tid}", put(api::rename_team).delete(api::delete_team))
         .route("/teams/{tid}/members", get(api::team_members).post(api::add_member))
@@ -358,6 +367,11 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/environments/{id}/export", get(api::export_env))
         .route("/workspaces/{wid}/activity", get(history::activity))
         .route("/workspaces/{wid}/comment-counts", get(comments::counts))
+        .route("/workspaces/{wid}/my-collection-roles", get(roles::mine))
+        .route("/collections/{id}/roles", get(roles::list))
+        .route("/collections/{id}/fork", get(fork::info).post(fork::fork))
+        .route("/collections/{id}/merge", get(fork::preview).post(fork::apply))
+        .route("/collections/{id}/roles/{uid}", put(roles::set))
         .route("/comments/{doc}", get(comments::list).post(comments::add))
         .route("/comment/{id}", put(comments::edit).delete(comments::delete))
         .route("/history/{doc}", get(history::doc_history))
@@ -419,6 +433,7 @@ pub async fn start_local(data: std::path::PathBuf) -> Result<(String, String), S
         failed_logins: Default::default(),
         setup_code: std::sync::Mutex::new(None),
         setup_file: None,
+        audit_tx: None,
         team_url: None,
         notices: notices.into(),
         notice_posts: Default::default(),

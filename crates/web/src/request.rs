@@ -38,7 +38,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
     let s = store();
     let draft = tab.draft;
     // A memo: team changes (e.g. someone added) must not rebuild editors while typing.
-    let editable = Memo::new(move |_| s.can_edit());
+    let editable = Memo::new(move |_| s.can_edit_item(tab.item_id.get().as_deref()));
     let readonly = move || !editable.get();
 
     let set_url = move |url: String| {
@@ -858,7 +858,7 @@ fn CollectionView(id: String) -> impl IntoView {
     let body = move || serde_json::json!({ "description": desc.get(), "auth": auth.get(), "variables": vars.get(), "pre_request_script": pre.get(), "test_script": test.get() });
     let send = move |auto: bool| {
         let Some(c) = col.get_untracked() else { return };
-        if s.workspace_untracked().is_some_and(|w| w.role.can_edit()) {
+        if s.can_edit_col(&c.id) {
             save_doc::<Collection>(&c.id, untrack(body), auto, |_| {});
         }
     };
@@ -869,7 +869,7 @@ fn CollectionView(id: String) -> impl IntoView {
         }
     });
     // A memo: team changes (e.g. someone added) must not rebuild editors while typing.
-    let editable = Memo::new(move |_| s.can_edit());
+    let editable = Memo::new(move |_| col.with(|c| c.as_ref().map(|c| c.id.clone())).is_some_and(|id| s.can_edit_col(&id)));
     let readonly = move || !editable.get();
     let saving = Memo::new(move |_| s.doc_saves.with(|d| d.contains(&key.get_value())));
     let timer = autosave_doc(key, saving, editable, dirty, body, move || send(true));
@@ -906,6 +906,11 @@ fn CollectionView(id: String) -> impl IntoView {
                 <div class="crumbs"><span class="crumb current">{icon("collection")}" " {move || col.with(|c| c.as_ref().map(|c| c.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
                     <Show when=dirty><span class="muted small">{move || doc_tag(saving.get())}</span></Show>
+                    {move || col.with(|c| c.as_ref().map(|c| c.id.clone())).map(|id| view! { <crate::collab::ForkBar id=id /> })}
+                    <Show when=move || s.role().can_manage()>
+                        <button class="btn" title="Give someone Editor or Viewer on this collection only"
+                            on:click=move |_| if let Some(c) = col.get_untracked() { s.modal.set(Some(Modal::CollectionRoles { id: c.id })) }>{icon("users")}" Roles"</button>
+                    </Show>
                     {crate::collab::comments_button(s, move || col.with(|c| c.as_ref().map(|c| c.id.clone())))}
                     {crate::collab::changelog_button(s, move || col.with(|c| c.as_ref().map(|c| c.id.clone())))}
                     <button class="btn" title="Collection Runner" on:click=move |_| if let Some(c) = col.get_untracked() { s.open_runner(&c.id, None) }>"▶ Run"</button>
@@ -1394,7 +1399,7 @@ fn FolderView(id: String) -> impl IntoView {
             }
         }
     });
-    let editable = Memo::new(move |_| s.can_edit());
+    let editable = Memo::new(move |_| item.with(|i| i.as_ref().map(|i| i.collection_id.clone())).map_or_else(|| s.can_edit(), |c| s.can_edit_col(&c)));
     let save = move || {
         if !editable.get_untracked() || saving.get_untracked() {
             return;

@@ -329,6 +329,80 @@ try:
     st, act = call("GET", f"/api/workspaces/{W}/activity", tok=B)
     check("...which isn't listed as activity", all(v["action"] != "base" for v in act), [v["action"] for v in act][:5])
 
+    print("roles per collection")
+    cr_cid = itb["collection_id"]
+    def rev_of(i):
+        return [x for x in call("GET", f"/api/workspaces/{W}/snapshot", tok=A)[1]["items"] if x["id"] == i][0]["rev"]
+    def edit_as(tok, url):
+        return call("PUT", f"/api/items/{itb['id']}", {"data": data(url), "base_rev": rev_of(itb["id"])}, tok)[0]
+    st, cr_mem = call("GET", f"/api/workspaces/{W}/members", tok=A)
+    cym = [m for m in cr_mem if m["email"] == "cy@test.local"][0]
+    check("a workspace viewer can't edit a request (403)", edit_as(C, "{{base}}/cy") == 403)
+    st, r = call("PUT", f"/api/collections/{cr_cid}/roles/{cym['user_id']}", {"role": "editor"}, C)
+    check("...nor give themself a role on the collection (403)", st == 403, st)
+    st, r = call("PUT", f"/api/collections/{cr_cid}/roles/{cym['user_id']}", {"role": "owner"}, A)
+    check("a collection role is Editor or Viewer (400)", st == 400, st)
+    st, r = call("PUT", f"/api/collections/{cr_cid}/roles/{cym['user_id']}", {"role": "editor"}, A)
+    check("a workspace admin makes the viewer an editor of one collection", st == 200, (st, r))
+    check("...who can now edit in it", edit_as(C, "{{base}}/cy") == 200)
+    st, cr_other = call("POST", f"/api/workspaces/{W}/collections", {"name": "Other"}, A)
+    st, r = call("PUT", f"/api/collections/{cr_other['id']}", {"name": "renamed by cy"}, C)
+    check("...but not in cr_other collections (403)", st == 403, st)
+    st, cr_mine = call("GET", f"/api/workspaces/{W}/my-collection-roles", tok=C)
+    check("the app gets the person's own collection roles", st == 200 and cr_mine == {cr_cid: "editor"}, cr_mine)
+    st, cr_lst = call("GET", f"/api/collections/{cr_cid}/roles", tok=C)
+    check("everyone in the workspace sees who has a role on it", st == 200 and cr_lst and cr_lst[0]["role"] == "editor" and cr_lst[0]["name"] == "Cy Viewer", cr_lst)
+    bea_role = [m for m in cr_mem if m["email"] == "bea@test.local"][0]["role"]
+    if bea_role == "editor":
+        st, r = call("PUT", f"/api/collections/{cr_cid}/roles/{bea}", {"role": "viewer"}, A)
+        check("a workspace editor made viewer of one collection can't edit it (403)", edit_as(B, "{{base}}/bea") == 403)
+        call("PUT", f"/api/collections/{cr_cid}/roles/{bea}", {"role": None}, A)
+    st, r = call("PUT", f"/api/collections/{cr_cid}/roles/{cym['user_id']}", {"role": None}, A)
+    check("back to the workspace role: view only again (403)", st == 200 and edit_as(C, "{{base}}/cy2") == 403)
+
+    print("fork and merge")
+    fk_src = itb["collection_id"]
+    def fk_items(col):
+        return [x for x in call("GET", f"/api/workspaces/{W}/snapshot", tok=A)[1]["items"] if x["collection_id"] == col]
+    st, fk = call("POST", f"/api/collections/{fk_src}/fork", {"workspace_id": W}, A)
+    check("fork a collection", st == 200 and fk["name"].endswith("(fork)") and len(fk_items(fk["id"])) == len(fk_items(fk_src)), (st, fk))
+    st, fi = call("GET", f"/api/collections/{fk['id']}/fork", tok=A)
+    check("...it knows its source", fi.get("fork") is True and fi["source_id"] == fk_src, fi)
+    st, si = call("GET", f"/api/collections/{fk_src}/fork", tok=A)
+    check("...and the source counts its forks", si.get("fork") is False and si["forks"] == 1, si)
+    st, r = call("GET", f"/api/collections/{fk_src}/merge?dir=merge", tok=A)
+    check("merge needs a fork (400)", st == 400, st)
+    fping = [x for x in fk_items(fk["id"]) if x["name"] == "Ping"][0]
+    st, r = call("PUT", f"/api/items/{fping['id']}", {"data": data("{{base}}/forked"), "base_rev": fping["rev"]}, A)
+    st, added = call("POST", f"/api/collections/{fk['id']}/items", {"name": "New in fork", "data": {"kind": "request", "method": "GET", "url": "/new"}}, A)
+    st, pv = call("GET", f"/api/collections/{fk['id']}/merge?dir=merge", tok=A)
+    check("merge summary: changed and added", st == 200 and pv["changed"] == ["Ping"] and pv["added"] == ["New in fork"] and pv["removed"] == [], pv)
+    st, r = call("POST", f"/api/collections/{fk['id']}/merge", {"dir": "merge"}, C)
+    check("a viewer can't merge into the source (403)", st == 403, st)
+    st, r = call("POST", f"/api/collections/{fk['id']}/merge", {"dir": "merge"}, A)
+    src_now = {x["name"]: x for x in fk_items(fk_src)}
+    check("merge writes the fork's changes into the source", st == 200 and src_now["Ping"]["data"]["url"] == "{{base}}/forked" and "New in fork" in src_now, list(src_now))
+    st, pv = call("GET", f"/api/collections/{fk['id']}/merge?dir=merge", tok=A)
+    check("...after which nothing is left to merge", pv["changed"] == [] and pv["added"] == [] and not pv["settings"], pv)
+    st, h = call("GET", f"/api/history/{src_now['Ping']['id']}", tok=A)
+    check("...and the source keeps a version to go back to", st == 200 and len(h) >= 2, len(h))
+    sp = src_now["Ping"]
+    st, r = call("PUT", f"/api/items/{sp['id']}", {"data": data("{{base}}/upstream"), "base_rev": sp["rev"]}, A)
+    st, r = call("PUT", f"/api/collections/{fk_src}", {"description": "upstream notes"}, A)
+    st, pv = call("GET", f"/api/collections/{fk['id']}/merge?dir=pull", tok=A)
+    check("pull summary: the source's changes", pv["changed"] == ["Ping"] and pv["settings"] is True, pv)
+    st, r = call("POST", f"/api/collections/{fk['id']}/merge", {"dir": "pull"}, A)
+    fk_now = {x["name"]: x for x in fk_items(fk["id"])}
+    check("pull brings them into the fork", st == 200 and fk_now["Ping"]["data"]["url"] == "{{base}}/upstream", fk_now.get("Ping"))
+    st, r = call("DELETE", f"/api/items/{fk_now['New in fork']['id']}", tok=A)
+    st, pv = call("GET", f"/api/collections/{fk['id']}/merge?dir=merge", tok=A)
+    check("a request deleted in the fork shows as removed", pv["removed"] == ["New in fork"], pv)
+    st, r = call("POST", f"/api/collections/{fk['id']}/merge", {"dir": "merge"}, A)
+    check("...and merging removes it from the source", st == 200 and "New in fork" not in {x["name"] for x in fk_items(fk_src)})
+
+    st, r = call("GET", "/api/admin/audit", tok=C)
+    check("non-admins can't read the audit log (403)", st == 403, (st, r))
+
     print("comments")
     st, cm = call("POST", f"/api/comments/{itb['id']}", {"body": "  Is v3 live yet?  "}, C)
     check("a viewer can comment", st == 200 and cm["body"] == "Is v3 live yet?" and cm["user_name"], cm)
@@ -685,6 +759,20 @@ try:
     check("signing out ends the session (401)", st == 401, st)
     codes = [call("POST", "/api/auth/login", {"email": "nobody@test.local", "password": "wrong-pass-123"})[0] for _ in range(11)]
     check("10 failed sign-ins, then 429", codes[:10] == [401] * 10 and codes[10] == 429, codes)
+
+    print("audit log")
+    time.sleep(0.3)  # written in the background
+    st, log = call("GET", "/api/admin/audit", tok=A)
+    acts = [r["action"] for r in log] if st == 200 else []
+    check("admins read the audit log", st == 200 and len(log) > 5, (st, str(log)[:200]))
+    check("...with failed and blocked sign-ins", "signin.failed" in acts and "signin.blocked" in acts, acts[:12])
+    check("...members added, invites and the server's setup", all(a in acts for a in ["member.add", "invite.create", "server.setup"]), sorted(set(acts)))
+    fail_row = next((r for r in log if r["action"] == "signin.failed"), {})
+    check("...failed sign-ins carry the address", fail_row.get("ip") == "127.0.0.1", fail_row)
+    add = next((r for r in log if r["action"] == "member.add"), {})
+    check("...ids are shown as names", "team:" not in add.get("target", "team:") and '"' in add.get("target", ""), add)
+    st, only = call("GET", "/api/admin/audit?action=signin.failed&q=nobody", tok=A)
+    check("filter by kind and text", st == 200 and only and all(r["action"] == "signin.failed" and "nobody" in r["actor"] for r in only), only[:2])
     st, html = call("GET", "/", raw=True)
     check("the web app is served", st == 200 and b"<html" in html.lower() and b"afNotify" in html)
     check("...with the pm script sandbox inlined (scripts run in a Worker)", b"af-sandbox" in html and b"@@SANDBOX@@" not in html and b"sendRequest" in html, len(html))
@@ -694,7 +782,7 @@ finally:
         server.wait(timeout=5)
     except subprocess.TimeoutExpired:
         server.kill()
-    shutil.rmtree(data, ignore_errors=True)
+    shutil.rmtree(DATA_DIR, ignore_errors=True)
 
 # ---------- "This computer": the desktop app's built-in server (--local) ----------
 print("\nstandalone (--local)")

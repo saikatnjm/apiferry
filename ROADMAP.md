@@ -85,6 +85,7 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 Rules for every phase: no new libraries; one small SQLite table each; panels load their data
 only when opened (nothing added to the workspace snapshot or startup); live updates reuse the
 existing WebSocket events. Budget: under ~80 KB more WebAssembly for all five phases.
+Result: +58 KB gzipped (823 → 881 KB; +169 KB before compression).
 
 1. **History and activity (done).** A `versions` table filled where documents are saved. Edits by
    the same person within 10 minutes fold into one version; at most 50 versions per document.
@@ -94,16 +95,17 @@ existing WebSocket events. Budget: under ~80 KB more WebAssembly for all five ph
    keep their earlier state on their first change.
 2. **Comments (done)** on requests and collections: a `comments` table, a Comments panel beside
    History, a count on the button, edit/delete your own (workspace admins can delete any).
-3. **Audit log for admins:** an append-only `audit` table (sign-ins, failed sign-ins, users,
+3. **Audit log for admins (done):** an append-only `audit` table (sign-ins, failed sign-ins, users,
    teams, roles, invites, tokens, server settings, workspace deletes), capped at 20,000 rows,
    a filterable list in Admin settings.
-4. **Roles per collection:** a `collection_roles` table that gives one person Editor or Viewer
+4. **Roles per collection (done):** a `collection_roles` table that gives one person Editor or Viewer
    on one collection, over their workspace role. Every collection, request and folder change
    checks it; the client gets only its own overrides.
-5. **Fork and merge:** fork a collection into any workspace you can edit; the fork remembers
+5. **Fork and merge (done):** fork a collection into any workspace you can edit; the fork remembers
    its source and which request is which. Merge into the source and Pull from it, with a
    summary (changed, added, removed) before anything is written, and versions recorded so a
-   merge can be undone request by request.
+   merge can be undone request by request. Fork links live in a `forks` table (not in the
+   collection), so the snapshot is unchanged. Requests only the target has are left alone.
 
 Setup made easier (done): no setup code is asked for on the server PC itself; the code
 stays the same across restarts, is kept in `setup-code.txt` and shown by

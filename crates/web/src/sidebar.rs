@@ -222,7 +222,7 @@ fn CollectionNode(id: String) -> impl IntoView {
     };
     let menu = move |ev: leptos::ev::MouseEvent| {
         let id = id_s.get_value();
-        let edit = s.can_edit();
+        let edit = s.can_edit_col(&id);
         let mut entries = vec![("Edit", { let id = id.clone(); cb(move || s.open_collection_tab(&id)) }, false)];
         if edit {
             entries.extend([
@@ -233,6 +233,7 @@ fn CollectionNode(id: String) -> impl IntoView {
                 ("Duplicate", { let id = id.clone(); cb(move || s.duplicate_collection(&id)) }, false),
             ]);
         }
+        entries.push(("Create a fork", { let id = id.clone(); cb(move || s.modal.set(Some(Modal::Fork { id: id.clone() }))) }, false));
         entries.push(("Run collection", { let id = id.clone(); cb(move || s.open_runner(&id, None)) }, false));
         entries.push(("Export", { let id = id.clone(); cb(move || s.export("collection", &id, &s.collection(&id).map(|c| c.name).unwrap_or_default())) }, false));
         if edit {
@@ -272,7 +273,7 @@ fn CollectionNode(id: String) -> impl IntoView {
                 <Show when=move || s.children.with(|c| c.get(&id_s.with_value(|id| format!("c:{id}"))).is_none_or(|v| v.is_empty()))>
                     <div class="row empty-hint" style="padding-left:28px">
                         <span class="muted small">"This collection is empty. "</span>
-                        <button class="link small" disabled=move || !s.can_edit() on:click=move |_| s.add_item(&id_s.get_value(), None, false)>"Add a request"</button>
+                        <button class="link small" disabled=move || !s.can_edit_col(&id_s.get_value()) on:click=move |_| s.add_item(&id_s.get_value(), None, false)>"Add a request"</button>
                     </div>
                 </Show>
             </Show>
@@ -338,7 +339,7 @@ fn ItemNode(id: String, depth: usize, collection: String) -> AnyView {
         } else {
             entries.push(("Open in new tab", { let id = id.clone(); cb(move || s.open_item(&id, false)) }, false));
         }
-        if s.can_edit() {
+        if s.can_edit_col(&col.get_value()) {
             if folder {
                 entries.push(("Add request", { let id = id.clone(); cb(move || s.add_item(&col.get_value(), Some(id.clone()), false)) }, false));
                 entries.push(("Add folder", { let id = id.clone(); cb(move || s.add_item(&col.get_value(), Some(id.clone()), true)) }, false));

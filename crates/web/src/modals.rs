@@ -13,7 +13,7 @@ pub fn Modals() -> impl IntoView {
     let s = store();
     view! {
         {move || s.modal.get().map(|m| {
-            let wide = matches!(m, Modal::Team { .. } | Modal::Workspace { .. } | Modal::Users | Modal::Import | Modal::SaveAs { .. });
+            let wide = matches!(m, Modal::Team { .. } | Modal::Workspace { .. } | Modal::Users | Modal::Audit | Modal::Import | Modal::SaveAs { .. });
             // dialogs that are about typing a name: cursor in the field, text selected (like Postman)
             let focus_first = matches!(m, Modal::NewTeam | Modal::NewWorkspace { .. } | Modal::Rename { .. } | Modal::SaveAs { .. });
             let el = NodeRef::<leptos::html::Div>::new();
@@ -44,6 +44,10 @@ pub fn Modals() -> impl IntoView {
                             Modal::NewWorkspace { team } => view! { <NewWorkspaceDialog team=team /> }.into_any(),
                             Modal::Workspace { id } => view! { <WorkspaceDialog id=id /> }.into_any(),
                             Modal::Users => view! { <UsersDialog /> }.into_any(),
+                            Modal::Audit => view! { <crate::collab::AuditDialog /> }.into_any(),
+                            Modal::CollectionRoles { id } => view! { <crate::collab::CollectionRolesDialog id=id /> }.into_any(),
+                            Modal::Fork { id } => view! { <crate::collab::ForkDialog id=id /> }.into_any(),
+                            Modal::Merge { id, pull } => view! { <crate::collab::MergeDialog id=id pull=pull /> }.into_any(),
                             Modal::Settings => view! { <SettingsDialog /> }.into_any(),
                             Modal::Shortcuts => view! { <ShortcutsDialog /> }.into_any(),
                             Modal::Code { tab } => view! { <CodeDialog tab=tab /> }.into_any(),

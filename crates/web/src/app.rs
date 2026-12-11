@@ -625,6 +625,7 @@ fn Header() -> impl IntoView {
                         <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Account)) }>"Account (name, password)"</button>
                         <Show when=move || s.me.with(|m| m.as_ref().is_some_and(|m| m.user.is_admin))>
                             <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Users)) }>"Users (admin)"</button>
+                            {(!api::is_local()).then(|| view! { <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Audit)) }>"Audit log (admin)"</button> })}
                         </Show>
                         <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Settings)) }>"Settings"</button>
                         <button class="menu-item" on:click=move |_| { user_open.set(false); s.modal.set(Some(Modal::Shortcuts)) }>"Keyboard shortcuts"</button>

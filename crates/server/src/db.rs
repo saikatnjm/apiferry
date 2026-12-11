@@ -86,6 +86,18 @@ const SCHEMA: &str = "
        data TEXT NOT NULL, rev INTEGER NOT NULL, by_name TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS versions_by_doc ON versions(doc_id, id);
     CREATE INDEX IF NOT EXISTS versions_by_workspace ON versions(workspace_id, id);
+    CREATE TABLE IF NOT EXISTS audit(
+       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL,
+       ip TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '');
+    CREATE TABLE IF NOT EXISTS collection_roles(
+       collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       role TEXT NOT NULL, PRIMARY KEY(collection_id, user_id));
+    CREATE INDEX IF NOT EXISTS collection_roles_by_user ON collection_roles(user_id);
+    CREATE TABLE IF NOT EXISTS forks(
+       collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+       source_id TEXT NOT NULL, map TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS forks_by_source ON forks(source_id);
     CREATE TABLE IF NOT EXISTS comments(
        id INTEGER PRIMARY KEY AUTOINCREMENT,
        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

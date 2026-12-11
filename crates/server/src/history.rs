@@ -39,6 +39,15 @@ fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, ApiError> {
 pub async fn restore(State(st): S, AuthUser(u): AuthUser, Path(id): Path<i64>) -> ApiResult<Value> {
     let v = db::get_version(&st.conn(), id)?.ok_or_else(ApiError::not_found)?;
     need_edit(&st, &v.workspace_id, &u)?;
+    // and, for what lives in a collection, the person's own role on it
+    let col = match v.kind.as_str() {
+        "collection" => Some(v.doc_id.clone()),
+        "environment" => None,
+        _ => v.data.get("collection_id").or_else(|| v.data.pointer("/items/0/collection_id")).and_then(|x| x.as_str()).map(String::from),
+    };
+    if let Some(cid) = col.filter(|c| db::get_collection(&st.conn(), c).ok().flatten().is_some()) {
+        crate::api::need_edit_col(&st, &v.workspace_id, &cid, &u)?;
+    }
     let wid = v.workspace_id.clone();
     let t = now();
     let mut events = vec![];
