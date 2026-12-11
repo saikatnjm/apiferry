@@ -1,20 +1,39 @@
-# Using Apiferry alone (no team, no setup)
+# Using Apiferry alone
 
-Everything a single developer needs works without a shared server, free and open source.
+Everything one developer needs works without a team server, free.
 
-**Easiest:** install the desktop app ([one line](../README.md#install)), open it and pick **This computer**.
-The server is built into the app: your collections are saved in your own data folder, nothing leaves your PC,
-and there is nothing else to run.
+## The desktop app (easiest)
 
-**In a browser instead:** run the server on your own PC, bound to your machine only:
+1. Install the desktop app with [one line](install.md#desktop-app).
+2. Open it and pick **This computer**.
+
+That's it. The server is built into the app: your collections are saved in a folder on your computer,
+nothing leaves your PC, and there is nothing else to run. Requests go straight from your PC, so `localhost`
+and office-network APIs work.
+
+Your files live here:
+
+| System | Collections and environments | Settings, history, open tabs |
+|---|---|---|
+| Linux | `~/.local/share/apiferry-native/local` | `~/.config/apiferry-native` |
+| macOS | `~/Library/Application Support/apiferry-native/local` | `~/Library/Application Support/apiferry-native` |
+| Windows | `%LOCALAPPDATA%\apiferry-native\local` | `%APPDATA%\apiferry-native` |
+
+To keep a copy of everything, use **Settings → Data → Export all data**. It writes one file that any
+Apiferry (or Postman) can import.
+
+## In a browser instead
+
+Run the server on your own PC, reachable only from your PC:
 
 ```bash
-./apiferry-server --host 127.0.0.1 --data ~/.apiferry
+apiferry-server --host 127.0.0.1
 ```
 
-Open http://localhost:8080, create your account once, and use it like Postman. It uses about 10 MB of RAM
-idle. Make it start with your computer using the systemd unit in [self-hosting](self-hosting.md) (Linux),
-or Task Scheduler (Windows) or a Login Item (macOS).
+Open http://localhost:8080 and create your account once. No setup code is needed on your own PC.
 
-Later, if your team wants sync, run the server on a shared machine and import your collections there
-(export Postman v2.1 → import).
+## Later, with a team
+
+When your team wants to share, [set up a team server](install.md#team-server). In the desktop app, open the
+workspace menu in the top bar and choose **Add a team server**. To move your collections over, use
+**Settings → Data → Export all data** on **This computer**, then **Import** on the team server.

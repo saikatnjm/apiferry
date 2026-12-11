@@ -18,3 +18,10 @@ Security fixes go into the latest release. Please update before reporting.
 
 The server (`apiferry-server`), the web UI, the desktop apps and the install scripts in this repository.
 Issues in third-party dependencies should also be reported upstream; tell us too so we can update.
+
+## Checking downloads
+
+Every release has a `SHA256SUMS` file listing every download. The one-line installers check the file they
+download against it and install nothing if it doesn't match. To check a file by hand:
+`sha256sum -c SHA256SUMS --ignore-missing` (Linux), `shasum -a 256 <file>` (macOS) or
+`Get-FileHash <file>` (Windows).

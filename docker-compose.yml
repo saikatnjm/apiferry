@@ -1,14 +1,19 @@
+# Apiferry team server with Docker Compose. In an empty folder:
+#   curl -fsSLO https://saikatnjm.github.io/apiferry/docker-compose.yml && docker compose up -d
+#   docker compose logs apiferry          # the setup code for the admin account
+# Then open http://<this machine's address>:8080. Update: docker compose pull && docker compose up -d
+name: apiferry
 services:
   apiferry:
-    build: .
-    image: apiferry
+    image: ghcr.io/saikatnjm/apiferry:latest
+    # build: .        # or build the image from a clone of the repository instead (docker compose up -d --build)
     restart: unless-stopped
     ports:
       - "8080:8080"
     volumes:
       - apiferry-data:/data
     environment:
-      # APIFERRY_ALLOW_SIGNUP: "true"   # let people create their own accounts
+      # APIFERRY_ALLOW_SIGNUP: "true"   # let anyone who can reach the server make an account
       APIFERRY_USERS_CREATE_TEAMS: "true"
 volumes:
   apiferry-data:

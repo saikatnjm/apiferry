@@ -47,6 +47,23 @@ every desktop Linux has them. A release build takes a while (whole-program optim
 - UI text: everyday words, no jargon, no emoji (use the icon set).
 - Add tests with the change: unit tests next to the code, an e2e case for server behaviour.
 
+## Docs
+
+- The docs live in `docs/`, listed in [docs/README.md](docs/README.md). Add a new page to that list.
+- Write for someone in a hurry: plain everyday words, short sentences, the command or click first and the
+  explanation after. No emoji.
+- Describe what the app really does. If you change a menu name, a shortcut or a default, change the docs in
+  the same pull request.
+- Say "works like Postman" or "a Postman alternative". Never use another product's name as Apiferry's name.
+
+## Releases
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`. It builds the server for Linux, Windows and macOS,
+the desktop app (`.deb`, `.tar.gz`, `.exe`, `.dmg` and `.app.tar.gz`), one `SHA256SUMS` for every file, and the
+Docker image `ghcr.io/saikatnjm/apiferry`, into a draft release that you publish by hand. The file names stay
+the same from release to release: the one-line installers (`scripts/install.*` for the desktop app,
+`site/install.*` for the server) download them by name, so keep them in step.
+
 ## Pull requests
 
 - One topic per PR, with a description of what changed and why, and how you tested it.

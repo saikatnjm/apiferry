@@ -18,4 +18,6 @@ Apiferry makes different choices:
 What this means day to day: it opens instantly, stays small when idle, handles thousands of
 requests in one collection, and the server runs happily on a Raspberry Pi or the smallest VPS.
 
-Measured numbers, with the exact versions, machine and script, are on the [benchmarks page](../site/index.html).
+The desktop app's measured size, memory and start-up time, and how they were measured, are in
+[Native desktop app: measurements](native-ui.md). Comparisons with other API clients are on the
+[benchmarks page](https://saikatnjm.github.io/apiferry/benchmarks.html).

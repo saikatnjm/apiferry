@@ -6,7 +6,8 @@ and call your APIs, with your permissions.
 
 ## 1. Create an API token
 
-Click **⚙ Settings → AI / MCP · API tokens → Create**. Copy it (it starts with `af_` and is shown once).
+In the web app, click **Settings → AI / MCP · API tokens → Create**. In the desktop app, it is in your
+account (the account menu in the top bar), under **API tokens**. Copy it (it starts with `af_` and is shown once).
 The token acts as you: it sees your workspaces and has your roles. Revoke it any time.
 
 ## 2. Connect
@@ -17,7 +18,7 @@ The token acts as you: it sees your workspaces and has your roles. Revoke it any
 claude mcp add --transport http apiferry https://api.example.com/mcp --header "Authorization: Bearer af_..."
 ```
 
-**Other MCP clients** (Claude Desktop, Cursor, …): add a "streamable HTTP" server with URL
+**Other MCP clients** (Claude Desktop, Cursor and others): add a "streamable HTTP" server with URL
 `https://<your server>/mcp` and the header `Authorization: Bearer af_...`.
 
 ## 3. What it can do

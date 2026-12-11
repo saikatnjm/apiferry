@@ -20,7 +20,8 @@
 
     try {
         Write-Host "> Downloading $file" -ForegroundColor Cyan
-        Invoke-WebRequest "$url/$file" -OutFile "$tmp\$file" -UseBasicParsing
+        try { Invoke-WebRequest "$url/$file" -OutFile "$tmp\$file" -UseBasicParsing }
+        catch { throw "Download failed. Check your internet connection. Releases: https://github.com/$repo/releases" }
         # Never install a file we couldn't check.
         try { Invoke-WebRequest "$url/SHA256SUMS" -OutFile "$tmp\SHA256SUMS" -UseBasicParsing }
         catch { throw "Couldn't download SHA256SUMS to check the file. Nothing was installed." }
@@ -52,5 +53,5 @@
     Write-Host ''
     Write-Host '  Open "Apiferry" from the Start menu.'
     Write-Host '  Work alone with "This computer", or type your team server''s address.'
-    Write-Host "  To remove it: delete $dir and the Start menu shortcut. Your saved data is kept."
+    Write-Host "  To remove it: delete $exe and the Start menu shortcut ""Apiferry"". Your saved data is kept."
 }

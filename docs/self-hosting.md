@@ -1,61 +1,57 @@
 # Self-hosting Apiferry
 
-Apiferry is one program (`apiferry-server`) with the web app built in. It stores everything
-in one SQLite file. No database server, no Redis, no Node, no account with us. Free forever (MIT).
+The team server is one program, `apiferry-server`, with the web app built in. Everything is stored in one
+SQLite file. There is no database server, no Redis, no Node.js, and no account with us. It is free (MIT)
+and uses about 10 MB of memory while idle.
 
-You need the server **only for team sync**. Working alone? See [Using it alone](single-user.md).
+You need it **only to share with a team**. Working alone? See [Using it alone](single-user.md).
 
-## 1. Start the server
+To install it, see [Install: team server](install.md#team-server). This page is about running it for real.
 
-### Single binary (Linux, Windows, macOS)
+## Options
 
-```bash
-./apiferry-server
-```
+| Flag | Env var | Default | Meaning |
+|---|---|---|---|
+| `--port` | `APIFERRY_PORT` | `8080` | The port to listen on |
+| `--host` | `APIFERRY_HOST` | `0.0.0.0` | The address to listen on. Use `127.0.0.1` behind a reverse proxy or tunnel |
+| `--data` | `APIFERRY_DATA` | a folder for your user¹ | The folder for `apiferry.db` |
+| `--allow-signup` | `APIFERRY_ALLOW_SIGNUP` | off | Let anyone who can reach the server make an account (invite links work without it) |
+| | `APIFERRY_USERS_CREATE_TEAMS` | on | Let people who are not admins create teams |
+| `--setup-code` | | | Print the first-run setup code and exit |
+
+¹ `./apiferry-data` if that folder exists where you start the server. Otherwise Linux
+`~/.local/share/apiferry`, macOS `~/Library/Application Support/Apiferry`, Windows `%LOCALAPPDATA%\Apiferry`.
+
+When it starts, it prints the data folder, the local address, the address to share with your team, and
+(on a new server) the setup code:
 
 ```
   Apiferry server 0.1.0
   data:   /home/you/.local/share/apiferry
   local:  http://localhost:8080
   team:   http://192.168.1.10:8080   <- share this with your team
+
+  First run: open the link above and create the admin account.
   Setup code: K7MPQ2XR   (asked for once, so nobody else can claim this server)
 ```
 
-Open the link, create the first account (it becomes the admin) and type the **setup code**
-printed in the console. The code stops a stranger on your network from claiming a fresh server.
+## Start it with the computer
 
-### Docker
-
-```bash
-docker compose up -d                  # or:
-docker run -d -p 8080:8080 -v apiferry-data:/data --name apiferry apiferry
-docker logs apiferry | grep "Setup code"
-```
-
-### Options
-
-| Flag | Env var | Default | Meaning |
-|---|---|---|---|
-| `--port` | `APIFERRY_PORT` | `8080` | Port to listen on |
-| `--host` | `APIFERRY_HOST` | `0.0.0.0` | Address to listen on. Use `127.0.0.1` behind a reverse proxy or tunnel |
-| `--data` | `APIFERRY_DATA` | per-user folder¹ | Folder for `apiferry.db` |
-| `--allow-signup` | `APIFERRY_ALLOW_SIGNUP` | off | Let anyone create an account (invite links work without it) |
-| | `APIFERRY_USERS_CREATE_TEAMS` | on | Let non-admins create teams |
-
-¹ `./apiferry-data` if that folder exists where you start the server; otherwise Linux `~/.local/share/apiferry`, macOS `~/Library/Application Support/Apiferry`, Windows `%LOCALAPPDATA%\Apiferry`.
-
-### Run it as a service (Linux, systemd)
+**Linux:** the [one-line installer](install.md#one-line-linux-macos) already sets up a systemd service.
+To write one yourself:
 
 ```ini
 # /etc/systemd/system/apiferry.service
 [Unit]
-Description=Apiferry
-After=network.target
+Description=Apiferry server
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-ExecStart=/opt/apiferry/apiferry-server --data /var/lib/apiferry --host 127.0.0.1
-Restart=always
-User=apiferry
+ExecStart=/usr/local/bin/apiferry-server --data /var/lib/apiferry
+DynamicUser=yes
+StateDirectory=apiferry
+Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
@@ -63,42 +59,36 @@ WantedBy=multi-user.target
 
 ```bash
 sudo systemctl enable --now apiferry
-journalctl -u apiferry | grep "Setup code"
+sudo apiferry-server --setup-code --data /var/lib/apiferry
 ```
 
-Windows: run `apiferry-server.exe` from Task Scheduler ("At startup"), or as a service with NSSM.
+**Windows:** open Task Scheduler, **Create Task**, trigger **At startup**, action: start
+`%LOCALAPPDATA%\Programs\Apiferry\apiferry-server.exe`. Tick **Run whether user is logged on or not**.
+Or run it as a Windows service with [NSSM](https://nssm.cc).
 
-### Backups
+**macOS:** add `apiferry-server` to **System Settings → General → Login Items**, or use Docker.
 
-Copy `apiferry.db` from the data folder (the `data:` line) (with the server stopped, or use `sqlite3 apiferry.db ".backup b.db"` while it runs).
+**Docker:** `--restart unless-stopped` (already in the Compose file) starts it with Docker.
 
-## 2. Bring your team in
+## Bring your team in
 
-First create a team: **Workspaces → + Create team**. Then, in the team's **Members & invites**
-(or **👥 Invite** in the top bar):
+1. Create a team: **Workspaces → Create team**.
+2. In the team's **Members & invites**, either type a teammate's email and pick a role, or create an
+   **invite link** and send it. A link works for 7 days and up to 25 people.
+3. Teammates open the server's address in a browser, or type it in the desktop app.
 
-- **Add by email (easiest):** type the person's email and pick a role. If they have no account yet,
-  one is created and you are shown a temporary password once. Pass it on; they must choose their
-  own password at first sign-in. (Making accounts this way is for you, the server's admin. Other
-  team owners add people who already have an account, or send an invite link.)
-- **Invite link:** pick the role (Viewer, Editor or Admin) and click **Create invite link**. It works
-  for 7 days and up to 25 people. Whoever opens it signs in, or creates an account right there,
-  and joins the team. Revoke a link at any time.
-- **Admin adds users:** user menu → **Users (admin)**. Only the email is needed.
-- Roles: Owner, Admin, Editor (can change requests), Viewer (read-only, can still send).
-- **Team updates** (a "what I changed" feed with notifications) are off until you switch them on
-  in ⚙ Settings.
+Roles are Owner, Admin, Editor (can change requests) and Viewer (read-only, can still send). The details,
+including team updates and private workspaces, are in [Teams and workspaces](teams.md). Single sign-on and
+LDAP are in [Sign-in methods](sign-in.md).
 
-More: [Teams, workspaces and team updates](teams.md).
-
-## 3. Put it on the internet with HTTPS (all free)
+## Put it on the internet with HTTPS (free)
 
 Pick one. All three give you a real HTTPS certificate at no cost.
 
 ### A. Cloudflare Tunnel (no open ports, no public IP needed)
 
-Works from an office PC behind NAT. Needs a free Cloudflare account and a domain on Cloudflare
-(or use a quick `trycloudflare.com` address for testing).
+Works from an office PC behind a router. Needs a free Cloudflare account and a domain on Cloudflare, or use
+a quick `trycloudflare.com` address for testing.
 
 ```bash
 apiferry-server --host 127.0.0.1
@@ -107,7 +97,7 @@ cloudflared tunnel --url http://localhost:8080          # quick test, random add
 
 For a fixed address: `cloudflared tunnel login`, `cloudflared tunnel create apiferry`,
 `cloudflared tunnel route dns apiferry api.example.com`, then run it with a config that maps
-`api.example.com` to `http://localhost:8080`. WebSockets (live sync) work through the tunnel.
+`api.example.com` to `http://localhost:8080`. Live sync (WebSockets) works through the tunnel.
 
 ### B. Caddy (a server with a public IP)
 
@@ -124,22 +114,35 @@ api.example.com {
 sudo systemctl reload caddy
 ```
 
-### C. Tailscale or another VPN (private, team-only)
+### C. Tailscale or another VPN (private, team only)
 
 Install Tailscale on the server and on each teammate's PC (free for small teams). Share
 `http://<server-name>:8080`, or run `tailscale serve --bg 8080` for HTTPS inside your tailnet.
-Nothing is exposed to the public internet.
+Nothing is open to the public internet.
 
 ### Safety checklist for a public server
 
-- Keep `--allow-signup` **off**; use invite links.
-- Run behind HTTPS (A, B or C). Passwords and tokens must not cross the internet in plain HTTP.
+- Keep `--allow-signup` **off**. Use invite links.
+- Use HTTPS (A, B or C). Passwords and tokens must not cross the internet as plain HTTP.
 - Listen on `127.0.0.1` when a proxy or tunnel is in front.
-- Built in: argon2 password hashing, login throttling (10 failures per 15 min), session tokens stored only as hashes, revoke-all-sessions on password change.
-- Server-side "Send" can reach your server's own network. If that matters, have people use the desktop app, which sends requests from their own PC.
+- Built in: argon2 password hashing, sign-in throttling (10 failures per 15 minutes), session tokens stored
+  only as hashes, all sessions signed out on a password change, an audit log for admins.
+- When someone clicks **Send** in the web app, the server sends the request, so it can reach the server's own
+  network. If that matters, have people use the desktop app, which sends requests from their own PC.
+
+## Backups
+
+Everything is in `apiferry.db` in the data folder (the `data:` line). Copy it while the server is stopped,
+or while it runs with `sqlite3 apiferry.db ".backup backup.db"`.
+
+Docker: `docker run --rm -v apiferry-data:/data -v "$PWD":/backup alpine cp /data/apiferry.db /backup/`
+(stop the container first).
 
 ## Updating
 
-Stop the server, replace the binary (or `docker compose pull && docker compose up -d`), start it again.
-The database upgrades itself. Before an upgrade that changes its layout, the server first saves a
-copy next to it (for example `apiferry.db.before-workspaces`), which you can delete once you are happy.
+- **One-line installer:** run it again.
+- **Docker Compose:** `docker compose pull && docker compose up -d`.
+- **By hand:** stop the server, replace the program, start it again.
+
+The database upgrades itself. Before an upgrade that changes its layout, the server saves a copy next to it
+(for example `apiferry.db.before-workspaces`). Delete it once you are happy.

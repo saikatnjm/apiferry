@@ -1,6 +1,6 @@
 # Apiferry Native: the plan
 
-Goal: the desktop app drawn natively in Rust (egui), so it feels like a premium Postman but uses a fraction of
+Goal: the desktop app drawn natively in Rust (egui), so it feels as familiar as Postman but uses a fraction of
 the resources. Postman's layout, names, shortcuts and workflow, in Apiferry's own look: cyan to violet, never
 Postman's logo, name-as-brand or orange. The web UI (`crates/web`) stays for browser and team access. The server
 (`crates/server`) is unchanged: the native app is one more client of its REST + WebSocket API.

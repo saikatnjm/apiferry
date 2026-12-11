@@ -1,6 +1,6 @@
 # Teams, workspaces and team updates
 
-Apiferry is organised the way Postman is, so nobody has to relearn anything:
+Apiferry is organised the way Postman is, so nobody has to learn anything new:
 
 - A **team** is a group of people.
 - A **workspace** holds collections and environments. A team can have as many workspaces as it likes.
@@ -10,15 +10,15 @@ Everything on this page is in the **Workspaces** menu at the top left.
 
 ## Workspaces
 
-| Kind | Icon | Who can open it |
-|---|---|---|
-| Personal | 👤 | Only you |
-| Team | 👥 | Everyone in the team, with their team role |
-| Private | 🔒 | The people you add to it, plus the team's admins and owners |
+| Kind | Who can open it |
+|---|---|
+| Personal | Only you |
+| Team | Everyone in the team, with their team role |
+| Private (lock icon) | The people you add to it, plus the team's admins and owners |
 
 - **New workspace:** Workspaces → **+ New workspace**, under "Personal" or under a team. Tick
   **Private** to choose who gets in.
-- **Share a personal workspace:** open it, click **👥 Share** (or Workspaces → **Workspace settings…**)
+- **Share a personal workspace:** open it, click **Share** (or Workspaces → **Workspace settings…**)
   and move it into a team. Its collections and environments come along. You can move it back later.
 - **Private workspace:** in Workspace settings, add teammates and give each one a role there.
   A role given in the workspace can be higher than the person's team role.
@@ -29,7 +29,7 @@ Everything on this page is in the **Workspaces** menu at the top left.
 
 - **Create a team:** Workspaces → **+ Create team**. You become its owner and it gets a first workspace.
   Anyone can create a team (an admin can switch that off with `APIFERRY_USERS_CREATE_TEAMS=0`).
-- **Add people by email:** Workspaces → the team's **Members & invites** (or **👥 Invite** at the top).
+- **Add people by email:** Workspaces → the team's **Members & invites** (or **Invite** at the top).
   Type an email and pick a role.
   - The email already has an account: the person is added and sees the team at once.
   - It has no account yet and you are the **server's admin**: Apiferry creates one and shows you
@@ -75,25 +75,64 @@ While an account still has a password someone else chose, it can't create API to
 When someone changes an API, the team needs to hear about it. Instead of writing in a separate
 chat channel, post it where the request is.
 
-Team updates are **off** until the server's admin switches them on: ⚙ **Settings → Team updates
+Team updates are **off** until the server's admin switches them on: **Settings → Team updates
 on this server**. Then:
 
-- **🔔** at the top opens the updates of the open workspace. Write a note and press Enter.
-- **🔔 Notify team** next to Save posts an update about the request you have open. Teammates
+- The **bell** at the top opens the updates of the open workspace. Write a note and press Enter.
+- **Notify team** next to Save posts an update about the request you have open. Teammates
   click it to open that request.
 - Unread counts show on the bell and next to each workspace in the Workspaces menu.
-- Each person chooses how to be told, in ⚙ Settings: a **system notification** when Apiferry is
+- Each person chooses how to be told, in Settings: a **system notification** when Apiferry is
   in the background, and a short **sound**. The window title also shows the unread count.
 - Updates stay inside their workspace: a private workspace's updates reach only its people.
 - You can delete your own posts; admins and owners can delete any post in their workspace.
 - AI assistants can post too, with the `notify_team` tool. See [AI / MCP](mcp.md).
 
-It is a feed for "I changed this", not a chat app: no threads, no direct messages. The newest
+It is a feed for "I changed this". To talk it over, use Team chat (below). The newest
 500 posts per workspace are kept.
+
+## Team chat (desktop app)
+
+**Chat** in the left icon bar opens your team's chat for the open workspace. The number on it is
+how many messages you haven't read yet.
+
+- **Channels**: every team workspace starts with `#general`. Editors can make more with **+**;
+  right-click a channel to rename or archive it (whoever made it, or an admin).
+- **Direct messages**: click a teammate under Direct messages. Only the two of you see them.
+- **Enter** sends, **Shift+Enter** starts a new line. Type `@` and a name to mention someone:
+  they see the message highlighted, and a banner under the bell.
+- **Attach** (the **+** next to Send) adds a request, collection or environment as a card.
+  Teammates click the card to open it.
+- On a request tab, **Save ▾ → Share in chat** opens chat with that request attached and
+  "I changed this request." ready to send.
+- Edit or delete your own messages (hover a message). Admins can delete any message in a
+  channel.
+- Viewers can chat too. Chat stays inside the workspace, like everything else in it.
+
+Chat loads only when you open it and keeps at most 200 messages of the open channel in memory;
+scroll up to load older ones. Nothing polls: messages arrive over the same live connection
+as everything else. Chat needs a team server; "This computer" has nobody to talk to.
+
+## Only on this device
+
+Some values should stay on your computer: your own token, a password, a request body with
+real customer data. On a request, click the **lock**:
+
+- on a row in **Params** or **Headers**: that one value;
+- above **Authorization** or **Body**: the whole auth or body.
+
+A locked value is never sent to the server. Teammates get the request with that value empty
+and a note that it is kept private; they can type their own, which stays on *their* computer.
+Everything else, including saved examples and mock servers, is shared as usual. Click the lock
+again to share the value with the team.
+
+Locked values live in `device-values.json` in the app's settings folder. They are not in
+exports, published docs or monitors (those run on the server), and a duplicated request
+starts without them.
 
 ## Autosave
 
-⚙ **Settings → Autosave**. Off by default, so saving works like Postman (Ctrl+S).
+**Settings → Autosave**. Off by default, so saving works like Postman (Ctrl+S).
 
 When it is on, changes to requests, collections and environments save by themselves after the
 **Autosave delay** (0.5 to 600 seconds after your last change; 2 seconds unless you change it).
@@ -103,3 +142,11 @@ When it is on, changes to requests, collections and environments save by themsel
   tells you. Your edits are kept, and only a manual Save overwrites theirs.
 - Offline, it waits and saves when the connection is back.
 - A new request that has no place yet is not autosaved: save it once into a collection first.
+
+## How sync works
+
+Every collection, folder, request and environment has a revision number. Saving sends the revision you
+started from. The server stores the change, bumps the revision and pushes it over a WebSocket to everyone who
+can open that workspace, and to nobody else. If someone saved first, you get a **Use theirs / Keep mine**
+choice instead of overwriting their work (autosave stops and asks, too). After a reconnect, the app reloads
+the workspace so nothing is missed.

@@ -53,7 +53,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 say "Downloading $ASSET"
-get "$URL/$ASSET" "$TMP/$ASSET" || die "Download failed. Is there a published release? https://github.com/$REPO/releases"
+get "$URL/$ASSET" "$TMP/$ASSET" || die "Download failed. Check your internet connection. Releases: https://github.com/$REPO/releases"
 
 # Never install a file we couldn't check.
 get "$URL/SHA256SUMS" "$TMP/SHA256SUMS" 2>/dev/null || die "Couldn't download SHA256SUMS to check the file. Nothing was installed."
@@ -81,8 +81,9 @@ else
   VER=$("$TMP/x/apiferry" --version 2>/dev/null) || die "The downloaded app can't run on this system. Build it from source: https://github.com/$REPO/blob/main/CONTRIBUTING.md"
   mkdir -p "$BIN_DIR" "$(dirname "$DESKTOP_FILE")" "$(dirname "$ICON_FILE")"
   # copy then rename: safe even while the app is open
-  cp "$TMP/x/apiferry" "$BIN_DIR/.apiferry.new" && mv -f "$BIN_DIR/.apiferry.new" "$BIN_DIR/apiferry"
-  [ -f "$TMP/x/apiferry.png" ] && cp "$TMP/x/apiferry.png" "$ICON_FILE"
+  cp "$TMP/x/apiferry" "$BIN_DIR/.apiferry.new" || { rm -f "$BIN_DIR/.apiferry.new"; die "Couldn't write to $BIN_DIR (disk full, or no permission?). Nothing was changed."; }
+  mv -f "$BIN_DIR/.apiferry.new" "$BIN_DIR/apiferry" || die "Couldn't replace $BIN_DIR/apiferry."
+  if [ -f "$TMP/x/apiferry.png" ]; then cp "$TMP/x/apiferry.png" "$ICON_FILE" || true; fi
   cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application

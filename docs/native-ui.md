@@ -40,6 +40,7 @@ changing one thing at a time. Memory and start-up: median of 3 launches on 2 cor
 | Built-in server without response compression | 17.07 MB (-0.95 MB) | not measured separately | not measured separately |
 | ...and `opt-level = "z"` | **15.82 MB** (-2.20 MB in total) | not measured separately | not measured separately |
 | Same settings, later source with more features (2026-12-11 evening) | **16.12 MB** | **82 MB** (median of 3) | **0.10 s** |
+| With team chat and per-field privacy (2026-12-12) | **16.37 MB** | **85 MB** (median of 3, see [bench/](../bench/README.md)) | **0.10 s** |
 
 Kept:
 

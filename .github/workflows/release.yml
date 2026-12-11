@@ -64,7 +64,19 @@ jobs:
             }
             const { data } = await github.rest.repos.createRelease({
               ...context.repo, tag_name: tag, name: `Apiferry ${tag}`, draft: true,
-              body: "Install guide: https://saikatnjm.github.io/apiferry/install.html",
+              body: [
+                "**Desktop app**",
+                "- Linux, macOS: `curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh`",
+                "- Windows (PowerShell): `irm https://saikatnjm.github.io/apiferry/app.ps1 | iex`",
+                "- Or download a file below: `.deb`, `.tar.gz`, `.exe` or `.dmg`.",
+                "",
+                "**Team server**",
+                "- Linux, macOS: `curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh`",
+                "- Windows (PowerShell): `irm https://saikatnjm.github.io/apiferry/install.ps1 | iex`",
+                "- Docker: `docker run -d --name apiferry -p 8080:8080 -v apiferry-data:/data ghcr.io/saikatnjm/apiferry`",
+                "",
+                "Every file is listed in `SHA256SUMS`. Full guide: https://github.com/saikatnjm/apiferry/blob/main/docs/install.md",
+              ].join("\n"),
             });
             return data.id;
 
