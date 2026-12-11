@@ -114,6 +114,32 @@ def board():
             f'<div class="vs-list">{vs("idle", "less memory at idle")}{vs("cpu", "less CPU while idle")}{vs("ready", "faster to a usable window")}</div></div></div>')
 
 
+def flow():
+    """The home page's 'how it fits together' diagram: one Rust core with what goes in on the left and
+    what it does on the right. Light pulses run along the wires (CSS only); below 760px it stacks."""
+    L = [("Import anything", "Postman · Insomnia · OpenAPI · cURL"),
+         ("Every HTTP API", "REST · GraphQL · gRPC"),
+         ("Live connections", "WebSocket · Socket.IO · MQTT")]
+    R = [("Your team, live", "self-hosted sync · roles · comments"),
+         ("pm.* scripts &amp; tests", "Postman's scripting, sandboxed"),
+         ("Built for AI", "MCP server · Claude can send requests")]
+    ys = (75, 200, 325)
+    wires = ""
+    for i, y in enumerate(ys):
+        a = f"M270 {y} C 330 {y}, 315 200, 375 200"
+        b = f"M585 200 C 645 200, 630 {y}, 690 {y}"
+        wires += (f'<path class="w" d="{a}"/><path class="p in" style="--i:{i}" pathLength="100" d="{a}"/>'
+                  f'<path class="w" d="{b}"/><path class="p out" style="--i:{i}" pathLength="100" d="{b}"/>')
+    svg = (f'<svg class="wires" viewBox="0 0 960 400" preserveAspectRatio="none" aria-hidden="true">'
+           f'<defs><linearGradient id="fw" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs>{wires}</svg>')
+
+    def card(side, i, t, sub):
+        return f'<div class="fc {side}" style="--i:{i};--y:{ys[i]}"><i class="dot"></i><b>{t}</b><span>{sub}</span></div>'
+    cards = "".join(card("l", i, t, sub) for i, (t, sub) in enumerate(L)) + "".join(card("r", i, t, sub) for i, (t, sub) in enumerate(R))
+    core = ('<div class="fcore"><span class="halo"></span>' + LOGO.replace('width="24" height="24"', 'width="64" height="64"')
+            + '<b>Apiferry</b><span>Rust · tokio · axum</span></div>')
+    return f'<div class="flow rv">{svg}{cards}{core}</div>'
+
 def race(caption):
     lanes = "".join(f'<div class="lane{" us" if us else ""}"><div class="n"><span data-f="n">{n}</span><small data-f="ver">—</small></div><div class="track"><i class="fill"></i><span class="flag">READY</span></div><div class="t" data-f="t">—</div></div>' for n, us in APPS)
     return (f'<div class="term race hud rv"><div class="tbar">{LED}<b>bench/results.jsonl</b><button class="replay" id="replay" type="button">↻ replay</button><span class="clock" id="clock">0.00 s</span></div>'
@@ -184,9 +210,12 @@ MORE = '''
   </section>'''
 
 # the home page's last section also carries the downloads and the install command
-GET_HOME_DL = ('''<div class="rv getdl">''' + downloads() + '''
+GET_HOME_DL = ('''<div class="rv getdl getcard"><span class="beam" aria-hidden="true"></span>
+      <div class="gc-h">''' + LOGO.replace('width="24" height="24"', 'width="56" height="56"') + '''<h3>Get Apiferry</h3>
+      <p class="small">Free and open source · MIT · Windows, macOS and Linux</p></div>''' + downloads() + '''
+      <div class="oneline"><p class="dl-h">Team server, one line</p>
       <pre class="cmd">curl -fsSL [[SITE_URL]]install.sh | sh</pre>
-      <p class="small">Installs the server on Linux and macOS. <a href="install.html">Windows, macOS and Docker →</a></p>
+      <p class="small">Installs the server on Linux and macOS. <a href="install.html">Windows, macOS and Docker →</a></p></div>
     </div>
     ''')
 
@@ -282,6 +311,11 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
   <section id="bench" class="first">
     ''' + board() + '''
     <p class="small machine rv" data-machine>—</p>
+  </section>
+
+  <section id="how">
+    ''' + head("how it fits together", 'One Rust core. <span class="grad">Everything plugged in.</span>') + '''
+    ''' + flow() + '''
   </section>
 
   <section id="race">
