@@ -54,6 +54,7 @@ impl Fetcher {
             timeout_ms: 20_000,
             follow_redirects: true,
             files: vec![],
+            sign: None,
             net: Default::default(),
         })
         .await?;

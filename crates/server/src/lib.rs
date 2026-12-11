@@ -10,7 +10,9 @@ mod audit;
 mod comments;
 mod db;
 mod fork;
+mod resync;
 mod roles;
+mod share;
 mod history;
 mod mcp;
 mod ws;
@@ -370,6 +372,10 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/workspaces/{wid}/my-collection-roles", get(roles::mine))
         .route("/collections/{id}/roles", get(roles::list))
         .route("/collections/{id}/fork", get(fork::info).post(fork::fork))
+        .route("/collections/{id}/spec", get(resync::info))
+        .route("/collections/{id}/share", get(share::info).post(share::create).delete(share::revoke))
+        .route("/collections/{id}/resync/preview", post(resync::preview))
+        .route("/collections/{id}/resync", post(resync::apply))
         .route("/collections/{id}/merge", get(fork::preview).post(fork::apply))
         .route("/collections/{id}/roles/{uid}", put(roles::set))
         .route("/comments/{doc}", get(comments::list).post(comments::add))
@@ -387,6 +393,9 @@ fn router(state: Arc<AppState>) -> Router {
 
     Router::new()
         .nest("/api", api)
+        // read-only collection links (no sign-in)
+        .route("/share/{token}", axum::routing::get(share::public_page))
+        .route("/share/{token}/postman.json", axum::routing::get(share::public_postman))
         // Model Context Protocol (streamable HTTP) for Claude and other LLM clients
         .route("/mcp", post(mcp::handle).get(mcp::get_not_allowed))
         .fallback(static_file)

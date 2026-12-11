@@ -72,7 +72,27 @@ pub enum Auth {
         #[serde(default)]
         access_token: String,
     },
-    /// An auth type this version can't send yet (digest, AWS, ...): kept so nothing is lost.
+    /// HTTP Digest: the engine answers the server's 401 challenge.
+    Digest {
+        #[serde(default)]
+        username: String,
+        #[serde(default)]
+        password: String,
+    },
+    /// AWS Signature Version 4, signed by the engine at send time.
+    AwsV4 {
+        #[serde(default)]
+        access_key: String,
+        #[serde(default)]
+        secret_key: String,
+        #[serde(default)]
+        session_token: String,
+        #[serde(default)]
+        region: String,
+        #[serde(default)]
+        service: String,
+    },
+    /// An auth type this version can't send yet (Hawk, NTLM, ...): kept so nothing is lost.
     Other { kind: String, raw: serde_json::Value },
 }
 
@@ -85,6 +105,8 @@ impl Auth {
             Auth::Basic { .. } => "Basic Auth",
             Auth::ApiKey { .. } => "API Key",
             Auth::OAuth2 { .. } => "OAuth 2.0",
+            Auth::Digest { .. } => "Digest Auth",
+            Auth::AwsV4 { .. } => "AWS Signature",
             Auth::Other { .. } => "Unsupported",
         }
     }
@@ -539,6 +561,16 @@ pub struct SendRequest {
     /// Proxy and certificates (Settings): sent only when set.
     #[serde(default, skip_serializing_if = "NetConfig::is_default")]
     pub net: NetConfig,
+    /// Signing the engine does when sending (Digest, AWS), with variables already resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign: Option<Sign>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Sign {
+    Digest { username: String, password: String },
+    Aws { access_key: String, secret_key: String, session_token: String, region: String, service: String },
 }
 
 /// Proxy and certificates, as in Postman's Settings > Proxy and Certificates.

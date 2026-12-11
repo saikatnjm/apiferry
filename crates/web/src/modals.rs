@@ -47,6 +47,8 @@ pub fn Modals() -> impl IntoView {
                             Modal::Audit => view! { <crate::collab::AuditDialog /> }.into_any(),
                             Modal::CollectionRoles { id } => view! { <crate::collab::CollectionRolesDialog id=id /> }.into_any(),
                             Modal::Fork { id } => view! { <crate::collab::ForkDialog id=id /> }.into_any(),
+                            Modal::Resync { id } => view! { <crate::specsync::ResyncDialog id=id /> }.into_any(),
+                            Modal::Share { id } => view! { <crate::specsync::ShareDialog id=id /> }.into_any(),
                             Modal::Merge { id, pull } => view! { <crate::collab::MergeDialog id=id pull=pull /> }.into_any(),
                             Modal::Settings => view! { <SettingsDialog /> }.into_any(),
                             Modal::Shortcuts => view! { <ShortcutsDialog /> }.into_any(),

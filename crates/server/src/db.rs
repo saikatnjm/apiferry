@@ -94,6 +94,12 @@ const SCHEMA: &str = "
        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
        role TEXT NOT NULL, PRIMARY KEY(collection_id, user_id));
     CREATE INDEX IF NOT EXISTS collection_roles_by_user ON collection_roles(user_id);
+    CREATE TABLE IF NOT EXISTS spec_links(
+       collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+       url TEXT NOT NULL, insecure INTEGER NOT NULL DEFAULT 0, synced_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS share_links(
+       collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+       token TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS forks(
        collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
        source_id TEXT NOT NULL, map TEXT NOT NULL, at INTEGER NOT NULL);

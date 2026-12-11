@@ -89,6 +89,8 @@ pub fn AuthEditor(
         Auth::Basic { .. } => "basic",
         Auth::ApiKey { .. } => "apikey",
         Auth::OAuth2 { .. } => "oauth2",
+        Auth::Digest { .. } => "digest",
+        Auth::AwsV4 { .. } => "awsv4",
         Auth::Other { .. } => "other",
     }));
     let kind = move || kind_m.get();
@@ -112,6 +114,8 @@ pub fn AuthEditor(
                 header_prefix: String::new(),
                 access_token: String::new(),
             },
+            "digest" => Auth::Digest { username: String::new(), password: String::new() },
+            "awsv4" => Auth::AwsV4 { access_key: String::new(), secret_key: String::new(), session_token: String::new(), region: String::new(), service: String::new() },
             _ => cur.clone(),
         };
         if std::mem::discriminant(&next) != std::mem::discriminant(&cur) {
@@ -140,6 +144,8 @@ pub fn AuthEditor(
                         <option value="basic">"Basic Auth"</option>
                         <option value="apikey">"API Key"</option>
                         <option value="oauth2">"OAuth 2.0"</option>
+                        <option value="digest">"Digest Auth"</option>
+                        <option value="awsv4">"AWS Signature"</option>
                         <Show when=move || kind() == "other"><option value="other">"Unsupported (kept from import)"</option></Show>
                     </select>
                 </label>
@@ -179,6 +185,26 @@ pub fn AuthEditor(
                         </label>
                     }.into_any(),
                     "oauth2" => view! { <OAuth2Editor auth=auth on_change=on_change /> }.into_any(),
+                    "digest" => view! {
+                        {field("Username", |a| if let Auth::Digest { username, .. } = a { username.clone() } else { String::new() },
+                            |a, v| if let Auth::Digest { username, .. } = a { *username = v }, false)}
+                        {field("Password", |a| if let Auth::Digest { password, .. } = a { password.clone() } else { String::new() },
+                            |a, v| if let Auth::Digest { password, .. } = a { *password = v }, true)}
+                        <p class="muted small">"Sent after the server's 401 challenge (MD5 or SHA-256, qop auth)."</p>
+                    }.into_any(),
+                    "awsv4" => view! {
+                        {field("AccessKey", |a| if let Auth::AwsV4 { access_key, .. } = a { access_key.clone() } else { String::new() },
+                            |a, v| if let Auth::AwsV4 { access_key, .. } = a { *access_key = v }, false)}
+                        {field("SecretKey", |a| if let Auth::AwsV4 { secret_key, .. } = a { secret_key.clone() } else { String::new() },
+                            |a, v| if let Auth::AwsV4 { secret_key, .. } = a { *secret_key = v }, true)}
+                        {field("AWS Region", |a| if let Auth::AwsV4 { region, .. } = a { region.clone() } else { String::new() },
+                            |a, v| if let Auth::AwsV4 { region, .. } = a { *region = v }, false)}
+                        {field("Service Name", |a| if let Auth::AwsV4 { service, .. } = a { service.clone() } else { String::new() },
+                            |a, v| if let Auth::AwsV4 { service, .. } = a { *service = v }, false)}
+                        {field("Session Token", |a| if let Auth::AwsV4 { session_token, .. } = a { session_token.clone() } else { String::new() },
+                            |a, v| if let Auth::AwsV4 { session_token, .. } = a { *session_token = v }, true)}
+                        <p class="muted small">"Signed when sent. Empty region: us-east-1; empty service: execute-api."</p>
+                    }.into_any(),
                     _ => view! { <p class="muted">{move || if let Auth::Other { kind, .. } = auth.get() { format!("\"{kind}\" auth was imported and is kept, but this version can't send it yet.") } else { String::new() }}</p> }.into_any(),
                 }}
             </div>
@@ -396,7 +422,7 @@ fn OAuth2Editor(#[prop(into)] auth: Signal<Auth>, on_change: Callback<Auth>) -> 
             let raw = format!("{}:{}", v(&client_id), v(&client_secret));
             headers.push(("Authorization".into(), format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(raw))));
         }
-        let req = SendRequest { method: "POST".into(), url, headers, body: SendBody::Form(form), insecure: false, timeout_ms: 30_000, follow_redirects: true, files: vec![], net: Default::default() };
+        let req = SendRequest { method: "POST".into(), url, headers, body: SendBody::Form(form), insecure: false, timeout_ms: 30_000, follow_redirects: true, files: vec![], net: Default::default(), sign: None };
         let mut req = req;
         let st = s.settings.get_untracked();
         req.insecure = st.insecure;

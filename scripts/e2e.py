@@ -24,13 +24,60 @@ def echo_server():
         def _any(self):
             n = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(n).decode("utf-8", "replace")
-            out = json.dumps({"body": body, "type": self.headers.get("Content-Type", ""), "path": self.path}).encode()
+            out = json.dumps({"body": body, "type": self.headers.get("Content-Type", ""), "path": self.path, "headers": dict(self.headers.items())}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.end_headers()
             self.wfile.write(out)
         do_POST = do_PUT = do_GET = _any
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{srv.server_address[1]}/echo"
+
+
+SPEC = {"v": 1}
+
+
+def spec_server():
+    """Serves an OpenAPI document whose contents the test changes (for re-sync checks)."""
+    import http.server, threading
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            paths = {"/pets": {"get": {"tags": ["pets"], "summary": "List pets"}},
+                     "/pets/{id}": {"get": {"tags": ["pets"], "summary": "Get a pet", "parameters": [{"name": "id", "in": "path", "required": True}]}}}
+            if SPEC["v"] >= 2:
+                paths["/pets"]["post"] = {"tags": ["pets"], "summary": "Add a pet", "requestBody": {"content": {"application/json": {"example": {"name": "Rex"}}}}}
+                paths["/owners"] = {"get": {"tags": ["owners"], "summary": "List owners"}}
+                paths["/pets"]["get"]["parameters"] = [{"name": "limit", "in": "query", "schema": {"type": "integer"}}]
+                del paths["/pets/{id}"]
+            doc = {"openapi": "3.0.0", "info": {"title": "Pets", "version": "1"}, "servers": [{"url": "http://pets.test/v1"}], "paths": paths}
+            out = json.dumps(doc).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.end_headers()
+            self.wfile.write(out)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{srv.server_address[1]}/openapi.json"
+
+
+def digest_server():
+    """Answers 401 with a Digest challenge, then 200 when the response hash is right (RFC 7616, MD5)."""
+    import http.server, threading, hashlib, re
+    md5 = lambda x: hashlib.md5(x.encode()).hexdigest()
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            h = self.headers.get("Authorization", "")
+            p = dict(re.findall(r'(\w+)="?([^",]*)"?', h[7:])) if h.startswith("Digest ") else {}
+            if p:
+                ha1, ha2 = md5("dee:lab:s3cret"), md5(f"GET:{p.get('uri')}")
+                want = md5(f"{ha1}:n0nce:{p.get('nc')}:{p.get('cnonce')}:auth:{ha2}")
+                if p.get("response") == want and p.get("uri") == self.path and p.get("opaque") == "op":
+                    self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"in"); return
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Digest realm="lab", qop="auth", nonce="n0nce", opaque="op"')
+            self.send_header("Content-Length", "0"); self.end_headers()
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{srv.server_address[1]}"
 
 
 def check(name, cond, extra=""):
@@ -400,6 +447,62 @@ try:
     st, r = call("POST", f"/api/collections/{fk['id']}/merge", {"dir": "merge"}, A)
     check("...and merging removes it from the source", st == 200 and "New in fork" not in {x["name"] for x in fk_items(fk_src)})
 
+    print("re-sync from a spec link")
+    spec_url = spec_server()
+    st, r = call("POST", f"/api/workspaces/{W}/import-url", {"url": spec_url}, A)
+    check("import an OpenAPI link", st == 200 and r["format"] == "OpenAPI 3", (st, r))
+    snap = call("GET", f"/api/workspaces/{W}/snapshot", tok=A)[1]
+    pets = [c for c in snap["collections"] if c["name"] == "Pets"][-1]
+    st, sl = call("GET", f"/api/collections/{pets['id']}/spec", tok=A)
+    check("...the collection remembers its spec link", sl.get("url") == spec_url, sl)
+    req = [i for i in snap["items"] if i["collection_id"] == pets["id"] and i["name"] == "Get a pet"][0]
+    req["data"]["test_script"] = "pm.test('ok', () => {})"
+    st, r = call("PUT", f"/api/items/{req['id']}", {"data": req["data"], "base_rev": req["rev"]}, A)
+    SPEC["v"] = 2
+    st, pv = call("POST", f"/api/collections/{pets['id']}/resync/preview", {}, A)
+    check("re-sync summary: new endpoints, changed ones, ones gone from the spec", st == 200 and sorted(pv["added"]) == ["GET List owners", "POST Add a pet"] and pv["changed"] == ["List pets"] and pv["missing"] == ["Get a pet"], pv)
+    st, r = call("POST", f"/api/collections/{pets['id']}/resync/preview", {}, C)
+    check("viewers can't re-sync (403)", st == 403, st)
+    st, r = call("POST", f"/api/collections/{pets['id']}/resync", {"update_changed": False}, A)
+    items = [i for i in call("GET", f"/api/workspaces/{W}/snapshot", tok=A)[1]["items"] if i["collection_id"] == pets["id"]]
+    by = {i["name"]: i for i in items}
+    check("...adds the new endpoints, into folders named like the spec's tags", st == 200 and "Add a pet" in by and "List owners" in by and {i["id"]: i for i in items}[by["List owners"]["parent_id"]]["name"] == "owners", sorted(by))
+    check("...keeps what the spec dropped", "Get a pet" in by and by["Get a pet"]["data"].get("test_script"))
+    check("...and leaves changed requests alone unless asked", not by["List pets"]["data"].get("params"), by["List pets"]["data"].get("params"))
+    st, r = call("POST", f"/api/collections/{pets['id']}/resync", {"update_changed": True}, A)
+    by = {i["name"]: i for i in call("GET", f"/api/workspaces/{W}/snapshot", tok=A)[1]["items"] if i["collection_id"] == pets["id"]}
+    check("asked to, it updates them", st == 200 and [p["key"] for p in by["List pets"]["data"]["params"]] == ["limit"] and r["added"] == [], (r, by["List pets"]["data"].get("params")))
+    st, pv = call("POST", f"/api/collections/{pets['id']}/resync/preview", {}, A)
+    check("...after which it is in step with the spec", pv["added"] == [] and pv["changed"] == [], pv)
+    st, r = call("POST", f"/api/collections/{fk_src}/resync/preview", {}, A)
+    check("a collection with no link asks for one (400)", st == 400, st)
+
+    print("read-only share links")
+    st, sec = call("POST", f"/api/collections/{pets['id']}/items", {"name": "Secret one", "data": {"kind": "request", "method": "GET", "url": "{{baseUrl}}/me",
+        "headers": [{"key": "X-Api-Key", "value": "sk-live-123456"}, {"key": "Accept", "value": "application/json"}],
+        "auth": {"type": "bearer", "token": "real-bearer-secret"}, "description": "Who am I <script>alert(1)</script>"}}, A)
+    check("(a request with secrets)", st == 200, (st, sec))
+    st, r = call("POST", f"/api/collections/{pets['id']}/share", {}, C)
+    check("viewers can't share (403)", st == 403, st)
+    st, sh = call("POST", f"/api/collections/{pets['id']}/share", {}, A)
+    tok = sh.get("token", "")
+    check("an editor makes a read-only link", st == 200 and len(tok) == 32, sh)
+    st, inf = call("GET", f"/api/collections/{pets['id']}/share", tok=C)
+    check("...everyone in the workspace sees it", inf.get("token") == tok, inf)
+    st, html = call("GET", f"/share/{tok}", raw=True)
+    html = html.decode() if isinstance(html, bytes) else html
+    check("anyone opens it without signing in", st == 200 and "Pets" in html and "List owners" in html and "Secret one" in html, st)
+    check("...secrets are hidden", "sk-live-123456" not in html and "real-bearer-secret" not in html and "application/json" in html, "leak")
+    check("...and text is escaped", "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html)
+    st, pm = call("GET", f"/share/{tok}/postman.json")
+    blob = json.dumps(pm)
+    check("the Postman download hides them too", st == 200 and pm["info"]["name"] == "Pets" and "sk-live-123456" not in blob and "real-bearer-secret" not in blob, st)
+    st, r = call("DELETE", f"/api/collections/{pets['id']}/share", tok=A)
+    st, html = call("GET", f"/share/{tok}", raw=True)
+    check("a revoked link stops working (404)", st == 404, st)
+    st, html = call("GET", "/share/not-a-token", raw=True)
+    check("made-up links: 404", st == 404, st)
+
     st, r = call("GET", "/api/admin/audit", tok=C)
     check("non-admins can't read the audit log (403)", st == 403, (st, r))
 
@@ -715,6 +818,16 @@ try:
     st, r = call("POST", "/api/send", {"method": "GET", "url": "http://api.example.invalid/via-proxy", "headers": [], "body": {"kind": "none"}, "net": {"proxy": proxy}}, A)
     got = json.loads(r.get("ok", {}).get("body", "{}") or "{}")
     check("a custom proxy carries the request", got.get("path") == "http://api.example.invalid/via-proxy", r)
+    dg = digest_server()
+    st, r = call("POST", "/api/send", {"method": "GET", "url": dg + "/secret?x=1", "headers": [], "body": {"kind": "none"}, "sign": {"type": "digest", "username": "dee", "password": "s3cret"}}, A)
+    check("Digest auth answers the server's challenge", r.get("ok", {}).get("status") == 200, r)
+    st, r = call("POST", "/api/send", {"method": "GET", "url": dg + "/secret", "headers": [], "body": {"kind": "none"}, "sign": {"type": "digest", "username": "dee", "password": "wrong"}}, A)
+    check("...and a wrong password stays 401", r.get("ok", {}).get("status") == 401, r)
+    st, r = call("POST", "/api/send", {"method": "POST", "url": echo, "headers": [["Content-Type", "application/json"]], "body": {"kind": "text", "data": "{}"},
+        "sign": {"type": "aws", "access_key": "AKIDEXAMPLE", "secret_key": "abc", "session_token": "", "region": "eu-west-1", "service": "execute-api"}}, A)
+    got = json.loads(r.get("ok", {}).get("body", "{}") or "{}")
+    hs = {k.lower(): v for k, v in (got.get("headers") or {}).items()} if isinstance(got.get("headers"), dict) else {k.lower(): v for k, v in (got.get("headers") or [])}
+    check("AWS Signature signs the request", hs.get("authorization", "").startswith("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/") and "/eu-west-1/execute-api/aws4_request" in hs.get("authorization", "") and "x-amz-date" in hs, got)
     st, r = call("POST", "/api/send", {"method": "GET", "url": echo, "headers": [], "body": {"kind": "none"}}, A)
     t = r.get("ok", {}).get("timings") or {}
     check("the response time is broken down", all(k in t for k in ("dns_ms", "wait_ms", "download_ms")), r.get("ok", {}).get("timings"))

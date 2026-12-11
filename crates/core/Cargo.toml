@@ -14,7 +14,9 @@ base64.workspace = true
 reqwest = { version = "0.12", optional = true, default-features = false, features = ["rustls-tls", "gzip", "brotli", "deflate", "multipart", "http2", "charset"] }
 serde_norway = { version = "0.9", optional = true }
 tokio = { version = "1", optional = true, features = ["time", "net"] }
+# AWS Signature (already in the build through the server)
+sha2 = { version = "0.10", optional = true }
 
 [features]
-engine = ["dep:reqwest", "dep:tokio"]
+engine = ["dep:reqwest", "dep:tokio", "dep:sha2"]
 yaml = ["dep:serde_norway"]

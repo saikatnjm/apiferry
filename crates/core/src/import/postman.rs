@@ -358,6 +358,8 @@ fn auth(a: &Value) -> Auth {
             header_prefix: g("headerPrefix"),
             access_token: g("accessToken"),
         },
+        "digest" => Auth::Digest { username: g("username"), password: g("password") },
+        "awsv4" => Auth::AwsV4 { access_key: g("accessKey"), secret_key: g("secretKey"), session_token: g("sessionToken"), region: g("region"), service: g("service") },
         other => Auth::Other { kind: other.to_string(), raw: a.clone() },
     }
 }
@@ -410,6 +412,11 @@ fn auth_out(a: &Auth) -> Option<Value> {
                 ("accessToken", access_token),
                 ("addTokenTo", "header"),
             ])
+        }),
+        Auth::Digest { username, password } => json!({ "type": "digest", "digest": p(&[("username", username), ("password", password), ("algorithm", "MD5")]) }),
+        Auth::AwsV4 { access_key, secret_key, session_token, region, service } => json!({
+            "type": "awsv4",
+            "awsv4": p(&[("accessKey", access_key), ("secretKey", secret_key), ("sessionToken", session_token), ("region", region), ("service", service)])
         }),
         Auth::Other { raw, .. } => raw.clone(),
     })

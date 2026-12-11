@@ -33,6 +33,8 @@ fn auth(a: Option<&Value>) -> Auth {
             value: g("value"),
             location: if s(a, "addTo") == "queryParams" { ApiKeyIn::Query } else { ApiKeyIn::Header },
         },
+        "digest" => Auth::Digest { username: g("username"), password: g("password") },
+        "iam" => Auth::AwsV4 { access_key: g("accessKeyId"), secret_key: g("secretAccessKey"), session_token: g("sessionToken"), region: g("region"), service: g("service") },
         "none" => Auth::None,
         "" => Auth::Inherit,
         other => Auth::Other { kind: other.into(), raw: a.clone() },

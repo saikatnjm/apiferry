@@ -265,6 +265,7 @@ mod tests {
             follow_redirects: true,
             files: vec![],
             net: Default::default(),
+            sign: None,
         }
     }
 

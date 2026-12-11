@@ -1,6 +1,6 @@
 //! Native HTTP engine (reqwest + rustls). Used by the server's proxy for the web app and
 //! directly by the desktop app, so requests to internal hosts go straight from the user's PC.
-use crate::model::{mime_for, SendBody, SendRequest, SendResponse};
+use crate::model::{mime_for, SendBody, SendRequest, SendResponse, Sign};
 use base64::Engine;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -84,38 +84,74 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
     let url = reqwest::Url::parse(&req.url).map_err(|e| format!("Invalid URL \"{}\": {e}", req.url))?;
     let dns_ms = if req.net.proxy.trim().is_empty() || req.net.proxy.trim() == "none" { dns_time(&url).await } else { 0 };
     let c = if req.net.is_default() { client(req.insecure, req.follow_redirects)? } else { custom_client(req.insecure, req.follow_redirects, &req.net)? };
-    let mut b = c.request(method, url).timeout(Duration::from_millis(req.timeout_ms.max(1000)));
-    for (k, v) in &req.headers {
-        b = b.header(k.as_str(), v.as_str());
-    }
     let decode = |d: &str| base64::engine::general_purpose::STANDARD.decode(d).map_err(|_| "A file attached to this request is damaged; choose it again.".to_string());
-    b = match req.body {
-        SendBody::None => match req.files.iter().find(|f| f.field.is_none()) {
-            Some(f) => b.body(decode(&f.data)?),
-            None => b,
-        },
-        SendBody::Text(t) => b.body(t),
-        SendBody::Form(f) => b.form(&f),
-        SendBody::Multipart(f) => {
-            let mut form = reqwest::multipart::Form::new();
-            for (k, v) in f {
-                form = form.text(k, v);
-            }
-            for file in req.files.iter() {
-                if let Some(k) = &file.field {
-                    let part = reqwest::multipart::Part::bytes(decode(&file.data)?)
-                        .file_name(file.file_name.clone())
-                        .mime_str(mime_for(&file.file_name))
-                        .map_err(|e| e.to_string())?;
-                    form = form.part(k.clone(), part);
-                }
-            }
-            b.multipart(form)
+    // a request with these extra headers (Digest asks twice; a multipart form can't be reused)
+    let make = |extra: &[(String, String)]| -> Result<reqwest::RequestBuilder, String> {
+        let mut b = c.request(method.clone(), url.clone()).timeout(Duration::from_millis(req.timeout_ms.max(1000)));
+        for (k, v) in req.headers.iter().chain(extra.iter()) {
+            b = b.header(k.as_str(), v.as_str());
         }
+        Ok(match &req.body {
+            SendBody::None => match req.files.iter().find(|f| f.field.is_none()) {
+                Some(f) => b.body(decode(&f.data)?),
+                None => b,
+            },
+            SendBody::Text(t) => b.body(t.clone()),
+            SendBody::Form(f) => b.form(f),
+            SendBody::Multipart(f) => {
+                let mut form = reqwest::multipart::Form::new();
+                for (k, v) in f {
+                    form = form.text(k.clone(), v.clone());
+                }
+                for file in req.files.iter() {
+                    if let Some(k) = &file.field {
+                        let part = reqwest::multipart::Part::bytes(decode(&file.data)?)
+                            .file_name(file.file_name.clone())
+                            .mime_str(mime_for(&file.file_name))
+                            .map_err(|e| e.to_string())?;
+                        form = form.part(k.clone(), part);
+                    }
+                }
+                b.multipart(form)
+            }
+        })
     };
+    let mut extra: Vec<(String, String)> = vec![];
+    if let Some(Sign::Aws { access_key, secret_key, session_token, region, service }) = &req.sign {
+        // the exact bytes sent; multipart boundaries are random, so those are sent unsigned
+        let body: Option<Vec<u8>> = match &req.body {
+            SendBody::None => match req.files.iter().find(|f| f.field.is_none()) {
+                Some(f) => Some(decode(&f.data)?),
+                None => Some(vec![]),
+            },
+            SendBody::Text(t) => Some(t.as_bytes().to_vec()),
+            SendBody::Form(f) => Some(form_urlencoded(f).into_bytes()),
+            SendBody::Multipart(_) => None,
+        };
+        let mut hs = req.headers.clone();
+        if matches!(req.body, SendBody::Form(_)) && !hs.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
+            hs.push(("Content-Type".into(), "application/x-www-form-urlencoded".into()));
+        }
+        let creds = crate::sign::AwsCreds { access_key, secret_key, session_token, region, service };
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        extra = crate::sign::aws_headers(method.as_str(), &url, &hs, body.as_deref(), &creds, now);
+    }
 
     let started = Instant::now();
-    let resp = b.send().await.map_err(describe)?;
+    let mut resp = make(&extra)?.send().await.map_err(describe)?;
+    if let Some(Sign::Digest { username, password }) = &req.sign {
+        let challenge = resp.headers().get_all("www-authenticate").iter().filter_map(|v| v.to_str().ok()).find(|v| v.trim_start().to_ascii_lowercase().starts_with("digest")).map(String::from);
+        if let (401, Some(ch)) = (resp.status().as_u16(), challenge) {
+            let uri = match url.query() {
+                Some(q) => format!("{}?{q}", url.path()),
+                None => url.path().to_string(),
+            };
+            let cnonce = format!("{:016x}", started.elapsed().as_nanos() as u64 ^ (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7)));
+            if let Some(h) = crate::sign::digest_authorization(&ch, method.as_str(), &uri, username, password, &cnonce) {
+                resp = make(&[("Authorization".into(), h)])?.send().await.map_err(describe)?;
+            }
+        }
+    }
     let wait_ms = started.elapsed().as_millis() as u64;
     let status = resp.status();
     let headers: Vec<(String, String)> = resp
@@ -148,6 +184,20 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
         time_ms,
         timings,
     })
+}
+
+/// A form body as reqwest sends it (for signing).
+fn form_urlencoded(f: &[(String, String)]) -> String {
+    let enc = |s: &str| -> String {
+        s.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => (b as char).to_string(),
+                b' ' => "+".to_string(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect()
+    };
+    f.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect::<Vec<_>>().join("&")
 }
 
 fn describe(e: reqwest::Error) -> String {

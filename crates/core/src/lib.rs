@@ -12,3 +12,5 @@ pub mod jsonpath;
 pub use model::*;
 #[cfg(feature = "engine")]
 pub mod engine;
+#[cfg(feature = "engine")]
+pub mod sign;

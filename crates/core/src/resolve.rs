@@ -392,6 +392,7 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         .map(|h| (vars.apply(h.key.trim()), vars.apply(&h.value)))
         .collect();
 
+    let mut sign = None;
     match auth {
         Auth::Bearer { token } => {
             if !has_header(&headers, "authorization") {
@@ -403,6 +404,23 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
             if !t.is_empty() && !has_header(&headers, "authorization") {
                 let p = if header_prefix.trim().is_empty() { "Bearer".to_string() } else { vars.apply(header_prefix.trim()) };
                 headers.push(("Authorization".into(), format!("{p} {t}")));
+            }
+        }
+        Auth::Digest { username, password } => {
+            if !has_header(&headers, "authorization") {
+                sign = Some(Sign::Digest { username: vars.apply(username), password: vars.apply(password) });
+            }
+        }
+        Auth::AwsV4 { access_key, secret_key, session_token, region, service } => {
+            if !has_header(&headers, "authorization") {
+                let or = |v: String, d: &str| if v.trim().is_empty() { d.to_string() } else { v.trim().to_string() };
+                sign = Some(Sign::Aws {
+                    access_key: vars.apply(access_key).trim().into(),
+                    secret_key: vars.apply(secret_key).trim().into(),
+                    session_token: vars.apply(session_token).trim().into(),
+                    region: or(vars.apply(region), "us-east-1"),
+                    service: or(vars.apply(service), "execute-api"),
+                });
             }
         }
         Auth::Basic { username, password } => {
@@ -508,6 +526,7 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         follow_redirects: req.settings.follow_redirects.unwrap_or(true),
         files,
         net: Default::default(),
+        sign,
     }
 }
 

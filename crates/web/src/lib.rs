@@ -3,6 +3,7 @@
 mod api;
 mod app;
 mod collab;
+mod specsync;
 mod editors;
 mod icons;
 mod modals;

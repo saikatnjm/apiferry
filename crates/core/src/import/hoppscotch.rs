@@ -72,6 +72,8 @@ fn auth(a: Option<&Value>) -> Auth {
         "none" => Auth::None,
         "bearer" => Auth::Bearer { token: g("token") },
         "basic" => Auth::Basic { username: g("username"), password: g("password") },
+        "digest" => Auth::Digest { username: g("username"), password: g("password") },
+        "aws-signature" => Auth::AwsV4 { access_key: g("accessKey"), secret_key: g("secretKey"), session_token: g("serviceToken"), region: g("region"), service: g("serviceName") },
         "api-key" => Auth::ApiKey {
             key: g("key"),
             value: g("value"),

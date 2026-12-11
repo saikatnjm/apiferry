@@ -231,7 +231,11 @@ fn CollectionNode(id: String) -> impl IntoView {
                 ("-", cb(|| {}), false),
                 ("Rename", { let id = id.clone(); cb(move || s.modal.set(Some(Modal::Rename { kind: "collection", id: id.clone(), name: s.collection(&id).map(|c| c.name).unwrap_or_default() }))) }, false),
                 ("Duplicate", { let id = id.clone(); cb(move || s.duplicate_collection(&id)) }, false),
+                ("Re-sync from API spec", { let id = id.clone(); cb(move || s.modal.set(Some(Modal::Resync { id: id.clone() }))) }, false),
             ]);
+        }
+        if !crate::api::is_local() {
+            entries.push(("Share read-only link", { let id = id.clone(); cb(move || s.modal.set(Some(Modal::Share { id: id.clone() }))) }, false));
         }
         entries.push(("Create a fork", { let id = id.clone(); cb(move || s.modal.set(Some(Modal::Fork { id: id.clone() }))) }, false));
         entries.push(("Run collection", { let id = id.clone(); cb(move || s.open_runner(&id, None)) }, false));

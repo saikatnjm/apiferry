@@ -458,6 +458,8 @@ const AUDIT_KINDS: &[(&str, &str)] = &[
     ("token.create", "API tokens made"),
     ("token.delete", "API tokens revoked"),
     ("collection.role", "Collection roles"),
+    ("share.create", "Read-only links made"),
+    ("share.revoke", "Read-only links revoked"),
     ("server.settings", "Server settings"),
     ("server.setup", "Server set up"),
 ];

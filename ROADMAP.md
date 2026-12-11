@@ -10,7 +10,7 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [x] **One-click downloads:** modern Windows / macOS / Linux buttons on the site that download the
       right installer straight from the latest published release (stable asset names).
 - [x] Re-tag v0.1.0 to the latest code and publish the release (done 2026-12-08).
-- [ ] First-run screen: browsers autofill the username into the Setup code field. Mark it
+- [x] First-run screen: no setup code on the server PC itself; the code stays the same across restarts (data/setup-code.txt). Browsers autofill the username into the Setup code field. Mark it
       `autocomplete="one-time-code"` and move it below Name/Email; say where the code is (console, or
       `journalctl --user -u apiferry | grep "Setup code"` with --service).
 
@@ -33,7 +33,7 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
       `swagger-config`, `swagger-initializer.js`, ...)
 - [x] OpenAPI / Swagger **YAML**
 - [x] Insomnia v5 YAML, HAR files
-- [ ] **Re-sync a collection from its spec link** (keeps your saved examples, adds new endpoints)
+- [x] **Re-sync a collection from its spec link** (keeps your saved examples, adds new endpoints)
 - [ ] Apidog: import its Postman / OpenAPI export (documented how-to)
 - [x] cURL import (paste a `curl` command into the URL bar, like Postman)
 
@@ -75,17 +75,19 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [x] Team updates: a per-workspace "what I changed" feed with a **Notify team** button on each
       request, unread counts, system notification and sound; off until an admin switches it on
 - [x] Autosave with a delay you choose (never overwrites a teammate's newer version)
-- [ ] Activity feed (who changed what), version history per request with restore
-- [ ] Comments on requests
-- [ ] Fork / merge a collection, share a read-only link
-- [ ] Roles per collection
-- [ ] Audit log for admins
+- [x] Activity feed (who changed what), version history per request with restore
+- [x] Comments on requests
+- [x] Fork / merge a collection, share a read-only link (/share/{token}: docs page + Postman download, secrets hidden)
+- [x] Roles per collection
+- [x] Audit log for admins
+- [x] Digest and AWS Signature v4 auth (signed by the engine; Postman, Insomnia and Hoppscotch import/export)
 
 ### Collaboration plan (lightweight)
 Rules for every phase: no new libraries; one small SQLite table each; panels load their data
 only when opened (nothing added to the workspace snapshot or startup); live updates reuse the
 existing WebSocket events. Budget: under ~80 KB more WebAssembly for all five phases.
 Result: +58 KB gzipped (823 → 881 KB; +169 KB before compression).
+Re-sync, read-only links, Digest and AWS auth: +12 KB more (881 → 893 KB gzipped).
 
 1. **History and activity (done).** A `versions` table filled where documents are saved. Edits by
    the same person within 10 minutes fold into one version; at most 50 versions per document.

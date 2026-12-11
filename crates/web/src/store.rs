@@ -202,6 +202,8 @@ pub enum Modal {
     CollectionRoles { id: String },
     Fork { id: String },
     Merge { id: String, pull: bool },
+    Resync { id: String },
+    Share { id: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -1551,7 +1551,7 @@ pub struct ImportBody {
 pub async fn import(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Json(b): Json<ImportBody>) -> ApiResult<Value> {
     need_edit(&st, &wid, &u)?;
     let result = apiferry_core::import::import_any(&b.text).map_err(ApiError::bad)?;
-    let summary = store_import(&st, &wid, &u, &result)?;
+    let (summary, _) = store_import(&st, &wid, &u, &result)?;
     Ok(Json(json!({ "format": result.format, "imported": summary, "warnings": result.warnings })))
 }
 
@@ -1568,15 +1568,21 @@ pub async fn import_url(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<Str
     let r = apiferry_core::import::remote::import_url(&b.url, b.insecure).await.map_err(ApiError::bad)?;
     // the fetch can take a while: this person may have lost the workspace meanwhile
     need_edit(&st, &wid, &u)?;
-    let summary = store_import(&st, &wid, &u, &r.result)?;
+    let (summary, ids) = store_import(&st, &wid, &u, &r.result)?;
+    // remember where an API definition came from, so the collection can be re-synced
+    if ids.len() == 1 && matches!(r.result.format, "OpenAPI 3" | "Swagger 2.0") {
+        crate::resync::save_link(&st.conn(), &ids[0], b.url.trim(), b.insecure)?;
+    }
     Ok(Json(json!({ "format": r.result.format, "imported": summary, "sources": r.sources, "warnings": r.result.warnings })))
 }
 
-fn store_import(st: &AppState, wid: &str, u: &User, result: &apiferry_core::import::ImportResult) -> Result<Vec<Value>, ApiError> {
+fn store_import(st: &AppState, wid: &str, u: &User, result: &apiferry_core::import::ImportResult) -> Result<(Vec<Value>, Vec<String>), ApiError> {
     let mut summary = vec![];
+    let mut ids = vec![];
     for imp in &result.collections {
         let (col, items) = db::insert_imported(&st.conn(), wid, imp, &u.name)?;
         summary.push(json!({ "kind": "collection", "name": col.name, "requests": imp.request_count() }));
+        ids.push(col.id.clone());
         st.emit(Event::CollectionImported { workspace_id: wid.to_string(), collection: col, items });
     }
     for e in &result.environments {
@@ -1593,7 +1599,7 @@ fn store_import(st: &AppState, wid: &str, u: &User, result: &apiferry_core::impo
         summary.push(json!({ "kind": "environment", "name": env.name }));
         st.emit(Event::EnvironmentUpserted { workspace_id: wid.to_string(), environment: env });
     }
-    Ok(summary)
+    Ok((summary, ids))
 }
 
 pub async fn export_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
@@ -1624,7 +1630,7 @@ pub async fn send(AuthUser(_u): AuthUser, Json(req): Json<SendRequest>) -> Respo
 
 // ---------------- personal API tokens (MCP clients, scripts) ----------------
 
-fn random_hex(bytes: usize) -> Result<String, ApiError> {
+pub(crate) fn random_hex(bytes: usize) -> Result<String, ApiError> {
     let mut b = vec![0u8; bytes];
     getrandom::getrandom(&mut b).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "random"))?;
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
