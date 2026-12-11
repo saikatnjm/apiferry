@@ -1,0 +1,30 @@
+# The native desktop app (crates/native, its own workspace): format, lint, test and build.
+name: native
+on:
+  push:
+    branches: [main]
+    paths: ["crates/native/**", "crates/core/**", "crates/server/**", ".github/workflows/native.yml"]
+  pull_request:
+    paths: ["crates/native/**", "crates/core/**", "crates/server/**", ".github/workflows/native.yml"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: crates/native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/native
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release
+      - name: Binary size
+        run: ls -l target/release/apiferry-native | awk '{printf "apiferry-native: %.1f MB\n", $5/1048576}' >> "$GITHUB_STEP_SUMMARY"

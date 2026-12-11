@@ -1,0 +1,2 @@
+# Formatting for crates/native (run `cargo fmt`). Lines up to 140 columns, like the rest of the repo.
+max_width = 140

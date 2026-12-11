@@ -47,6 +47,18 @@ Rules: no emoji in the UI (icons only); keep the console ASCII sloth + coffee li
 no new crates except eframe/egui and rquickjs, plus ones already in the root Cargo.lock; every network
 call goes through Net; no busy loops, polling or timers that repaint while idle.
 
+## Lightweight rules (from the user: as light as possible, never at the cost of a feature or a bug)
+
+- No dependency or crate feature unless a feature needs it; default-features off; audit `cargo tree -d`
+  for duplicate versions before each release.
+- Nothing runs while idle: no timers, polling or repaint loops. One lazily-built tokio runtime (max 2 workers).
+  The QuickJS runtime is created only when a script exists and dropped after the run.
+- Derived data is cached (pretty JSON, highlighted layouts). Big text is rendered by visible rows only.
+  A closed tab frees its response.
+- Release profile is measured, not guessed: opt-level "s" vs "z" compared on size, memory and speed.
+  Embedded fonts vs system fonts decided by measurement.
+- Plain, everyday words in the UI. No jargon.
+
 ## Rust flavour (part of the brand, not decoration)
 
 Developers pick tools "rewritten in Rust" (uv, Ruff, Zed, Codex); Rust has been the most admired language in the
