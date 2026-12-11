@@ -1135,7 +1135,7 @@ impl Store {
             Some("auth_failed") => return on_unauthorized(),
             _ => {}
         }
-        let Ok(ev) = serde_json::from_value::<Event>(v) else { return };
+        let Ok(ev) = apiferry_core::de::from_value::<Event>(v) else { return };
         // these concern every workspace, not just the open one
         let ev = match ev {
             Event::TeamsChanged { .. } => return self.refresh_me(),
@@ -2246,6 +2246,11 @@ impl Store {
     /// Save a request tab, then call `done` (true once the server has it). `auto`: nobody
     /// pressed Save, so an error says what it was about.
     fn save_then(&self, tab: Tab, force: bool, auto: bool, done: impl FnOnce(bool) + 'static) {
+        self.save_then_boxed(tab, force, auto, Box::new(done))
+    }
+
+    /// One copy of the saving code for every caller (`done` boxed).
+    fn save_then_boxed(&self, tab: Tab, force: bool, auto: bool, done: Box<dyn FnOnce(bool)>) {
         match tab.kind.get_value() {
             TabKind::Request => {}
             _ => return done(false),
@@ -2283,7 +2288,7 @@ impl Store {
                 }
                 Err(e) if e.status == 409 => {
                     // we missed their version: take it in, then let the user choose
-                    if let Some(cur) = e.body.get("current").and_then(|c| serde_json::from_value::<Item>(c.clone()).ok()) {
+                    if let Some(cur) = e.body.get("current").and_then(|c| apiferry_core::de::from_value::<Item>(c.clone()).ok()) {
                         let by = cur.updated_by.clone();
                         s.items.update(|is| {
                             if let Some(i) = is.iter_mut().find(|i| i.id == cur.id) {

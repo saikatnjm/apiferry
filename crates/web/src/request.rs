@@ -746,7 +746,7 @@ fn save_doc<T: Doc>(id: &str, mut body: serde_json::Value, auto: bool, done: imp
                 true
             }
             Err(e) if e.status == 409 => {
-                let cur = e.body.get("current").and_then(|c| serde_json::from_value::<T>(c.clone()).ok());
+                let cur = e.body.get("current").and_then(|c| apiferry_core::de::from_value::<T>(c.clone()).ok());
                 let by = cur.as_ref().map(|c| c.by().to_string()).filter(|b| !b.is_empty()).unwrap_or_else(|| "Someone".into());
                 // their version is known now: the next Save is a choice to overwrite it
                 doc(&key, |d| (d.base, d.conflict) = (cur.as_ref().map(|c| c.rev()).unwrap_or(d.base), true));

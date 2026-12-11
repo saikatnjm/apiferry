@@ -1,0 +1,57 @@
+# Tests on every push to main and every pull request: unit tests, the web app's size budget,
+# and the end-to-end checks (scripts/e2e.py) against a freshly built server.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WASM_BINDGEN: "0.2.130"
+  CARGO_BUILD_JOBS: "4"   # .cargo/config.toml keeps local builds to 1 job; CI runners can take more
+  BUDGET_BROTLI: "600000" # the web app as the server sends it (ROADMAP.md, performance budget)
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4   # the gRPC test service and script sandbox run in Node.js
+        with: { node-version: 22 }
+      - run: cargo install wasm-bindgen-cli --version ${{ env.WASM_BINDGEN }} --locked
+      # wasm-opt: pinned and checksum-verified, as in the release workflow
+      - name: Install wasm-opt (binaryen) and brotli
+        run: |
+          V=version_123
+          curl -fsSL -o /tmp/binaryen.tar.gz "https://github.com/WebAssembly/binaryen/releases/download/$V/binaryen-$V-x86_64-linux.tar.gz"
+          echo "e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe  /tmp/binaryen.tar.gz" | sha256sum -c -
+          tar xzf /tmp/binaryen.tar.gz -C /tmp
+          echo "/tmp/binaryen-$V/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y --no-install-recommends brotli
+      - run: cargo test -p apiferry-core
+      - run: cargo test -p apiferry-server
+      - run: ./scripts/build-web.sh
+        env:
+          REQUIRE_WASM_OPT: "1"
+          BINARYEN_CORES: "4"
+      - name: Web app size budget
+        run: |
+          size=$(brotli -q 11 -w 22 -c crates/server/web-dist/app-*.wasm | wc -c)
+          echo "web app: $size bytes Brotli (budget $BUDGET_BROTLI)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$size" -gt "$BUDGET_BROTLI" ]; then echo "::error::The web app is over its size budget: $size > $BUDGET_BROTLI bytes"; exit 1; fi
+      - run: cargo build --release -p apiferry-server
+      - name: End-to-end checks
+        run: python3 scripts/e2e.py target/release/apiferry-server

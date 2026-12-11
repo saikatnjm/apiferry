@@ -761,9 +761,33 @@ try:
     check("anyone opens it without signing in", st == 200 and "Pets" in html and "List owners" in html and "Secret one" in html, st)
     check("...secrets are hidden", "sk-live-123456" not in html and "real-bearer-secret" not in html and "application/json" in html, "leak")
     check("...and text is escaped", "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html)
+    print("published API documentation")
+    check("...descriptions are Markdown, still escaped", "&lt;script&gt;" in html and "<script>alert" not in html)
+    check("...each request has code samples", 'data-lang="curl"' in html and 'data-lang="python"' in html and "Bearer &lt;token&gt;" in html, "samples")
+    st, denv = call("POST", f"/api/workspaces/{W}/environments", {"name": "Docs env", "variables": [
+        {"key": "baseUrl", "value": "https://api.pets.test/v1", "enabled": True},
+        {"key": "token", "value": "env-secret-777", "enabled": True},
+        {"key": "otherUrl", "value": "https://hidden.pets.test", "enabled": True, "secret": True}]}, A)
+    st, sh2 = call("POST", f"/api/collections/{pets['id']}/share", {"environment_id": denv["id"]}, A)
+    check("publishing with an environment keeps the same link", st == 200 and sh2.get("token") == tok and sh2.get("environment_id") == denv["id"], sh2)
+    st, inf = call("GET", f"/api/collections/{pets['id']}/share", tok=C)
+    check("...and says which environment", inf.get("environment_id") == denv["id"], inf)
+    st, html = call("GET", f"/share/{tok}", raw=True)
+    html = html.decode() if isinstance(html, bytes) else html
+    check("...its web addresses fill in {{baseUrl}}", "https://api.pets.test/v1/me" in html, "no baseUrl")
+    check("...other values and secret ones never show", "env-secret-777" not in html and "hidden.pets.test" not in html, "leak")
+    st, other_env = call("POST", f"/api/workspaces/{mine}/environments", {"name": "Elsewhere"}, A)
+    st, r = call("POST", f"/api/collections/{pets['id']}/share", {"environment_id": other_env["id"]}, A)
+    check("an environment from another workspace is refused (400)", st == 400, (st, r))
+    st, ak = call("POST", f"/api/collections/{pets['id']}/items", {"name": "Key auth", "data": {"kind": "request", "method": "GET", "url": "{{baseUrl}}/k",
+        "auth": {"type": "apikey", "key": "X-Pets-Key", "value": "pk-999", "in": "header"}, "description": "## Notes\n\n**Needs** a key."}}, A)
+    st, html = call("GET", f"/share/{tok}", raw=True)
+    html = html.decode() if isinstance(html, bytes) else html
+    check("API-key auth shows its header name, not its value", "X-Pets-Key" in html and "&lt;api key&gt;" in html and "pk-999" not in html, "apikey")
+    check("...and Markdown becomes headings and bold", "<h5>Notes</h5>" in html and "<strong>Needs</strong>" in html, "md")
     st, pm = call("GET", f"/share/{tok}/postman.json")
     blob = json.dumps(pm)
-    check("the Postman download hides them too", st == 200 and pm["info"]["name"] == "Pets" and "sk-live-123456" not in blob and "real-bearer-secret" not in blob, st)
+    check("the Postman download hides them too", st == 200 and pm["info"]["name"] == "Pets" and "sk-live-123456" not in blob and "real-bearer-secret" not in blob and "pk-999" not in blob, st)
     st, r = call("DELETE", f"/api/collections/{pets['id']}/share", tok=A)
     st, html = call("GET", f"/share/{tok}", raw=True)
     check("a revoked link stops working (404)", st == 404, st)

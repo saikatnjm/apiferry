@@ -14,6 +14,7 @@ mod grpc;
 mod resync;
 mod roles;
 pub mod runner;
+mod md;
 mod share;
 mod mock;
 mod monitors;

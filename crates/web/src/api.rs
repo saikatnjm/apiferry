@@ -105,12 +105,14 @@ fn auth(b: RequestBuilder) -> RequestBuilder {
     }
 }
 
-async fn finish<T: DeserializeOwned>(r: Result<gloo_net::http::Response, gloo_net::Error>) -> Res<T> {
+/// The status and text of a successful answer, or the error. Not generic: one copy for every
+/// call; only the small parse step below is made per response type.
+async fn finish_text(r: Result<gloo_net::http::Response, gloo_net::Error>) -> Res<(u16, String)> {
     let r = r.map_err(|e| ApiErr { status: 0, msg: format!("Can't reach the server ({e})"), body: Value::Null })?;
     let status = r.status();
     let text = r.text().await.unwrap_or_default();
     if (200..300).contains(&status) {
-        apiferry_core::de::from_json(if text.trim().is_empty() { "null" } else { &text }).map_err(|e| ApiErr { status, msg: format!("Unexpected response: {e}"), body: Value::Null })
+        Ok((status, text))
     } else {
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let msg = body.get("error").and_then(|e| e.as_str()).map(|s| s.to_string()).unwrap_or_else(|| format!("Server error {status}"));
@@ -121,29 +123,37 @@ async fn finish<T: DeserializeOwned>(r: Result<gloo_net::http::Response, gloo_ne
     }
 }
 
-pub async fn get<T: DeserializeOwned>(path: &str) -> Res<T> {
-    finish(auth(Request::get(&url(path))).send().await).await
+fn parse<T: DeserializeOwned>((status, text): (u16, String)) -> Res<T> {
+    apiferry_core::de::from_json(if text.trim().is_empty() { "null" } else { &text }).map_err(|e| ApiErr { status, msg: format!("Unexpected response: {e}"), body: Value::Null })
 }
 
-async fn with_body<T: DeserializeOwned>(b: RequestBuilder, body: &impl Serialize) -> Res<T> {
-    let json = serde_json::to_string(body).unwrap_or_default();
-    let req = auth(b).header("Content-Type", "application/json").body(json);
-    match req {
-        Ok(r) => finish(r.send().await).await,
+async fn get_text(path: &str) -> Res<(u16, String)> {
+    finish_text(auth(Request::get(&url(path))).send().await).await
+}
+
+pub async fn get<T: DeserializeOwned>(path: &str) -> Res<T> {
+    parse(get_text(path).await?)
+}
+
+async fn body_text(b: RequestBuilder, json: String) -> Res<(u16, String)> {
+    match auth(b).header("Content-Type", "application/json").body(json) {
+        Ok(r) => finish_text(r.send().await).await,
         Err(e) => Err(ApiErr { status: 0, msg: e.to_string(), body: Value::Null }),
     }
 }
 
 pub async fn post<T: DeserializeOwned>(path: &str, body: &impl Serialize) -> Res<T> {
-    with_body(Request::post(&url(path)), body).await
+    let json = serde_json::to_string(body).unwrap_or_default();
+    parse(body_text(Request::post(&url(path)), json).await?)
 }
 
 pub async fn put<T: DeserializeOwned>(path: &str, body: &impl Serialize) -> Res<T> {
-    with_body(Request::put(&url(path)), body).await
+    let json = serde_json::to_string(body).unwrap_or_default();
+    parse(body_text(Request::put(&url(path)), json).await?)
 }
 
 pub async fn del(path: &str) -> Res<Value> {
-    finish(auth(Request::delete(&url(path))).send().await).await
+    parse(finish_text(auth(Request::delete(&url(path))).send().await).await?)
 }
 
 // ---------- sending a request ----------
