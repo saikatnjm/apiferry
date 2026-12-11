@@ -1,0 +1,659 @@
+//! The left side (port of crates/web/src/sidebar.rs): the icon rail (Collections, Environments,
+//! History) and the panel next to it, with its "+" and "..." buttons, a filter box, the
+//! collection tree (folders, method badges, right-click menus, drag and drop), the
+//! environment list and the request history.
+use crate::state::{now_ms, ConfirmAction, Modal, Panel, State};
+use crate::theme::{self, p};
+use crate::ui;
+use apiferry_core::ItemData;
+use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, Rect, Response, RichText, Sense, Stroke, Ui};
+use std::collections::HashSet;
+
+/// Something the person did in the sidebar; done after drawing.
+enum Act {
+    Open(String, bool),
+    Toggle(String),
+    Move {
+        id: String,
+        collection: String,
+        parent: Option<String>,
+        before: Option<String>,
+    },
+    AddRequest(String, Option<String>),
+    AddFolder(String, Option<String>),
+    Rename(&'static str, String, String),
+    Duplicate(String),
+    DuplicateCollection(String),
+    Export(&'static str, String, String),
+    Delete(ConfirmAction, String, String),
+    Run,
+    NewCollection,
+    NewEnv,
+    OpenEnv(String),
+    SetEnv(Option<String>),
+    OpenHistory(usize),
+    ClearHistory,
+}
+
+/// Dragged sidebar item (its id).
+#[derive(Clone)]
+struct DragItem(String);
+
+/// The narrow icon column on the far left.
+pub fn rail(ui: &mut Ui, st: &mut State) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(8.0);
+        for (panel, icon, label) in [
+            (Panel::Collections, "collection", "Collections"),
+            (Panel::Environments, "env", "Environments"),
+            (Panel::History, "history", "History"),
+        ] {
+            let on = st.panel == panel && !st.settings.sidebar_hidden;
+            let (rect, resp) = ui.allocate_exact_size(vec2(theme::RAIL_W - 6.0, 50.0), Sense::click());
+            if on || resp.hovered() {
+                ui.painter().rect_filled(
+                    rect.shrink2(vec2(4.0, 2.0)),
+                    CornerRadius::same(theme::RADIUS),
+                    if on { p().raised } else { p().surface },
+                );
+            }
+            if on {
+                ui.painter().rect_filled(
+                    Rect::from_min_size(pos2(rect.min.x, rect.min.y + 12.0), vec2(2.0, 26.0)),
+                    1.0,
+                    p().accent,
+                );
+            }
+            let color = if on { p().accent } else { p().text_weak };
+            ui::icon_at(
+                ui,
+                icon,
+                Rect::from_center_size(pos2(rect.center().x, rect.min.y + 18.0), vec2(18.0, 18.0)),
+                color,
+            );
+            ui.painter().text(
+                pos2(rect.center().x, rect.min.y + 38.0),
+                Align2::CENTER_CENTER,
+                label,
+                theme::body(9.5),
+                color,
+            );
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if st.panel == panel {
+                    st.settings.sidebar_hidden = !st.settings.sidebar_hidden;
+                } else {
+                    st.panel = panel;
+                    st.settings.sidebar_hidden = false;
+                }
+                st.settings.save();
+            }
+        }
+    });
+}
+
+/// The panel: title row, filter, and the list of the chosen kind.
+pub fn panel(ui: &mut Ui, st: &mut State) {
+    let mut acts = vec![];
+    title_row(ui, st, &mut acts);
+    ui.add_space(4.0);
+    ui.add(
+        egui::TextEdit::singleline(&mut st.filter)
+            .hint_text(match st.panel {
+                Panel::Collections => "Search collections",
+                Panel::Environments => "Search environments",
+                Panel::History => "Search history",
+            })
+            .desired_width(f32::INFINITY),
+    );
+    ui.add_space(6.0);
+    egui::ScrollArea::vertical()
+        .id_salt("side-scroll")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            match st.panel {
+                Panel::Collections => collections(ui, st, &mut acts),
+                Panel::Environments => environments(ui, st, &mut acts),
+                Panel::History => history(ui, st, &mut acts),
+            }
+        });
+    for a in acts {
+        run(st, a);
+    }
+}
+
+fn title_row(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(28.0);
+        let title = match st.panel {
+            Panel::Collections => "Collections",
+            Panel::Environments => "Environments",
+            Panel::History => "History",
+        };
+        ui.label(RichText::new(title).color(p().text).strong());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let more = ui::icon_button(ui, "more", "More");
+            egui::Popup::menu(&more).show(|ui| match st.panel {
+                Panel::History => {
+                    if ui::menu_item(ui, "trash", "Clear all history") {
+                        acts.push(Act::ClearHistory);
+                    }
+                }
+                Panel::Collections => {
+                    if ui::menu_item(ui, "plus", "New collection") {
+                        acts.push(Act::NewCollection);
+                    }
+                }
+                Panel::Environments => {
+                    if ui::menu_item(ui, "plus", "New environment") {
+                        acts.push(Act::NewEnv);
+                    }
+                    if st.active_env.is_some() && ui::menu_item(ui, "close", "Use no environment") {
+                        acts.push(Act::SetEnv(None));
+                    }
+                }
+            });
+            if st.panel != Panel::History
+                && ui::icon_button(
+                    ui,
+                    "plus",
+                    if st.panel == Panel::Collections {
+                        "New collection"
+                    } else {
+                        "New environment"
+                    },
+                )
+                .clicked()
+            {
+                acts.push(if st.panel == Panel::Collections {
+                    Act::NewCollection
+                } else {
+                    Act::NewEnv
+                });
+            }
+        });
+    });
+}
+
+/// A full-width row; returns its rect and response. Painted background: selected or hovered.
+fn row(ui: &mut Ui, selected: bool, drag: bool) -> (Rect, Response) {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, theme::ROW_H), if drag { Sense::click_and_drag() } else { Sense::click() });
+    if selected {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(theme::RADIUS_SM), theme::alpha(p().accent, 0.14));
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_SM), p().raised);
+    }
+    (rect, resp)
+}
+
+fn row_text(ui: &Ui, rect: Rect, x: f32, text: &str, color: Color32, italic: bool) {
+    let mut font = theme::body(13.0);
+    if italic {
+        font.size = 12.5;
+    }
+    let clip = Rect::from_min_max(pos2(x, rect.min.y), pos2(rect.max.x - 28.0, rect.max.y));
+    ui.painter()
+        .with_clip_rect(clip)
+        .text(pos2(x, rect.center().y), Align2::LEFT_CENTER, text, font, color);
+}
+
+fn chevron(ui: &Ui, x: f32, rect: Rect, open: bool) {
+    ui::icon_at(
+        ui,
+        if open { "chevron-down" } else { "chevron-right" },
+        Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(12.0, 12.0)),
+        p().text_faint,
+    );
+}
+
+/// The "..." button that appears on a hovered row; it opens the same menu as a right click.
+fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, show: bool) -> Option<Response> {
+    let r = Rect::from_center_size(pos2(rect.max.x - 14.0, rect.center().y), vec2(22.0, 20.0));
+    let resp = ui.interact(r, id, Sense::click());
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+    if show || open || resp.hovered() {
+        if resp.hovered() {
+            ui.painter().rect_filled(r, CornerRadius::same(theme::RADIUS_SM), p().border);
+        }
+        ui::icon_at(ui, "more", r.shrink(3.0), p().text_weak);
+        return Some(resp);
+    }
+    None
+}
+
+/// Requests whose name or URL matches the filter, with their folders and collections.
+fn visible_ids(st: &State) -> Option<HashSet<String>> {
+    let q = st.filter.trim().to_lowercase();
+    if q.is_empty() {
+        return None;
+    }
+    let mut set = HashSet::new();
+    for c in &st.collections {
+        if c.name.to_lowercase().contains(&q) {
+            set.insert(c.id.clone());
+        }
+    }
+    for it in &st.items {
+        let url = match &it.data {
+            ItemData::Request(r) => r.url.to_lowercase(),
+            ItemData::Folder(_) => String::new(),
+        };
+        if it.name.to_lowercase().contains(&q) || url.contains(&q) || set.contains(&it.collection_id) {
+            set.insert(it.id.clone());
+            set.insert(it.collection_id.clone());
+            let mut cur = it.parent_id.clone();
+            while let Some(pid) = cur {
+                if !set.insert(pid.clone()) {
+                    break;
+                }
+                cur = st.item(&pid).and_then(|i| i.parent_id.clone());
+            }
+        }
+    }
+    Some(set)
+}
+
+fn collections(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
+    if st.collections.is_empty() {
+        if st.loading {
+            ui.add_space(20.0);
+            ui.vertical_centered(|ui| ui.add(egui::Spinner::new().color(p().accent)));
+            return;
+        }
+        if ui::empty_state(
+            ui,
+            "collection",
+            "Create a collection for your requests",
+            "A collection lets you group related requests and easily set common authorization, scripts, and variables.",
+            Some("Create Collection"),
+        ) {
+            acts.push(Act::NewCollection);
+        }
+        return;
+    }
+    let visible = visible_ids(st);
+    for c in &st.collections {
+        if visible.as_ref().is_some_and(|v| !v.contains(&c.id)) {
+            continue;
+        }
+        let open = visible.is_some() || st.expanded.contains(&c.id);
+        let (rect, resp) = row(ui, false, false);
+        chevron(ui, rect.min.x + 6.0, rect, open);
+        ui::icon_at(
+            ui,
+            "collection",
+            Rect::from_center_size(pos2(rect.min.x + 30.0, rect.center().y), vec2(14.0, 14.0)),
+            p().text_weak,
+        );
+        row_text(ui, rect, rect.min.x + 44.0, &c.name, p().text, false);
+        let more = more_button(ui, rect, egui::Id::unique(("cmore", &c.id)), resp.hovered());
+        if resp.clicked() {
+            acts.push(Act::Toggle(c.id.clone()));
+        }
+        drop_target(ui, &resp, rect, acts, |_, _| (c.id.clone(), None, None), true);
+        let menu = |ui: &mut Ui, acts: &mut Vec<Act>| collection_menu(ui, acts, &c.id, &c.name);
+        if let Some(m) = more {
+            egui::Popup::menu(&m).show(|ui| menu(ui, acts));
+        }
+        resp.context_menu(|ui| menu(ui, acts));
+        if open {
+            let before = acts.len();
+            children(ui, st, &format!("c:{}", c.id), 1, &c.id, acts, visible.as_ref());
+            if acts.len() == before && st.children.get(&format!("c:{}", c.id)).is_none_or(|v| v.is_empty()) {
+                ui.horizontal(|ui| {
+                    ui.add_space(44.0);
+                    ui.label(RichText::new("This collection is empty.").color(p().text_faint).small());
+                    if ui::link(ui, "Add a request").clicked() {
+                        acts.push(Act::AddRequest(c.id.clone(), None));
+                    }
+                });
+            }
+        }
+    }
+}
+
+fn collection_menu(ui: &mut Ui, acts: &mut Vec<Act>, id: &str, name: &str) {
+    if ui::menu_item(ui, "plus", "Add request") {
+        acts.push(Act::AddRequest(id.into(), None));
+    }
+    if ui::menu_item(ui, "folder", "Add folder") {
+        acts.push(Act::AddFolder(id.into(), None));
+    }
+    if ui::menu_item(ui, "runner", "Run collection") {
+        acts.push(Act::Run);
+    }
+    ui.separator();
+    if ui::menu_item(ui, "edit", "Rename") {
+        acts.push(Act::Rename("collection", id.into(), name.into()));
+    }
+    if ui::menu_item(ui, "copy", "Duplicate") {
+        acts.push(Act::DuplicateCollection(id.into()));
+    }
+    if ui::menu_item(ui, "export", "Export") {
+        acts.push(Act::Export("collection", id.into(), name.into()));
+    }
+    ui.separator();
+    if ui::menu_item(ui, "trash", "Delete") {
+        acts.push(Act::Delete(
+            ConfirmAction::DeleteCollection(id.into()),
+            "Delete collection?".into(),
+            format!("\"{name}\" and every request in it will be deleted for everyone in the workspace."),
+        ));
+    }
+}
+
+/// Highlight a drop over this row and turn a release into a move. `place(above, into)` says
+/// where an item dropped here goes: (collection, parent, before).
+fn drop_target(
+    ui: &Ui,
+    resp: &Response,
+    rect: Rect,
+    acts: &mut Vec<Act>,
+    place: impl Fn(bool, bool) -> (String, Option<String>, Option<String>),
+    container: bool,
+) {
+    let Some(pos) = ui.ctx().pointer_hover_pos() else { return };
+    if resp.dnd_hover_payload::<DragItem>().is_some() {
+        let above = pos.y < rect.center().y;
+        if container {
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(theme::RADIUS_SM),
+                Stroke::new(1.5, p().accent),
+                egui::StrokeKind::Inside,
+            );
+        } else {
+            let y = if above { rect.min.y } else { rect.max.y };
+            ui.painter().hline(rect.x_range(), y, Stroke::new(2.0, p().accent));
+        }
+    }
+    if let Some(dragged) = resp.dnd_release_payload::<DragItem>() {
+        let above = pos.y < rect.center().y;
+        let (collection, parent, before) = place(above, container);
+        acts.push(Act::Move {
+            id: dragged.0.clone(),
+            collection,
+            parent,
+            before,
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn children(ui: &mut Ui, st: &State, key: &str, depth: usize, cid: &str, acts: &mut Vec<Act>, visible: Option<&HashSet<String>>) {
+    let Some(list) = st.children.get(key) else { return };
+    for &i in list {
+        let it = &st.items[i];
+        if visible.is_some_and(|v| !v.contains(&it.id)) {
+            continue;
+        }
+        let x = 6.0 + depth as f32 * 14.0;
+        let selected =
+            st.selected.as_deref() == Some(it.id.as_str()) && st.active_tab().and_then(|t| t.item_id.as_deref()) == Some(it.id.as_str());
+        let (rect, resp) = row(ui, selected, true);
+        resp.dnd_set_drag_payload(DragItem(it.id.clone()));
+        let x0 = rect.min.x + x;
+        match &it.data {
+            ItemData::Folder(_) => {
+                let open = visible.is_some() || st.expanded.contains(&it.id);
+                chevron(ui, x0, rect, open);
+                ui::icon_at(
+                    ui,
+                    if open { "folder-open" } else { "folder" },
+                    Rect::from_center_size(pos2(x0 + 24.0, rect.center().y), vec2(14.0, 14.0)),
+                    p().text_weak,
+                );
+                row_text(ui, rect, x0 + 38.0, &it.name, p().text, false);
+                if resp.clicked() {
+                    acts.push(Act::Toggle(it.id.clone()));
+                }
+                let id = it.id.clone();
+                drop_target(ui, &resp, rect, acts, |_, _| (cid.to_string(), Some(id.clone()), None), true);
+                let more = more_button(ui, rect, egui::Id::unique(("imore", &it.id)), resp.hovered());
+                let menu = |ui: &mut Ui, acts: &mut Vec<Act>| folder_menu(ui, acts, cid, &it.id, &it.name);
+                if let Some(m) = more {
+                    egui::Popup::menu(&m).show(|ui| menu(ui, acts));
+                }
+                resp.context_menu(|ui| menu(ui, acts));
+                if open {
+                    children(ui, st, &it.id, depth + 1, cid, acts, visible);
+                }
+            }
+            ItemData::Request(r) => {
+                let short = theme::method_short(&r.method);
+                ui.painter().text(
+                    pos2(x0 + 16.0, rect.center().y),
+                    Align2::LEFT_CENTER,
+                    short,
+                    theme::mono(10.5),
+                    theme::method_color(&r.method),
+                );
+                let preview = st.tabs.iter().any(|t| t.preview && t.item_id.as_deref() == Some(it.id.as_str()));
+                row_text(
+                    ui,
+                    rect,
+                    x0 + 58.0,
+                    &it.name,
+                    if selected {
+                        p().text
+                    } else {
+                        theme::mix(p().text, p().text_weak, 0.25)
+                    },
+                    preview,
+                );
+                if resp.double_clicked() {
+                    acts.push(Act::Open(it.id.clone(), false));
+                } else if resp.clicked() {
+                    acts.push(Act::Open(it.id.clone(), true));
+                }
+                let (id, parent) = (it.id.clone(), it.parent_id.clone());
+                let next = st.next_sibling(&it.id);
+                drop_target(
+                    ui,
+                    &resp,
+                    rect,
+                    acts,
+                    |above, _| (cid.to_string(), parent.clone(), if above { Some(id.clone()) } else { next.clone() }),
+                    false,
+                );
+                let more = more_button(ui, rect, egui::Id::unique(("imore", &it.id)), resp.hovered());
+                let menu = |ui: &mut Ui, acts: &mut Vec<Act>| request_menu(ui, acts, &it.id, &it.name);
+                if let Some(m) = more {
+                    egui::Popup::menu(&m).show(|ui| menu(ui, acts));
+                }
+                resp.context_menu(|ui| menu(ui, acts));
+            }
+        }
+    }
+}
+
+fn folder_menu(ui: &mut Ui, acts: &mut Vec<Act>, cid: &str, id: &str, name: &str) {
+    if ui::menu_item(ui, "plus", "Add request") {
+        acts.push(Act::AddRequest(cid.into(), Some(id.into())));
+    }
+    if ui::menu_item(ui, "folder", "Add folder") {
+        acts.push(Act::AddFolder(cid.into(), Some(id.into())));
+    }
+    if ui::menu_item(ui, "runner", "Run folder") {
+        acts.push(Act::Run);
+    }
+    ui.separator();
+    if ui::menu_item(ui, "edit", "Rename") {
+        acts.push(Act::Rename("item", id.into(), name.into()));
+    }
+    if ui::menu_item(ui, "copy", "Duplicate") {
+        acts.push(Act::Duplicate(id.into()));
+    }
+    ui.separator();
+    if ui::menu_item(ui, "trash", "Delete") {
+        acts.push(Act::Delete(
+            ConfirmAction::DeleteItem(id.into()),
+            "Delete folder?".into(),
+            format!("\"{name}\" and everything in it will be deleted for everyone in the workspace."),
+        ));
+    }
+}
+
+fn request_menu(ui: &mut Ui, acts: &mut Vec<Act>, id: &str, name: &str) {
+    if ui::menu_item(ui, "external-link", "Open in tab") {
+        acts.push(Act::Open(id.into(), false));
+    }
+    if ui::menu_item(ui, "edit", "Rename") {
+        acts.push(Act::Rename("item", id.into(), name.into()));
+    }
+    if ui::menu_item(ui, "copy", "Duplicate") {
+        acts.push(Act::Duplicate(id.into()));
+    }
+    ui.separator();
+    if ui::menu_item(ui, "trash", "Delete") {
+        acts.push(Act::Delete(
+            ConfirmAction::DeleteItem(id.into()),
+            "Delete request?".into(),
+            format!("\"{name}\" will be deleted for everyone in the workspace."),
+        ));
+    }
+}
+
+fn environments(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
+    if st.envs.is_empty() {
+        if ui::empty_state(
+            ui,
+            "env",
+            "You don't have any environments",
+            "An environment is a set of variables that lets you switch the context of your requests.",
+            Some("Create Environment"),
+        ) {
+            acts.push(Act::NewEnv);
+        }
+        return;
+    }
+    let q = st.filter.trim().to_lowercase();
+    for e in st.envs.iter().filter(|e| q.is_empty() || e.name.to_lowercase().contains(&q)) {
+        let active = st.active_env.as_deref() == Some(e.id.as_str());
+        let open = st
+            .active_tab()
+            .is_some_and(|t| t.kind == crate::state::TabKind::Environment(e.id.clone()));
+        let (rect, resp) = row(ui, open, false);
+        let mark = Rect::from_center_size(pos2(rect.min.x + 14.0, rect.center().y), vec2(14.0, 14.0));
+        if active {
+            ui::icon_at(ui, "check", mark, p().ok);
+        }
+        row_text(ui, rect, rect.min.x + 30.0, &e.name, p().text, false);
+        if resp.clicked() {
+            acts.push(Act::OpenEnv(e.id.clone()));
+        }
+        let menu = |ui: &mut Ui, acts: &mut Vec<Act>| {
+            if active {
+                if ui::menu_item(ui, "close", "Stop using") {
+                    acts.push(Act::SetEnv(None));
+                }
+            } else if ui::menu_item(ui, "check", "Set as active") {
+                acts.push(Act::SetEnv(Some(e.id.clone())));
+            }
+            if ui::menu_item(ui, "edit", "Rename") {
+                acts.push(Act::Rename("env", e.id.clone(), e.name.clone()));
+            }
+            if ui::menu_item(ui, "export", "Export") {
+                acts.push(Act::Export("env", e.id.clone(), e.name.clone()));
+            }
+            ui.separator();
+            if ui::menu_item(ui, "trash", "Delete") {
+                acts.push(Act::Delete(
+                    ConfirmAction::DeleteEnv(e.id.clone()),
+                    "Delete environment?".into(),
+                    format!("\"{}\" will be deleted for everyone in the workspace.", e.name),
+                ));
+            }
+        };
+        if let Some(m) = more_button(ui, rect, egui::Id::unique(("emore", &e.id)), resp.hovered()) {
+            egui::Popup::menu(&m).show(|ui| menu(ui, acts));
+        }
+        resp.context_menu(|ui| menu(ui, acts));
+    }
+}
+
+fn history(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
+    if st.history.is_empty() {
+        ui::empty_state(ui, "history", "No history yet", "Requests you send show up here.", None);
+        return;
+    }
+    let q = st.filter.trim().to_lowercase();
+    let now = now_ms();
+    let mut last_day = String::new();
+    for (i, h) in st.history.iter().enumerate() {
+        if !q.is_empty() && !h.req.url.to_lowercase().contains(&q) && !h.name.to_lowercase().contains(&q) {
+            continue;
+        }
+        let day = ui::day_label(h.at, now);
+        if day != last_day {
+            ui.add_space(6.0);
+            ui.label(RichText::new(&day).color(p().text_faint).small());
+            ui.add_space(2.0);
+            last_day = day;
+        }
+        let (rect, resp) = row(ui, false, false);
+        ui.painter().text(
+            pos2(rect.min.x + 8.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            theme::method_short(&h.req.method),
+            theme::mono(10.5),
+            theme::method_color(&h.req.method),
+        );
+        let label = if h.req.url.is_empty() { &h.name } else { &h.req.url };
+        row_text(ui, rect, rect.min.x + 50.0, label, p().text, false);
+        if h.status > 0 {
+            ui.painter().text(
+                pos2(rect.max.x - 6.0, rect.center().y),
+                Align2::RIGHT_CENTER,
+                h.status.to_string(),
+                theme::mono(10.5),
+                theme::status_color(h.status),
+            );
+        }
+        if resp.on_hover_text(&h.name).clicked() {
+            acts.push(Act::OpenHistory(i));
+        }
+    }
+}
+
+fn run(st: &mut State, a: Act) {
+    match a {
+        Act::Open(id, preview) => st.open_item(&id, preview),
+        Act::Toggle(id) => {
+            if !st.expanded.remove(&id) {
+                st.expanded.insert(id);
+            }
+        }
+        Act::Move {
+            id,
+            collection,
+            parent,
+            before,
+        } => {
+            if !st.can_edit() {
+                return st.error("You can view this workspace but not change it.");
+            }
+            st.move_item(id, collection, parent, before)
+        }
+        Act::AddRequest(c, p) => st.add_item(&c, p, false),
+        Act::AddFolder(c, p) => st.add_item(&c, p, true),
+        Act::Rename(kind, id, name) => st.modal = Some(Modal::Rename { kind, id, name }),
+        Act::Duplicate(id) => st.duplicate_item(&id),
+        Act::DuplicateCollection(id) => st.duplicate_collection(&id),
+        Act::Export(kind, id, name) => st.export(kind, &id, &name),
+        Act::Delete(action, title, body) => st.modal = Some(Modal::Confirm { title, body, action }),
+        Act::Run => st.toast("Running a whole collection comes in the next update. For now, send requests one by one."),
+        Act::NewCollection => {
+            st.modal = Some(Modal::NewCollection {
+                name: "New Collection".into(),
+            })
+        }
+        Act::NewEnv => st.create_env(),
+        Act::OpenEnv(id) => st.open_env_tab(&id),
+        Act::SetEnv(e) => st.set_env(e),
+        Act::OpenHistory(i) => st.open_history(i),
+        Act::ClearHistory => st.clear_history(),
+    }
+}
