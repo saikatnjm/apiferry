@@ -76,7 +76,10 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [x] **Mock servers** (collection menu → Mock collection): answers with the saved examples that
       match method and path; `x-mock-response-name` / `x-mock-response-code`; one click makes an
       environment with `baseUrl` set to the mock
-- [ ] Socket.IO, gRPC and GraphQL subscriptions
+- [x] **Socket.IO requests** (New → Socket.IO, v3/v4 servers): namespace from the URL path, handshake
+      path in Settings, emit events with a name and JSON / text argument, Ack, every received event
+      logged with its name; the protocol is spoken in the app over the same relay (no library)
+- [ ] gRPC and GraphQL subscriptions
 
 ## v0.5 — team features
 - [x] Teams and workspaces like Postman: a team has many workspaces, open to the team or private
@@ -152,4 +155,4 @@ stays the same across restarts, is kept in `setup-code.txt` and shown by
 | Server RAM idle | < 20 MB | 9 MB |
 | Save → teammate sees it (p95) | < 10 ms | 3.3 ms |
 | Open 5,000-request workspace | < 150 ms | 64 ms |
-| Web UI download (WebAssembly, Brotli, as the server sends it) | < 600 KB | 460 KB gzip at v0.1; now 593 KB (826 KB gzip) |
+| Web UI download (WebAssembly, Brotli, as the server sends it) | < 600 KB | 460 KB gzip at v0.1; now 597 KB (833 KB gzip) |

@@ -1806,7 +1806,7 @@ impl Store {
     // ---------- send / save ----------
 
     pub fn send(&self, tab: Tab) {
-        if tab.draft.with_untracked(|d| d.method == crate::wsreq::METHOD) {
+        if tab.draft.with_untracked(|d| crate::wsreq::is_socket(&d.method)) {
             return crate::wsreq::primary(tab);
         }
         if tab.sending.get_untracked() {

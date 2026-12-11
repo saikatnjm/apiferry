@@ -11,7 +11,7 @@ use leptos::task::spawn_local;
 #[component]
 pub fn TabBody(tab: Tab) -> impl IntoView {
     match tab.kind.get_value() {
-        TabKind::Request if tab.draft.with_untracked(|d| d.method == crate::wsreq::METHOD) => view! { <crate::wsreq::WsView tab=tab /> }.into_any(),
+        TabKind::Request if tab.draft.with_untracked(|d| crate::wsreq::is_socket(&d.method)) => view! { <crate::wsreq::WsView tab=tab /> }.into_any(),
         TabKind::Request => view! { <RequestView tab=tab /> }.into_any(),
         TabKind::Collection(id) => view! { <CollectionView id=id /> }.into_any(),
         TabKind::Environment(id) => view! { <EnvView id=id /> }.into_any(),

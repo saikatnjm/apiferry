@@ -204,6 +204,15 @@ pub struct ReqSettings {
     /// Don't send or store cookie-jar cookies for this request.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_cookie_jar: bool,
+    /// Socket.IO requests: the server's handshake path (empty = /socket.io).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sio_path: String,
+    /// Socket.IO requests: the event the composed message is sent as (empty = "message").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sio_event: String,
+    /// Socket.IO requests: ask the server to acknowledge sent events.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sio_ack: bool,
 }
 
 impl ReqSettings {

@@ -8,6 +8,7 @@ pub mod resolve;
 pub mod snippet;
 pub mod datafile;
 pub mod jsonpath;
+pub mod socketio;
 
 pub use model::*;
 #[cfg(feature = "engine")]

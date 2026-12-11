@@ -1,11 +1,14 @@
 //! WebSocket requests, as in Postman: a URL, Connect, a message composer and a message log.
 //! Saved like any request with method "WS"; the server relays the connection (/api/ws-relay).
+//! Socket.IO requests (method "SIO") use the same view and relay; the Socket.IO protocol is
+//! spoken here (apiferry_core::socketio), so no Socket.IO library is added.
 use crate::editors::*;
 use crate::icons::icon;
 use crate::store::*;
 use crate::util::*;
 use apiferry_core::resolve::{params_from_url, url_with_params};
 use apiferry_core::*;
+use apiferry_core::socketio;
 use leptos::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -13,6 +16,12 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
 pub const METHOD: &str = "WS";
+pub const SIO: &str = "SIO";
+
+/// A WebSocket or Socket.IO request (no HTTP send, no runner).
+pub fn is_socket(method: &str) -> bool {
+    method == METHOD || method == SIO
+}
 const MAX_LOG: usize = 2000;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +38,8 @@ pub struct WsMsg {
     pub text: String,
     pub at: f64,
     pub binary: bool,
+    /// Socket.IO event name (empty for plain WebSocket messages).
+    pub event: String,
 }
 
 /// 0 = not connected, 1 = connecting, 2 = connected
@@ -36,6 +47,8 @@ pub type WsState = u8;
 
 struct Conn {
     ws: web_sys::WebSocket,
+    /// Socket.IO: the namespace and the last acknowledgement id used.
+    sio: Option<(String, std::cell::Cell<u64>)>,
     _cbs: (Closure<dyn FnMut()>, Closure<dyn FnMut(web_sys::MessageEvent)>, Closure<dyn FnMut()>),
 }
 
@@ -51,8 +64,12 @@ thread_local! {
 }
 
 fn push(tab: Tab, dir: Dir, text: String, binary: bool) {
+    push_event(tab, dir, String::new(), text, binary)
+}
+
+fn push_event(tab: Tab, dir: Dir, event: String, text: String, binary: bool) {
     tab.ws_log.update(|l| {
-        l.push(WsMsg { dir, text, at: js_sys::Date::now(), binary });
+        l.push(WsMsg { dir, text, at: js_sys::Date::now(), binary, event });
         if l.len() > MAX_LOG {
             l.drain(..l.len() - MAX_LOG);
         }
@@ -65,6 +82,9 @@ fn relay_url() -> String {
 
 pub fn disconnect(key: u64) {
     if let Some(c) = CONNS.with(|m| m.borrow_mut().remove(&key)) {
+        if let Some((ns, _)) = &c.sio {
+            relay_send(&c.ws, &format!("41{}", if ns == "/" { String::new() } else { format!("{ns},") }));
+        }
         let _ = c.ws.send_with_str(r#"{"t":"close"}"#);
         let _ = c.ws.close();
     }
@@ -80,10 +100,19 @@ pub fn connect(tab: Tab) {
     let vars = s.vars_for(&tab);
     // URL, params and headers resolved the way an HTTP request's are (no auth: as in Postman)
     let built = resolve::build_request(&RequestData { body: Body::None, ..draft.clone() }, &Auth::None, &vars);
-    let url = built.url.replacen("http://", "ws://", 1);
+    let is_sio = draft.method == SIO;
+    let (url, ns) = if is_sio {
+        match socketio::handshake_url(&built.url, &draft.settings.sio_path) {
+            Ok((u, ns)) => (u, Some(ns)),
+            Err(e) => return s.error(&e),
+        }
+    } else {
+        (built.url.replacen("http://", "ws://", 1).replacen("https://", "wss://", 1), None)
+    };
     if !(url.starts_with("ws://") || url.starts_with("wss://")) {
         return s.error("A WebSocket URL starts with ws:// or wss://");
     }
+    let shown = if is_sio { built.url.clone() } else { url.clone() };
     let insecure = draft.settings.ssl_verify.map(|v| !v).unwrap_or(s.settings.with_untracked(|x| x.insecure));
     let protocols: Vec<String> = built.headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case("sec-websocket-protocol")).flat_map(|(_, v)| v.split(',').map(|p| p.trim().to_string()).collect::<Vec<_>>()).collect();
     let headers: Vec<(String, String)> = built.headers.into_iter().filter(|(k, _)| !k.eq_ignore_ascii_case("sec-websocket-protocol")).collect();
@@ -91,23 +120,28 @@ pub fn connect(tab: Tab) {
         return s.error("Could not reach the Apiferry server");
     };
     tab.ws_state.set(1);
-    push(tab, Dir::Info, format!("Connecting to {url}"), false);
+    push(tab, Dir::Info, format!("Connecting to {shown}"), false);
     let hello = serde_json::json!({ "token": token, "url": url, "headers": headers, "protocols": protocols, "insecure": insecure }).to_string();
     let ws2 = ws.clone();
     let on_open = Closure::<dyn FnMut()>::new(move || {
         let _ = ws2.send_with_str(&hello);
     });
-    let target = url.clone();
+    let target = shown;
+    let ns2 = ns.clone();
+    let ws3 = ws.clone();
     let on_msg = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |e: web_sys::MessageEvent| {
         let Some(raw) = e.data().as_string() else { return };
         let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
         let str_of = |k: &str| v[k].as_str().unwrap_or("").to_string();
         match v["t"].as_str() {
             Some("open") => {
-                tab.ws_state.set(2);
+                if ns2.is_none() {
+                    tab.ws_state.set(2);
+                }
                 let hs: Vec<String> = v["headers"].as_array().into_iter().flatten().filter_map(|h| Some(format!("{}: {}", h[0].as_str()?, h[1].as_str()?))).collect();
                 push(tab, Dir::Info, format!("Connected to {target}\n\nHandshake details ({}):\n{}", v["status"], hs.join("\n")), false);
             }
+            Some("msg") if ns2.is_some() => on_sio(tab, &ws3, &str_of("text")),
             Some("msg") => push(tab, Dir::Received, str_of("text"), false),
             Some("bin") => push(tab, Dir::Received, str_of("b64"), true),
             Some("close") => {
@@ -134,7 +168,56 @@ pub fn connect(tab: Tab) {
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
     ws.set_onmessage(Some(on_msg.as_ref().unchecked_ref()));
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
-    CONNS.with(|m| m.borrow_mut().insert(tab.key, Conn { ws, _cbs: (on_open, on_msg, on_close) }));
+    let sio = ns.map(|n| (n, std::cell::Cell::new(0)));
+    CONNS.with(|m| m.borrow_mut().insert(tab.key, Conn { ws, sio, _cbs: (on_open, on_msg, on_close) }));
+}
+
+/// Send one frame through the relay.
+fn relay_send(ws: &web_sys::WebSocket, text: &str) -> bool {
+    ws.send_with_str(&serde_json::json!({ "t": "msg", "text": text }).to_string()).is_ok()
+}
+
+/// A Socket.IO frame from the server: answer the protocol, log events.
+fn on_sio(tab: Tab, ws: &web_sys::WebSocket, text: &str) {
+    use socketio::Packet;
+    let ns = CONNS.with(|m| m.borrow().get(&tab.key).and_then(|c| c.sio.as_ref().map(|x| x.0.clone()))).unwrap_or_else(|| "/".into());
+    match socketio::parse(text) {
+        Packet::Open => {
+            relay_send(ws, &socketio::connect(&ns));
+        }
+        Packet::Ping => {
+            relay_send(ws, "3");
+        }
+        Packet::Connect { ns, sid } => {
+            tab.ws_state.set(2);
+            push(tab, Dir::Info, format!("Connected to namespace {ns} (id {sid})"), false);
+        }
+        Packet::Event { name, args, id, .. } => {
+            push_event(tab, Dir::Received, name, socketio::show_args(&args), false);
+            if let Some(id) = id {
+                // the server asked for an acknowledgement: send an empty one
+                relay_send(ws, &format!("43{}{id}[]", if ns == "/" { String::new() } else { format!("{ns},") }));
+            }
+        }
+        Packet::Ack { id, args, .. } => push_event(tab, Dir::Received, format!("ack {id}"), socketio::show_args(&args), false),
+        Packet::ConnectError { message, .. } => {
+            push(tab, Dir::Error, format!("Connection refused: {message}"), false);
+            tab.ws_state.set(0);
+            disconnect(tab.key);
+        }
+        Packet::Disconnect { ns } => {
+            push(tab, Dir::Info, format!("The server closed namespace {ns}"), false);
+            tab.ws_state.set(0);
+            disconnect(tab.key);
+        }
+        Packet::Close => {
+            tab.ws_state.set(0);
+            disconnect(tab.key);
+            push(tab, Dir::Info, "Disconnected".into(), false);
+        }
+        Packet::Binary => push(tab, Dir::Info, "A binary event arrived (binary events are not shown)".into(), false),
+        Packet::Other => {}
+    }
 }
 
 pub fn close(tab: Tab) {
@@ -159,9 +242,39 @@ pub fn send_message(tab: Tab) {
     if text.is_empty() {
         return;
     }
-    let sent = CONNS.with(|m| m.borrow().get(&tab.key).map(|c| c.ws.send_with_str(&serde_json::json!({ "t": "msg", "text": text }).to_string()).is_ok()));
+    let (event, ack, json) = tab.draft.with_untracked(|d| (d.settings.sio_event.trim().to_string(), d.settings.sio_ack, matches!(&d.body, Body::Raw { lang, .. } if lang == "json")));
+    let event = if event.is_empty() { "message".to_string() } else { event };
+    let mut label = String::new();
+    let sent = CONNS.with(|m| {
+        let m = m.borrow();
+        let c = m.get(&tab.key)?;
+        Some(match &c.sio {
+            Some((ns, next)) => {
+                let arg = if json {
+                    match serde_json::from_str(&text) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            s.error(&format!("The message is not valid JSON: {e}"));
+                            return Some(false);
+                        }
+                    }
+                } else {
+                    serde_json::Value::String(text.clone())
+                };
+                let id = ack.then(|| {
+                    next.set(next.get() + 1);
+                    next.get()
+                });
+                label = match id { Some(i) => format!("{event} (ack {i})"), None => event.clone() };
+                relay_send(&c.ws, &socketio::event(ns, id, &event, &[arg]))
+            }
+            None => relay_send(&c.ws, &text),
+        })
+    });
     if sent == Some(true) && tab.ws_state.get_untracked() == 2 {
-        push(tab, Dir::Sent, text, false);
+        push_event(tab, Dir::Sent, label, text, false);
+    } else if sent == Some(false) && tab.ws_state.get_untracked() == 2 {
+        // not valid JSON: already said so
     } else {
         s.error("Connect first, then send messages");
     }
@@ -193,6 +306,7 @@ pub fn WsView(tab: Tab) -> impl IntoView {
     let filter = RwSignal::new(String::new());
     let open_row = RwSignal::new(None::<usize>);
     let state = tab.ws_state;
+    let sio = draft.with_untracked(|d| d.method == SIO);
     let set_url = move |url: String| draft.update(|d| {
         d.params = params_from_url(&url, &d.params);
         d.url = url;
@@ -214,7 +328,7 @@ pub fn WsView(tab: Tab) -> impl IntoView {
     };
     let rows = Memo::new(move |_| {
         let f = filter.get().to_lowercase();
-        tab.ws_log.with(|l| l.iter().enumerate().filter(|(_, m)| f.is_empty() || m.text.to_lowercase().contains(&f)).map(|(i, m)| (i, m.clone())).rev().collect::<Vec<_>>())
+        tab.ws_log.with(|l| l.iter().enumerate().filter(|(_, m)| f.is_empty() || m.text.to_lowercase().contains(&f) || m.event.to_lowercase().contains(&f)).map(|(i, m)| (i, m.clone())).rev().collect::<Vec<_>>())
     });
     view! {
         <div class="request ws-request">
@@ -229,8 +343,8 @@ pub fn WsView(tab: Tab) -> impl IntoView {
                 </div>
             </div>
             <div class="url-bar">
-                <span class="method m-other ws-badge" title="WebSocket request">"WS"</span>
-                <input class="url ws-url" spellcheck="false" placeholder="Enter URL (ws:// or wss://)" disabled=rx(move || state.get() != 0)
+                <span class="method m-other ws-badge" title=if sio { "Socket.IO request" } else { "WebSocket request" }>{if sio { "SIO" } else { "WS" }}</span>
+                <input class="url ws-url" spellcheck="false" placeholder=if sio { "Enter URL (http://localhost:3000/namespace)" } else { "Enter URL (ws:// or wss://)" } disabled=rx(move || state.get() != 0)
                     prop:value=rx(move || draft.with(|d| d.url.clone())) on:input=ev_fn(leptos::ev::input, move |ev| set_url(event_target_value(&ev))) on:keydown=ev_fn(leptos::ev::keydown, on_key) />
                 <button class="btn send" class:cancel=rx(move || state.get() != 0)
                     on:click=ev_fn(leptos::ev::click, move |_| if state.get_untracked() == 0 { connect(tab) } else { close(tab) })>
@@ -238,7 +352,7 @@ pub fn WsView(tab: Tab) -> impl IntoView {
                 </button>
             </div>
             <div class="subtabs">
-                {[("message", "Message"), ("params", "Params"), ("headers", "Headers")].into_iter().map(|(id, label)| view! {
+                {[("message", "Message"), ("params", "Params"), ("headers", "Headers"), ("settings", "Settings")].into_iter().filter(move |(id, _)| sio || *id != "settings").map(|(id, label)| view! {
                     <button class="subtab" class:active=rx(move || section.get() == id) on:click=ev_fn(leptos::ev::click, move |_| section.set(id))>{label}
                         {move || { let n = draft.with(|d| match id { "params" => d.params.iter().filter(|p| p.enabled && !p.key.is_empty()).count(), "headers" => d.headers.iter().filter(|p| p.enabled && !p.key.is_empty()).count(), _ => 0 }); (n > 0).then(|| view! { <sup class="count">{n}</sup> }) }}
                     </button>
@@ -246,6 +360,15 @@ pub fn WsView(tab: Tab) -> impl IntoView {
             </div>
             <div class="section ws-section">
                 {move || match section.get() {
+                    "settings" => view! {
+                        <div class="ws-settings">
+                            <label class="field"><span>"Handshake path"</span>
+                                <input placeholder="/socket.io" disabled=readonly() prop:value=rx(move || draft.with(|d| d.settings.sio_path.clone()))
+                                    on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); draft.update(|d| d.settings.sio_path = v) }) />
+                            </label>
+                            <p class="muted small">"The path the Socket.IO server listens on. The URL's path is the namespace. Socket.IO v3 and v4 servers."</p>
+                        </div>
+                    }.into_any(),
                     "params" => view! { <KvTable rows=Signal::derive(move || draft.with(|d| d.params.clone())) on_change=set_params readonly=readonly() /> }.into_any(),
                     "headers" => view! {
                         <KvTable rows=Signal::derive(move || draft.with(|d| d.headers.clone())) on_change=Callback::new(move |h| draft.update(|d| d.headers = h)) readonly=readonly() />
@@ -259,6 +382,14 @@ pub fn WsView(tab: Tab) -> impl IntoView {
                                     <option value="text">"Text"</option>
                                     <option value="json">"JSON"</option>
                                 </select>
+                                <When when=rx(move || sio)>
+                                    <input class="sio-event" placeholder="message" title="Event name" disabled=readonly() prop:value=rx(move || draft.with(|d| d.settings.sio_event.clone()))
+                                        on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); draft.update(|d| d.settings.sio_event = v) }) />
+                                    <label class="sio-ack small" title="Ask the server to acknowledge this event">
+                                        <input type="checkbox" disabled=readonly() prop:checked=rx(move || draft.with(|d| d.settings.sio_ack))
+                                            on:change=ev_fn(leptos::ev::change, move |ev| { let v = event_target_checked(&ev); draft.update(|d| d.settings.sio_ack = v) }) />"Ack"
+                                    </label>
+                                </When>
                                 <span class="spacer"></span>
                                 <button class="btn primary" disabled=rx(move || state.get() != 2) on:click=ev_fn(leptos::ev::click, move |_| send_message(tab)) title="Send (Ctrl+Enter)">"Send"</button>
                             </div>
@@ -290,6 +421,7 @@ pub fn WsView(tab: Tab) -> impl IntoView {
                                 <li class=format!("ws-msg {cls}") class:open=rx(move || open_row.get() == Some(i))>
                                     <div class="ws-row" on:click=ev_fn(leptos::ev::click, move |_| open_row.update(|o| *o = if *o == Some(i) { None } else { Some(i) }))>
                                         <span class="ws-arrow">{arrow}</span>
+                                        {(!m.event.is_empty()).then(|| view! { <span class="ws-event">{m.event.clone()}</span> })}
                                         <span class="ws-text">{if m.binary { "Binary message".to_string() } else { first }}</span>
                                         <span class="muted small">{size}</span>
                                         <span class="muted small">{clock(m.at)}</span>

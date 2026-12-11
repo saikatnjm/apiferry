@@ -116,6 +116,7 @@ fn NewMenu() -> impl IntoView {
         <div class="modal-body new-grid">
             {tile("http", "HTTP Request", "Create a basic HTTP request", Callback::new(move |_| s.new_request_tab(RequestData::default(), "Untitled Request")))}
             {tile("ws", "WebSocket", "Connect, send and receive messages", Callback::new(move |_| s.new_request_tab(RequestData { method: crate::wsreq::METHOD.into(), body: Body::Raw { text: String::new(), lang: "text".into() }, ..RequestData::default() }, "Untitled WebSocket")))}
+            {tile("ws", "Socket.IO", "Emit and listen to Socket.IO events", Callback::new(move |_| s.new_request_tab(RequestData { method: crate::wsreq::SIO.into(), body: Body::Raw { text: String::new(), lang: "text".into() }, ..RequestData::default() }, "Untitled Socket.IO")))}
             {tile("collection", "Collection", "Save your requests in a collection", Callback::new(move |_| s.create_collection("New Collection")))}
             {tile("env", "Environment", "Save values you use often in variables", Callback::new(move |_| s.create_env()))}
             {tile("import", "Import", "Postman, Insomnia, Hoppscotch, OpenAPI", Callback::new(move |_| s.modal.set(Some(Modal::Import))))}

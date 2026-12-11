@@ -736,10 +736,16 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
 .ws-dot.s2 { background: var(--ok); }
 .ws-msgs { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
 .ws-msg { border-bottom: 1px solid var(--border); }
-.ws-row { display: grid; grid-template-columns: 18px 1fr auto auto; gap: 10px; align-items: center; padding: 5px 12px; cursor: pointer; font-family: var(--mono, monospace); font-size: 12.5px; }
+.ws-row { display: flex; gap: 10px; align-items: center; padding: 5px 12px; cursor: pointer; font-family: var(--mono, monospace); font-size: 12.5px; }
 .ws-row:hover { background: var(--sel); }
-.ws-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ws-arrow { width: 18px; flex: none; }
+.ws-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ws-msg.sent .ws-arrow { color: var(--ok); }
+.ws-event { flex: none; padding: 0 6px; border-radius: 4px; background: var(--sel); color: var(--text); font-weight: 600; }
+.sio-event { width: 160px; }
+.sio-ack { display: inline-flex; align-items: center; gap: 4px; }
+.ws-settings { padding: 10px 12px; max-width: 420px; }
+.ws-settings .field { display: flex; flex-direction: column; gap: 4px; }
 .ws-msg.recv .ws-arrow { color: #5aa7ff; }
 .ws-msg.info .ws-text { color: var(--muted); }
 .ws-msg.err .ws-arrow, .ws-msg.err .ws-text { color: var(--bad); }

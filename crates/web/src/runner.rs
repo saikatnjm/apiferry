@@ -135,12 +135,12 @@ impl Runner {
                         i += 1;
                         continue;
                     };
-                    // WebSocket requests aren't run by the Runner (Postman's doesn't either)
+                    // WebSocket and Socket.IO requests aren't run by the Runner (Postman's doesn't either)
                     let ItemData::Request(draft) = item.data.clone() else {
                         i += 1;
                         continue;
                     };
-                    if draft.method == crate::wsreq::METHOD {
+                    if crate::wsreq::is_socket(&draft.method) {
                         i += 1;
                         continue;
                     }
