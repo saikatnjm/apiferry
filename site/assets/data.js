@@ -12,7 +12,7 @@ window.RESULTS = {
     // cpu: CPU while idle (% of one core). disk: installed size (MB). download: package size (MB).
     // Insomnia: on 2026-12-12 its GPU process kept redrawing on this PC (about 87% CPU, never settled),
     // so ready and cpu are its lower figures from 2026-12-07 on the same PC (bench/insomnia-2.txt), to be fair to it.
-    { name: "Apiferry", version: "0.1.0", us: true, window: 0.10, ready: 0.10, idle: 85, peak: 91, procs: 1, cpu: 0.0, disk: 16, download: 7 },
+    { name: "Apiferry", version: "0.2.0", us: true, window: 0.10, ready: 0.10, idle: 85, peak: 91, procs: 1, cpu: 0.0, disk: 16, download: 7 },
     { name: "Postman", version: "11.71.7", window: 0.68, ready: 9.29, idle: 599, peak: 995, procs: 7, cpu: 13.5, disk: 653, download: 174 },
     { name: "Insomnia", version: "13.5.0", window: 2.16, ready: 7.71, idle: 755, peak: 1215, procs: 7, cpu: 2.9, disk: 1654, download: 463 },
     { name: "Yaak", version: "2026.9.1", window: 0.10, ready: 1.99, idle: 438, peak: 613, procs: 4, cpu: 0.6, disk: 229, download: 80 },

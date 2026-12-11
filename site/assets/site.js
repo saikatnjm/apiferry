@@ -48,6 +48,9 @@
     /* [data-x="metric"] or [data-x="metric:Postman"] → "3.1×" */
     $$("[data-x]").forEach((el) => {
       const [k, n] = el.dataset.x.split(":"), r = times(k, n && app(n));
+      /* Apiferry measured 0 (idle CPU): no ratio exists, so the host's data-zero says it plainly */
+      const host = us[k] === 0 && el.closest("[data-zero]");
+      if (host) { host.innerHTML = host.dataset.zero; return; }
       el.textContent = x(r);
       if (r != null) counts(el, r, whole(r) ? 0 : 1, "×");
     });

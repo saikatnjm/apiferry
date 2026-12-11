@@ -96,8 +96,13 @@ def charts(keys):
         title, hint, d = CHARTS[k]
         bars = "".join(f'<div class="bar{" us" if us else ""}" data-app="{n}"><span class="n">{n}</span><span class="rail"><i class="b" data-w="{k}:{n}"></i></span><span class="v" data-v="{k}:{n}:{d}">—</span></div>' for n, us in APPS)
         cards += (f'<div class="card chart hud rv" data-k="{k}"><h3>{title}</h3><p class="hint">{hint}</p>{bars}'
-                  f'<p class="x">Apiferry: <b class="grad" data-x="{k}">—×</b> {"faster" if k == "ready" else "less"} than the next best</p></div>')
+                  f'<p class="x"{zero_line(k)}>Apiferry: <b class="grad" data-x="{k}">—×</b> {"faster" if k == "ready" else "less"} than the next best</p></div>')
     return f'<div class="charts">{cards}</div>'
+
+
+def zero_line(k):
+    """For idle CPU, where Apiferry measures 0: a ratio would be meaningless, so say it plainly."""
+    return ' data-zero="Apiferry: <b class=&quot;grad&quot;>no CPU at all</b> while idle"' if k == "cpu" else ""
 
 
 def board():
@@ -110,7 +115,8 @@ def board():
         _, _, d = CHARTS[k]
         bars = "".join(f'<div class="bar{" us" if us else ""}" data-app="{n}"><span class="n">{n}</span><span class="rail"><i class="b" data-w="{k}:{n}"></i></span><span class="v" data-v="{k}:{n}:{d}">—</span></div>' for n, us in APPS)
         unit = {"idle": "MB", "cpu": "% CPU", "ready": "s"}[k]
-        return (f'<div class="vs" data-k="{k}"><div class="vs-h"><p class="x grad" data-x="{k}" data-cu>—×</p>'
+        zero = (' data-zero=\'<p class="x grad">0%</p><p class="k">CPU while idle: none at all<small>% of one core, lower is better</small></p>\'') if k == "cpu" else ""
+        return (f'<div class="vs" data-k="{k}"><div class="vs-h"{zero}><p class="x grad" data-x="{k}" data-cu>—×</p>'
                 f'<p class="k">{what}<small>{unit}, lower is better</small></p></div>{bars}</div>')
     blocks = "".join(sq(n, us) for n, us in APPS)
     return (f'<div class="board term hud rv" data-anim><i class="orbit" aria-hidden="true"></i><div class="tbar">{LED}<b>apiferry-bench --same-pc</b><span><span data-vers>Apiferry · Postman · Insomnia · Yaak</span> · real measurements</span></div>'
@@ -192,8 +198,12 @@ def results_table():
 
 
 def multi(label, key, text):
-    """A readout tile: small label, the big ratio (counts up once), what it means."""
-    return f'<div class="multi hud rv"><p class="lab">{LED}{label}</p><p class="x grad" data-x="{key}" data-cu>—×</p><p class="k">{text}</p></div>'
+    """A readout tile: small label, the big ratio (counts up once), what it means.
+    If Apiferry's value is 0 (idle CPU) a ratio means nothing, so site.js shows "0%" and `zero_text` instead."""
+    k, _, other = key.partition(":")
+    zero = (f' data-zero=\'<p class="lab">{LED}{label}</p><p class="x grad">0%</p><p class="k">no CPU at all while idle<br>'
+            f'{other or "the others"}: <b data-v="{k}:{other}:1">—</b>% of a core</p>\'') if k == "cpu" else ""
+    return f'<div class="multi hud rv"{zero}><p class="lab">{LED}{label}</p><p class="x grad" data-x="{key}" data-cu>—×</p><p class="k">{text}</p></div>'
 
 
 def v(key, app="", d=0):
