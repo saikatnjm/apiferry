@@ -1,5 +1,6 @@
 //! Dialogs: New, Import, Rename, Confirm, Save As, teams and workspaces, Users (admin), Account, Settings.
 use crate::api;
+use crate::editors::KvTable;
 use crate::store::*;
 use apiferry_core::*;
 use leptos::prelude::*;
@@ -46,6 +47,7 @@ pub fn Modals() -> impl IntoView {
                             Modal::Shortcuts => view! { <ShortcutsDialog /> }.into_any(),
                             Modal::Code { tab } => view! { <CodeDialog tab=tab /> }.into_any(),
                             Modal::Cookies => view! { <CookiesDialog /> }.into_any(),
+                            Modal::Globals => view! { <GlobalsDialog /> }.into_any(),
                             Modal::Account => view! { <AccountDialog /> }.into_any(),
                         }}
                     </div>
@@ -1380,6 +1382,8 @@ fn ShortcutsDialog() -> impl IntoView {
         ("Settings", "Ctrl / ⌘ + ,"),
         ("Find in response", "Ctrl / ⌘ + F"),
         ("Console", "Ctrl / ⌘ + Alt + C"),
+        ("Two-pane view", "Ctrl / ⌘ + Alt + V"),
+        ("Show / hide sidebar", "Ctrl / ⌘ + \\"),
         ("Keyboard shortcuts", "Ctrl / ⌘ + /"),
         ("Close dialog / menu", "Esc"),
         ("Open request permanently", "Double-click"),
@@ -1493,6 +1497,21 @@ fn CookiesDialog() -> impl IntoView {
                     }
                 }).collect_view().into_any()
             }}
+        </div>
+    }
+}
+
+/// Globals: the lowest-priority variables, for every request in this workspace. Kept in this
+/// browser (like Postman's current values), so a token here is never shared.
+#[component]
+fn GlobalsDialog() -> impl IntoView {
+    let s = store();
+    let rows = RwSignal::new(s.globals());
+    view! {
+        <ModalHead title="Globals".into() />
+        <div class="modal-body">
+            <p class="muted small">"Used as {{name}} in every request of this workspace and by pm.globals in scripts. Environment and collection variables with the same name win. Kept in this browser only."</p>
+            <KvTable rows=Signal::derive(move || rows.get()) on_change=Callback::new(move |v: Vec<KV>| { s.set_globals(&v.iter().filter(|k| !k.is_blank()).cloned().collect::<Vec<_>>()); rows.set(v) }) key_label="Variable" description=false />
         </div>
     }
 }

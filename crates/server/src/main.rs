@@ -63,8 +63,14 @@ impl AppState {
 #[folder = "web-dist/"]
 struct Web;
 
-async fn static_file(uri: Uri) -> Response {
+/// The same files, Brotli-compressed at build time (build.rs).
+#[derive(rust_embed::Embed)]
+#[folder = "$OUT_DIR/br/"]
+struct WebBr;
+
+async fn static_file(uri: Uri, headers: axum::http::HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');
+    let br_ok = headers.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(',').any(|e| e.trim().split(';').next() == Some("br")));
     let (file, path) = match Web::get(path).filter(|_| !path.is_empty()) {
         Some(f) => (f, path),
         None => match Web::get("index.html") {
@@ -78,8 +84,15 @@ async fn static_file(uri: Uri) -> Response {
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     // index.html must always be fresh; hashed assets can be cached forever
     let cache = if path == "index.html" { "no-cache" } else { "public, max-age=31536000, immutable" };
-    let mut res = (StatusCode::OK, file.data.into_owned()).into_response();
+    let pre = if br_ok { WebBr::get(&format!("{path}.br")) } else { None };
+    let compressed = pre.is_some();
+    let mut res = (StatusCode::OK, pre.unwrap_or(file).data.into_owned()).into_response();
     let h = res.headers_mut();
+    if compressed {
+        // already compressed: the compression layer leaves it as it is
+        h.insert(header::CONTENT_ENCODING, HeaderValue::from_static("br"));
+    }
+    h.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
     h.insert(header::CONTENT_TYPE, HeaderValue::from_str(mime.as_ref()).unwrap_or(HeaderValue::from_static("application/octet-stream")));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     res

@@ -129,6 +129,7 @@ pub fn import(v: &Value) -> Result<ImportResult, String> {
                             test_script: s(r, "afterResponseScript"),
                             captures: vec![],
                             examples: vec![],
+                            settings: ReqSettings::default(),
                         }),
                         children: vec![],
                     })
@@ -210,6 +211,7 @@ fn v5_items(list: &[Value], depth: u32) -> Vec<ImportedItem> {
                         test_script: r.pointer("/scripts/afterResponse").and_then(|x| x.as_str()).unwrap_or("").into(),
                         captures: vec![],
                         examples: vec![],
+                        settings: ReqSettings::default(),
                     }),
                     children: vec![],
                 }

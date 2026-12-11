@@ -439,6 +439,10 @@ fn EnvironmentsPanel() -> impl IntoView {
     view! {
         <PanelSearch placeholder="Search environments" on_add=Callback::new(move |_| s.create_env()) />
         <div class="tree">
+            <div class="row globals-row" title="Variables for every request in this workspace, kept in this browser (pm.globals)" on:click=move |_| s.modal.set(Some(Modal::Globals))>
+                <span class="check">"🌐"</span>
+                <span class="name">"Globals"</span>
+            </div>
             <div class="row" class:selected=move || s.active_env.get().is_none() on:click=move |_| s.set_env(None)>
                 <span class="check">{move || if s.active_env.get().is_none() { "✓" } else { "" }}</span>
                 <span class="name muted">"No environment"</span>

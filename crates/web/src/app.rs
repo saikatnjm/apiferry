@@ -286,6 +286,16 @@ fn Workspace() -> impl IntoView {
                 ev.prevent_default();
                 s.find_open.set(true);
             }
+            // Postman: Ctrl+Alt+V switches to the two-pane view
+            (true, true, "v") => {
+                ev.prevent_default();
+                s.toggle_two_pane();
+            }
+            // Postman: Ctrl+\ hides / shows the sidebar
+            (true, false, "\\") => {
+                ev.prevent_default();
+                s.toggle_sidebar();
+            }
             // Postman: Alt+Ctrl+C opens the Console
             (true, true, "c") => {
                 ev.prevent_default();
@@ -440,7 +450,7 @@ fn Workspace() -> impl IntoView {
         <div class="shell">
             <Header />
             <div class="main">
-                <Sidebar />
+                <Show when=move || !s.sidebar_hidden.get()><Sidebar /></Show>
                 <section class="editor">
                     <TabsBar />
                     {move || match active.get().and_then(|k| s.tab_untracked(k)) {
@@ -607,7 +617,8 @@ fn TabsBar() -> impl IntoView {
                                 title=move || t.name.get()
                                 on:click=move |_| s.active.set(Some(t.key))
                                 on:dblclick=move |_| t.preview.set(false)
-                                on:auxclick=move |ev| if ev.button() == 1 { s.close_tab(t.key) }>
+                                on:auxclick=move |ev| if ev.button() == 1 { s.close_tab(t.key) }
+                                on:contextmenu=move |ev: leptos::ev::MouseEvent| { ev.prevent_default(); tab_menu(t, ev.client_x() as f64, ev.client_y() as f64) }>
                                 {label}
                                 <span class="tname">{move || t.name.get()}</span>
                                 <span class="tclose" class:dirty=move || t.dirty()
@@ -679,7 +690,9 @@ fn StatusBar() -> impl IntoView {
                 }}
             </button>
             <button class="link small" title="Manage Cookies" on:click=move |_| s.modal.set(Some(Modal::Cookies))>"Cookies"</button>
+            <button class="link small" title="Global variables (pm.globals)" on:click=move |_| s.modal.set(Some(Modal::Globals))>"Globals"</button>
             <button class="link small" on:click=move |_| s.modal.set(Some(Modal::Shortcuts))>"Shortcuts"</button>
+            <button class="icon-btn layout-btn" title="Layout" on:click=move |ev: leptos::ev::MouseEvent| layout_menu(ev.client_x() as f64, ev.client_y() as f64)>"▥"</button>
             <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a>
         </footer>
     }
@@ -708,6 +721,10 @@ fn load_ms() -> Option<u64> {
 fn ConsolePanel() -> impl IntoView {
     let s = store();
     let filter = RwSignal::new(String::new());
+    // Postman's "All Logs" menu
+    let level = RwSignal::new("all".to_string());
+    let open = RwSignal::new(std::collections::HashSet::<u64>::new());
+    let raw = RwSignal::new(false);
     let list = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
         s.console.track();
@@ -715,29 +732,129 @@ fn ConsolePanel() -> impl IntoView {
             el.set_scroll_top(el.scroll_height());
         }
     });
+    let copy_all = move |_| {
+        let text = s.console.with_untracked(|c| c.iter().map(|l| format!("{} {}", crate::util::clock(l.at), l.text)).collect::<Vec<_>>().join("\n"));
+        leptos::task::spawn_local(async move {
+            if crate::api::copy_text(text).await {
+                s.toast("Console copied");
+            }
+        });
+    };
     view! {
         <div class="console-panel">
             <div class="console-head">
-                <b>"Console"</b>
-                <input class="console-filter" placeholder="Filter" prop:value=move || filter.get() on:input=move |ev| filter.set(event_target_value(&ev)) />
+                <span class="console-tab active">"Console"</span>
+                <input class="console-filter" placeholder="Search messages" prop:value=move || filter.get() on:input=move |ev| filter.set(event_target_value(&ev)) />
                 <span class="spacer"></span>
-                <button class="link small" on:click=move |_| s.console.set(vec![])>"Clear"</button>
-                <button class="icon-btn" title="Close" on:click=move |_| s.console_open.set(false)>"×"</button>
+                <select class="sel console-level" prop:value=move || level.get() on:change=move |ev| level.set(event_target_value(&ev))>
+                    <option value="all">"All Logs"</option>
+                    <option value="request">"Network"</option>
+                    <option value="log">"Log"</option>
+                    <option value="info">"Info"</option>
+                    <option value="warn">"Warning"</option>
+                    <option value="error">"Error"</option>
+                </select>
+                <button class="btn small" on:click=move |_| { s.console.set(vec![]); open.set(Default::default()) }>"Clear"</button>
+                <button class="icon-btn" title="Copy all" on:click=copy_all>"⧉"</button>
+                <button class="icon-btn" title="Close (Alt+Ctrl+C)" on:click=move |_| s.console_open.set(false)>"×"</button>
             </div>
             // newest at the bottom, as in Postman; stays scrolled to the end while new lines come in
             <div class="console-lines" node_ref=list>
                 {move || {
                     let f = filter.get().to_lowercase();
-                    let lines = s.console.with(|c| c.iter().filter(|l| f.is_empty() || l.text.to_lowercase().contains(&f)).cloned().collect::<Vec<_>>());
+                    let lv = level.get();
+                    let lines = s.console.with(|c| c.iter().filter(|l| (lv == "all" || l.level == lv) && (f.is_empty() || l.text.to_lowercase().contains(&f))).cloned().collect::<Vec<_>>());
                     if lines.is_empty() {
-                        return view! { <p class="muted small">"Send a request: it shows here, with anything scripts log (console.log)."</p> }.into_any();
+                        return view! { <p class="muted small console-empty">"Send a request: it shows here, with anything scripts log (console.log)."</p> }.into_any();
                     }
                     lines.into_iter().map(|l| {
-                        let cls = if l.level == "request" { if l.status == 0 || l.status >= 400 { "line req-line bad" } else { "line req-line" } } else { match l.level.as_str() { "error" => "line error", "warn" => "line warn", _ => "line" } };
-                        view! { <div class=cls><span class="time">{crate::util::clock(l.at)}</span><pre>{l.text}</pre></div> }
+                        let id = l.id;
+                        match l.detail.clone() {
+                            Some(d) => {
+                                let is_open = move || open.with(|o| o.contains(&id));
+                                let bad = l.status == 0 || l.status >= 400;
+                                view! {
+                                    <div class="cline req-line" class:bad=bad>
+                                        <div class="cline-head" on:click=move |_| open.update(|o| if !o.remove(&id) { o.insert(id); })>
+                                            <span class="caret">{move || if is_open() { "▾" } else { "▸" }}</span>
+                                            <span class="cmethod">{d.method.clone()}</span>
+                                            <span class="curl">{d.url.clone()}</span>
+                                            <span class="spacer"></span>
+                                            <span class="cstatus" class:bad=bad>{if l.status == 0 { "Error".to_string() } else { l.status.to_string() }}</span>
+                                            <span class="ctime">{format!("{} ms", d.time_ms)}</span>
+                                        </div>
+                                        <Show when=is_open>
+                                            <ReqLogView d=d.clone() raw=raw />
+                                        </Show>
+                                    </div>
+                                }.into_any()
+                            }
+                            None => {
+                                let cls = match l.level.as_str() { "error" => "cline line error", "warn" => "cline line warn", "info" => "cline line info", _ => "cline line" };
+                                view! { <div class=cls><span class="time">{crate::util::clock(l.at)}</span><pre>{l.text}</pre></div> }.into_any()
+                            }
+                        }
                     }).collect_view().into_any()
                 }}
             </div>
+        </div>
+    }
+}
+
+/// An expanded request in the Console: Network, Request Headers / Body, Response Headers / Body.
+#[component]
+fn ReqLogView(d: std::sync::Arc<crate::store::ReqLog>, raw: RwSignal<bool>) -> impl IntoView {
+    let section = |title: &'static str, rows: Vec<(String, String)>| {
+        let open = RwSignal::new(true);
+        view! {
+            <div class="csec">
+                <div class="csec-title" on:click=move |_| open.update(|o| *o = !*o)>{move || if open.get() { "▾ " } else { "▸ " }}{title}</div>
+                <Show when=move || open.get()>
+                    {rows.iter().map(|(k, v)| view! { <div class="ckv"><span class="ck">{format!("{k}:")}</span><span class="cv">{v.clone()}</span></div> }).collect_view()}
+                </Show>
+            </div>
+        }
+    };
+    let body = |title: &'static str, text: String| (!text.is_empty()).then(|| {
+        let open = RwSignal::new(true);
+        view! {
+            <div class="csec">
+                <div class="csec-title" on:click=move |_| open.update(|o| *o = !*o)>{move || if open.get() { "▾ " } else { "▸ " }}{title}</div>
+                <Show when=move || open.get()><pre class="cbody">{text.clone()}</pre></Show>
+            </div>
+        }
+    });
+    let raw_text = {
+        let d = d.clone();
+        move || {
+            let mut t = format!("{} {}\n", d.method, d.url);
+            for (k, v) in &d.req_headers { t += &format!("{k}: {v}\n"); }
+            if !d.req_body.is_empty() { t += &format!("\n{}\n", d.req_body); }
+            t += "\n";
+            for (k, v) in &d.resp_headers { t += &format!("{k}: {v}\n"); }
+            if !d.resp_body.is_empty() { t += &format!("\n{}", d.resp_body); }
+            t
+        }
+    };
+    let network = vec![
+        ("Time".to_string(), format!("{} ms", d.time_ms)),
+        ("Size".to_string(), crate::util::fmt_size(d.size)),
+    ];
+    view! {
+        <div class="cdetail">
+            <button class="link small craw" on:click=move |_| raw.update(|r| *r = !*r)>{move || if raw.get() { "Show pretty log" } else { "Show raw log" }}</button>
+            {move || if raw.get() {
+                view! { <pre class="cbody">{raw_text()}</pre> }.into_any()
+            } else {
+                view! {
+                    {d.error.clone().map(|e| view! { <div class="cerr">{e}</div> })}
+                    {section("Network", network.clone())}
+                    {section("Request Headers", d.req_headers.clone())}
+                    {body("Request Body", d.req_body.clone())}
+                    {(!d.resp_headers.is_empty()).then(|| section("Response Headers", d.resp_headers.clone()))}
+                    {body("Response Body", d.resp_body.clone())}
+                }.into_any()
+            }}
         </div>
     }
 }
@@ -860,4 +977,70 @@ fn Palette() -> impl IntoView {
             </ul>
         </div>
     }
+}
+
+/// Right-click on a tab, as in Postman.
+fn tab_menu(t: Tab, x: f64, y: f64) {
+    let s = store();
+    let menu = expect_context::<RwSignal<Option<Menu>>>();
+    let cb = |f: Box<dyn Fn() + Send + Sync>| Callback::new(move |_| f());
+    // close the given tabs; ones with unsaved edits stay (nothing is lost by accident)
+    let close = move |keys: Vec<u64>| {
+        let mut kept = 0;
+        for k in keys {
+            match s.tab_untracked(k) {
+                Some(t) if t.dirty() && !s.can_autosave(t) => kept += 1,
+                Some(_) => s.close_tab(k),
+                None => {}
+            }
+        }
+        if kept > 0 {
+            s.toast(format!("{kept} tab{} with unsaved changes stayed open", if kept == 1 { "" } else { "s" }));
+        }
+    };
+    let is_req = t.kind.with_value(|k| *k == TabKind::Request);
+    let mut entries: Vec<(&'static str, Callback<()>, bool)> = vec![
+        ("New Request", cb(Box::new(move || s.new_request_tab(RequestData::default(), "Untitled Request"))), false),
+    ];
+    if is_req {
+        entries.push(("Duplicate Tab", cb(Box::new(move || s.new_request_tab(t.draft.get_untracked(), &format!("{} Copy", t.name.get_untracked())))), false));
+    }
+    if let Some(id) = t.item_id.get_untracked() {
+        entries.push(("Reveal in Sidebar", cb(Box::new(move || if let Some(it) = s.item(&id) {
+            s.panel.set(Panel::Collections);
+            s.expand_to(&it);
+            s.selected.set(Some(it.id));
+        })), false));
+    }
+    entries.push(("-", cb(Box::new(|| {})), false));
+    entries.push(("Close Tab", cb(Box::new(move || s.close_tab(t.key))), false));
+    entries.push(("Force Close Tab", cb(Box::new(move || s.close_tab_now(t.key))), true));
+    entries.push(("Close Other Tabs", cb(Box::new(move || close(s.tabs.with_untracked(|ts| ts.iter().filter(|x| x.key != t.key).map(|x| x.key).collect())))), false));
+    entries.push(("Close Tabs to the Right", cb(Box::new(move || close(s.tabs.with_untracked(|ts| ts.iter().skip_while(|x| x.key != t.key).skip(1).map(|x| x.key).collect())))), false));
+    entries.push(("Close All Tabs", cb(Box::new(move || close(s.tabs.with_untracked(|ts| ts.iter().map(|x| x.key).collect())))), false));
+    // closes without saving, as in Postman
+    entries.push(("Force Close All Tabs", cb(Box::new(move || for k in s.tabs.with_untracked(|ts| ts.iter().map(|x| x.key).collect::<Vec<_>>()) { s.close_tab_now(k) })), true));
+    menu.set(Some(Menu { x, y, entries }));
+}
+
+/// The footer's layout menu, as in Postman.
+fn layout_menu(x: f64, y: f64) {
+    let s = store();
+    let menu = expect_context::<RwSignal<Option<Menu>>>();
+    let tick = |on: bool, a: &'static str, b: &'static str| if on { a } else { b };
+    let entries: Vec<(&'static str, Callback<()>, bool)> = vec![
+        (tick(s.two_pane.get_untracked(), "✓ Two-pane view   Ctrl+Alt+V", "Two-pane view   Ctrl+Alt+V"), Callback::new(move |_| s.toggle_two_pane()), false),
+        (tick(!s.sidebar_hidden.get_untracked(), "✓ Left sidebar   Ctrl+\\", "Left sidebar   Ctrl+\\"), Callback::new(move |_| s.toggle_sidebar()), false),
+        (tick(s.console_open.get_untracked(), "✓ Console   Ctrl+Alt+C", "Console   Ctrl+Alt+C"), Callback::new(move |_| s.console_open.update(|o| *o = !*o)), false),
+        ("-", Callback::new(|_| {}), false),
+        ("Reset layout", Callback::new(move |_| {
+            if s.two_pane.get_untracked() { s.toggle_two_pane() }
+            if s.sidebar_hidden.get_untracked() { s.toggle_sidebar() }
+            s.console_open.set(false);
+            s.split.set(0.5);
+            crate::api::ls_set("af.split", "0.5");
+        }), false),
+    ];
+    // open upwards from the footer
+    menu.set(Some(Menu { x: x - 230.0, y: y - 170.0, entries }));
 }

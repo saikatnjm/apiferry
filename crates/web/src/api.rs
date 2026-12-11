@@ -235,6 +235,45 @@ pub fn download(name: &str, text: &str) {
     download_typed(name, text, "application/json");
 }
 
+/// Save a response body as a file: text as it is, a binary (base64) body as its bytes.
+pub fn download_response(name: &str, r: &apiferry_core::SendResponse) {
+    let mime = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map(|(_, v)| v.clone()).unwrap_or_else(|| "application/octet-stream".into());
+    if !r.body_is_base64 {
+        return download_typed(name, &r.body, &mime);
+    }
+    let Some(w) = web_sys::window() else { return };
+    let Ok(bin) = w.atob(&r.body) else { return };
+    let bytes: Vec<u8> = bin.chars().map(|c| c as u32 as u8).collect();
+    let Some(doc) = w.document() else { return };
+    let arr = js_sys::Uint8Array::from(bytes.as_slice());
+    let parts = js_sys::Array::of1(&arr);
+    let opts = web_sys::BlobPropertyBag::new();
+    opts.set_type(&mime);
+    let Ok(blob) = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &opts) else { return };
+    let Ok(href) = web_sys::Url::create_object_url_with_blob(&blob) else { return };
+    if let Ok(a) = doc.create_element("a") {
+        let a: web_sys::HtmlAnchorElement = a.unchecked_into();
+        a.set_href(&href);
+        a.set_download(name);
+        a.click();
+    }
+    leptos::prelude::set_timeout(move || { let _ = web_sys::Url::revoke_object_url(&href); }, std::time::Duration::from_secs(30));
+}
+
+/// A file name for a response: Content-Disposition, else the URL's last part, else "response".
+pub fn response_file_name(url: &str, r: &apiferry_core::SendResponse) -> String {
+    let cd = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-disposition")).map(|(_, v)| v.as_str()).unwrap_or("");
+    let from_cd = cd.split(';').map(str::trim).find_map(|p| p.strip_prefix("filename=")).map(|f| f.trim_matches('"').to_string());
+    let from_url = url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().filter(|s| s.contains('.') && s.len() < 120).map(String::from);
+    let name = from_cd.or(from_url).unwrap_or_else(|| {
+        let ct = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map(|(_, v)| v.to_lowercase()).unwrap_or_default();
+        let ext = if ct.contains("json") { "json" } else if ct.contains("html") { "html" } else if ct.contains("xml") { "xml" } else if ct.contains("text") { "txt" } else { "bin" };
+        format!("response.{ext}")
+    });
+    // no folders in a download name
+    name.replace(['/', '\\'], "_")
+}
+
 pub fn download_typed(name: &str, text: &str, mime: &str) {
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
     let parts = js_sys::Array::of1(&JsValue::from_str(text));

@@ -52,6 +52,7 @@ impl Fetcher {
             body: SendBody::None,
             insecure: self.insecure,
             timeout_ms: 20_000,
+            follow_redirects: true,
         })
         .await?;
         if !(200..300).contains(&r.status) {

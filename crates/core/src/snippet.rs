@@ -256,6 +256,7 @@ mod tests {
             body,
             insecure: false,
             timeout_ms: 1000,
+            follow_redirects: true,
         }
     }
 

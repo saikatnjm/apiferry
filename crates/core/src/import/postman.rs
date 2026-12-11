@@ -268,6 +268,7 @@ fn request(v: &Value) -> RequestData {
         test_script: String::new(),
         captures: vec![],
         examples: vec![],
+        settings: ReqSettings::default(),
     }
 }
 

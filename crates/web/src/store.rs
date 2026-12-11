@@ -56,6 +56,10 @@ pub struct Tab {
     pub runner: Option<crate::runner::Runner>,
     /// The response pane shows this saved example, not a live response.
     pub example: RwSignal<Option<String>>,
+    /// "Send and Download": save the body as a file when it arrives.
+    pub download: RwSignal<bool>,
+    /// Bumped on each send and on Cancel: a reply for an older number is dropped.
+    pub send_id: RwSignal<u64>,
 }
 
 impl Tab {
@@ -119,6 +123,8 @@ pub enum Modal {
     Code { tab: u64 },
     /// The cookie jar.
     Cookies,
+    /// Global variables (pm.globals).
+    Globals,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -171,6 +177,10 @@ pub struct Store {
     /// The Console (as in Postman): each request sent, and what scripts logged. Newest last.
     pub console: RwSignal<Vec<ConsoleLine>>,
     pub console_open: RwSignal<bool>,
+    /// Postman's two-pane view (Ctrl+Alt+V): response beside the request.
+    pub two_pane: RwSignal<bool>,
+    /// Ctrl+\ hides the left sidebar.
+    pub sidebar_hidden: RwSignal<bool>,
     /// The find bar over the response body (Ctrl+F).
     pub find_open: RwSignal<bool>,
     /// Search everything (Ctrl+K).
@@ -212,6 +222,35 @@ pub struct ConsoleLine {
     pub text: String,
     /// For a request line: the response status (0 = failed).
     pub status: u16,
+    /// For a request line: what was sent and received (expand it in the Console).
+    pub detail: Option<std::sync::Arc<ReqLog>>,
+}
+
+/// One request as the Console shows it, as in Postman: Network, headers and bodies.
+#[derive(Debug, Default, PartialEq)]
+pub struct ReqLog {
+    pub method: String,
+    pub url: String,
+    pub time_ms: u64,
+    pub size: u64,
+    pub req_headers: Vec<(String, String)>,
+    pub req_body: String,
+    pub resp_headers: Vec<(String, String)>,
+    pub resp_body: String,
+    pub error: Option<String>,
+}
+
+/// Console copies of bodies are capped: the Console keeps up to 500 lines.
+fn cap_text(s: &str) -> String {
+    const MAX: usize = 16 * 1024;
+    if s.len() <= MAX {
+        return s.to_string();
+    }
+    let mut end = MAX;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n… ({} more bytes)", &s[..end], s.len() - end)
 }
 
 thread_local! {
@@ -414,13 +453,19 @@ impl Store {
             doc_saves: RwSignal::new(vec![]),
             console: RwSignal::new(vec![]),
             console_open: RwSignal::new(false),
+            two_pane: RwSignal::new(ls_get("af.twopane").as_deref() == Some("1")),
+            sidebar_hidden: RwSignal::new(ls_get("af.sidebar").as_deref() == Some("hidden")),
             find_open: RwSignal::new(false),
             palette: RwSignal::new(false),
         }
     }
 
     pub fn log(&self, level: &str, text: impl Into<String>, status: u16) {
-        let line = ConsoleLine { id: next_id(), at: api::now_ms(), level: level.into(), text: text.into(), status };
+        let line = ConsoleLine { id: next_id(), at: api::now_ms(), level: level.into(), text: text.into(), status, detail: None };
+        self.push_line(line);
+    }
+
+    fn push_line(&self, line: ConsoleLine) {
         self.console.update(|c| {
             c.push(line);
             // a ring: the console never grows without bound
@@ -428,6 +473,19 @@ impl Store {
                 c.drain(..c.len() - 500);
             }
         });
+    }
+
+    pub fn toggle_two_pane(&self) {
+        let v = !self.two_pane.get_untracked();
+        self.two_pane.set(v);
+        self.split.set(0.5);
+        ls_set("af.twopane", if v { "1" } else { "0" });
+    }
+
+    pub fn toggle_sidebar(&self) {
+        let v = !self.sidebar_hidden.get_untracked();
+        self.sidebar_hidden.set(v);
+        ls_set("af.sidebar", if v { "hidden" } else { "shown" });
     }
 
     /// Globals (pm.globals): kept in this browser, per workspace.
@@ -1106,6 +1164,8 @@ impl Store {
             tests: RwSignal::new(None),
             runner,
             example: RwSignal::new(None),
+            download: RwSignal::new(false),
+            send_id: RwSignal::new(0),
         });
         if t.kind.with_value(|k| *k == TabKind::Request) {
             let s = *self;
@@ -1245,7 +1305,7 @@ impl Store {
     // ---------- autosave ----------
 
     /// Autosave is on and this tab's request could be saved right now without asking anything.
-    fn can_autosave(&self, t: Tab) -> bool {
+    pub fn can_autosave(&self, t: Tab) -> bool {
         self.settings.with_untracked(|x| x.autosave)
             && t.item_id.with_untracked(|i| i.is_some())
             && t.conflict.with_untracked(|c| c.is_none())
@@ -1547,6 +1607,7 @@ impl Store {
         }
         resolve::set_clock(api::now_ms() as u64);
         tab.sending.set(true);
+        tab.send_id.update(|n| *n += 1);
         let s = *self;
         spawn_local(async move { s.send_async(tab, draft).await });
     }
@@ -1717,24 +1778,47 @@ impl Store {
             headers: req.headers.iter().map(|(k, v)| KV::new(k.clone(), v.clone())).collect(),
         };
         let settings = self.settings.get_untracked();
-        req.insecure = settings.insecure;
-        req.timeout_ms = settings.timeout_ms;
+        // the request's own Settings tab wins over the app settings
+        req.insecure = draft.settings.ssl_verify.map(|v| !v).unwrap_or(settings.insecure);
+        req.timeout_ms = draft.settings.timeout_ms.unwrap_or(settings.timeout_ms);
         result.url = req.url.clone();
         let line = format!("{} {}", req.method, req.url);
-        let cookie_on = !req.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("cookie"));
+        let jar = !draft.settings.no_cookie_jar;
+        let cookie_on = jar && !req.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("cookie"));
         if cookie_on {
             if let Some(c) = crate::cookies::header_for(&req.url) {
                 req.headers.push(("Cookie".into(), c));
             }
         }
+        let mut detail = ReqLog {
+            method: req.method.clone(),
+            url: req.url.clone(),
+            req_headers: req.headers.clone(),
+            req_body: match &req.body {
+                SendBody::None => String::new(),
+                SendBody::Text(t) => cap_text(t),
+                SendBody::Form(f) | SendBody::Multipart(f) => f.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n"),
+            },
+            ..Default::default()
+        };
         let res = api::send(req).await;
-        match &res {
+        let (text, status) = match &res {
             Ok(r) => {
-                crate::cookies::store_from(&result.url, &r.headers);
-                self.log("request", format!("{line}  →  {} {} · {} ms · {}", r.status, r.status_text, r.time_ms, crate::util::fmt_size(r.size)), r.status)
+                if jar {
+                    crate::cookies::store_from(&result.url, &r.headers);
+                }
+                detail.time_ms = r.time_ms;
+                detail.size = r.size;
+                detail.resp_headers = r.headers.clone();
+                detail.resp_body = if r.body_is_base64 { format!("(binary, {})", crate::util::fmt_size(r.size)) } else { cap_text(&r.body) };
+                (format!("{line}  →  {} {} · {} ms · {}", r.status, r.status_text, r.time_ms, crate::util::fmt_size(r.size)), r.status)
             }
-            Err(e) => self.log("request", format!("{line}  →  failed: {e}"), 0),
-        }
+            Err(e) => {
+                detail.error = Some(e.clone());
+                (format!("{line}  →  failed: {e}"), 0)
+            }
+        };
+        self.push_line(ConsoleLine { id: next_id(), at: api::now_ms(), level: "request".into(), text, status, detail: Some(std::sync::Arc::new(detail)) });
 
         // 3. post-response scripts (Postman's "tests")
         let post = self.script_chain(id, &draft.test_script, false);
@@ -1773,9 +1857,13 @@ impl Store {
     async fn send_async(&self, tab: Tab, draft: RequestData) {
         let s = *self;
         let name = tab.name.get_untracked();
+        let my_send = tab.send_id.get_untracked();
         tab.tests.set(None);
         tab.example.set(None);
         let r = self.execute(Exec { item_id: tab.item_id.get_untracked(), name: name.clone(), draft, data: BTreeMap::new(), iteration: 0, iterations: 1, quiet: false }).await;
+        if tab.send_id.get_untracked() != my_send {
+            return; // cancelled (or a newer send started): drop this reply
+        }
         let mut draft = r.draft;
         let Some(res) = r.response else {
             tab.sending.set(false);
@@ -1796,6 +1884,11 @@ impl Store {
             Err(_) => vec![],
         };
         tab.tests.set(r.tests);
+        if std::mem::take(&mut *tab.download.write()) {
+            if let Ok(resp) = &res {
+                api::download_response(&api::response_file_name(&r.url, resp), resp);
+            }
+        }
         tab.response.set(Some(match res {
             Ok(r) => RespState::Done(r),
             Err(e) => RespState::Failed(e),

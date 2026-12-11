@@ -7,18 +7,18 @@ use std::time::{Duration, Instant};
 
 const MAX_BODY: usize = 50 * 1024 * 1024;
 
-fn client(insecure: bool) -> Result<reqwest::Client, String> {
-    static SECURE: OnceLock<reqwest::Client> = OnceLock::new();
-    static INSECURE: OnceLock<reqwest::Client> = OnceLock::new();
+fn client(insecure: bool, follow: bool) -> Result<reqwest::Client, String> {
+    // four shared clients (SSL check on/off × follow redirects on/off): connections are reused
+    static CLIENTS: [OnceLock<reqwest::Client>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
     let build = |insecure: bool| {
         reqwest::Client::builder()
             .danger_accept_invalid_certs(insecure)
-            .redirect(reqwest::redirect::Policy::limited(10))
+            .redirect(if follow { reqwest::redirect::Policy::limited(10) } else { reqwest::redirect::Policy::none() })
             .pool_idle_timeout(Duration::from_secs(60))
             .tcp_nodelay(true)
             .build()
     };
-    let cell = if insecure { &INSECURE } else { &SECURE };
+    let cell = &CLIENTS[insecure as usize * 2 + follow as usize];
     if let Some(c) = cell.get() {
         return Ok(c.clone());
     }
@@ -29,7 +29,7 @@ fn client(insecure: bool) -> Result<reqwest::Client, String> {
 pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
     let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|_| format!("Invalid method: {}", req.method))?;
     let url = reqwest::Url::parse(&req.url).map_err(|e| format!("Invalid URL \"{}\": {e}", req.url))?;
-    let mut b = client(req.insecure)?.request(method, url).timeout(Duration::from_millis(req.timeout_ms.max(1000)));
+    let mut b = client(req.insecure, req.follow_redirects)?.request(method, url).timeout(Duration::from_millis(req.timeout_ms.max(1000)));
     for (k, v) in &req.headers {
         b = b.header(k.as_str(), v.as_str());
     }

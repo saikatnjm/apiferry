@@ -7,7 +7,7 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [ ] **Standalone desktop app:** works with no server. It runs the server's code inside the app on
       127.0.0.1 with a local SQLite database in the app's data folder and signs in by itself
       ("Use on this computer" on the first screen). Connecting to a team server stays an option.
-- [ ] **One-click downloads:** modern Windows / macOS / Linux buttons on the site that download the
+- [x] **One-click downloads:** modern Windows / macOS / Linux buttons on the site that download the
       right installer straight from the latest published release (stable asset names).
 - [x] Re-tag v0.1.0 to the latest code and publish the release (done 2026-12-08).
 - [ ] First-run screen: browsers autofill the username into the Setup code field. Mark it
@@ -38,17 +38,20 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [x] cURL import (paste a `curl` command into the URL bar, like Postman)
 
 ## v0.3 — daily-driver parity with Postman
-- [ ] Variable highlighting in the URL bar (green = resolved, red = missing) with hover values
-- [ ] `{{` autocomplete for variables (including `{{$random…}}` as you type, like Postman)
+- [x] Variable highlighting in the URL bar (green = resolved, red = missing) with hover values
+- [x] `{{` autocomplete for variables (including `{{$random…}}` as you type, like Postman)
 - [x] Code snippets (`</>`): cURL, Fetch, Axios, Python requests, Go, C# HttpClient, HTTPie
-- [ ] Cookies manager (per-domain jar), "Send and download"
+- [x] Cookies manager (per-domain jar), "Send and download"
 - [ ] File fields in form-data and binary bodies (desktop sends from disk)
-- [ ] Saved response examples per request
+- [x] Saved response examples per request
 - [x] Globals scope (`pm.globals`, kept in this browser per workspace)
 - [ ] Initial vs current (local, not synced) values for secrets
-- [ ] Collection runner (run a folder, see pass / fail table)
-- [ ] Find in response body, response time breakdown (DNS / connect / TLS / TTFB)
-- [ ] Keyboard-first command palette (Ctrl+K)
+- [x] Collection runner (run a folder, see pass / fail table)
+- [x] Find in response body (Ctrl+F)
+- [ ] Response time breakdown (DNS / connect / TLS / TTFB)
+- [x] Keyboard-first command palette (Ctrl+K)
+- [x] Tab right-click menu (Duplicate, Close Others, Close to the Right, Close All, Reveal)
+- [x] Request Settings tab: SSL verification, follow redirects, timeout per request
 
 ## v0.4 — scripts and tests
 - [x] Pre-request and Post-response scripts with a `pm.*`-compatible API (pm.test, pm.expect,
@@ -56,7 +59,7 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
       pm.sendRequest, console.*). Runs in a throwaway Web Worker: the browser's own JS engine,
       no bytes added to the WebAssembly bundle, 10 s limit
 - [x] Test Results tab (All / Passed / Failed) and a Console (Ctrl+Alt+C)
-- [ ] Collection- and folder-level scripts
+- [x] Collection- and folder-level scripts
 - [x] Chained requests: `pm.environment.set` from a response (common lines), click-to-capture, Capture tab
 
 ## v0.5 — team features

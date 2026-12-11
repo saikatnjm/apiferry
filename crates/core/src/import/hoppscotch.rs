@@ -142,6 +142,7 @@ fn request(r: &Value) -> ImportedItem {
             test_script: s(r, "testScript"),
             captures: vec![],
             examples: vec![],
+            settings: ReqSettings::default(),
         }),
         children: vec![],
     }

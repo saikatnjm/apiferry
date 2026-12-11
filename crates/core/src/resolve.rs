@@ -482,8 +482,10 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         url: encode_url_loosely(&url),
         headers,
         body,
-        insecure: false,
-        timeout_ms: 60_000,
+        // the request's Settings tab; the caller replaces these with app settings when unset
+        insecure: req.settings.ssl_verify == Some(false),
+        timeout_ms: req.settings.timeout_ms.unwrap_or(60_000),
+        follow_redirects: req.settings.follow_redirects.unwrap_or(true),
     }
 }
 

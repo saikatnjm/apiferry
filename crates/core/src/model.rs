@@ -125,6 +125,28 @@ pub struct RequestData {
     /// Saved responses ("Save as example"), as in Postman.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub examples: Vec<Example>,
+    /// The request's Settings tab: None = the app's setting.
+    #[serde(default, skip_serializing_if = "ReqSettings::is_default")]
+    pub settings: ReqSettings,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReqSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssl_verify: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_redirects: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    /// Don't send or store cookie-jar cookies for this request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_cookie_jar: bool,
+}
+
+impl ReqSettings {
+    pub fn is_default(&self) -> bool {
+        *self == ReqSettings::default()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -163,6 +185,7 @@ impl Default for RequestData {
             test_script: String::new(),
             captures: vec![],
             examples: vec![],
+            settings: ReqSettings::default(),
         }
     }
 }
@@ -426,6 +449,8 @@ pub struct SendRequest {
     pub insecure: bool,
     #[serde(default = "default_timeout")]
     pub timeout_ms: u64,
+    #[serde(default = "yes")]
+    pub follow_redirects: bool,
 }
 
 fn default_timeout() -> u64 {

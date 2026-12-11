@@ -21,5 +21,8 @@ argon2 = "0.5"
 getrandom = "0.2"
 sha2 = "0.10"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
-rust-embed = "8"
+rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 mime_guess = "2"
+
+[build-dependencies]
+brotli = { version = "8", default-features = false, features = ["std"] }

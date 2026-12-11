@@ -110,6 +110,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
         }
     };
 
+    let send_menu = RwSignal::new(false);
     let has_scripts = move || draft.with(|d| !d.pre_request_script.is_empty() || !d.test_script.is_empty());
 
     view! {
@@ -169,9 +170,24 @@ fn RequestView(tab: Tab) -> impl IntoView {
                 </select>
                 <UrlInput tab=tab set_url=Callback::new(set_url) on_key=Callback::new(on_url_key) />
                 <RandomVars />
-                <button class="btn send" disabled=move || tab.sending.get() on:click=move |_| s.send(tab)>
-                    {move || if tab.sending.get() { "Sending" } else { "Send" }}
-                </button>
+                <div class="send-group">
+                    // while sending, the button cancels (as in Postman): the reply is dropped
+                    <button class="btn send" class:cancel=move || tab.sending.get()
+                        on:click=move |_| if tab.sending.get_untracked() {
+                            tab.send_id.update(|n| *n += 1);
+                            tab.sending.set(false);
+                            s.log("info", "Request cancelled", 0);
+                        } else { s.send(tab) }>
+                        {move || if tab.sending.get() { "Cancel" } else { "Send" }}
+                    </button>
+                    <button class="btn send send-more" title="More send options" disabled=move || tab.sending.get() on:click=move |_| send_menu.update(|o| *o = !*o)>"▾"</button>
+                    <Show when=move || send_menu.get()>
+                        <div class="menu-backdrop" on:click=move |_| send_menu.set(false)></div>
+                        <div class="dropdown-menu send-menu">
+                            <button class="menu-item" on:click=move |_| { send_menu.set(false); tab.download.set(true); s.send(tab) }>"Send and Download"</button>
+                        </div>
+                    </Show>
+                </div>
             </div>
             <Show when=move || !unresolved().is_empty()>
                 <div class="unresolved">
@@ -181,16 +197,19 @@ fn RequestView(tab: Tab) -> impl IntoView {
                 </div>
             </Show>
 
-            <div class="split" style:grid-template-rows=move || format!("{}fr 6px {}fr", s.split.get(), 1.0 - s.split.get())>
+            <div class="split" class:two-pane=move || s.two_pane.get()
+                style:grid-template-rows=move || (!s.two_pane.get()).then(|| format!("{}fr 6px {}fr", s.split.get(), 1.0 - s.split.get()))
+                style:grid-template-columns=move || s.two_pane.get().then(|| format!("{}fr 6px {}fr", s.split.get(), 1.0 - s.split.get()))>
                 <div class="req-pane">
                     <div class="subtabs">
+                        {sub_tab(tab.section, "docs", move || view! { "Docs" }.into_any())}
                         {sub_tab(tab.section, "params", move || view! { "Params" {count_badge(draft.with(|d| d.params.iter().filter(|p| p.enabled && !p.key.is_empty()).count()))} }.into_any())}
                         {sub_tab(tab.section, "auth", move || view! { "Authorization" }.into_any())}
                         {sub_tab(tab.section, "headers", move || view! { "Headers" {count_badge(draft.with(|d| d.headers.iter().filter(|p| p.enabled && !p.key.is_empty()).count()))} }.into_any())}
                         {sub_tab(tab.section, "body", move || view! { "Body" {move || draft.with(|d| d.body != Body::None).then(|| view! { <span class="dot green"></span> })} }.into_any())}
                         {sub_tab(tab.section, "scripts", move || view! { "Scripts" {move || has_scripts().then(|| view! { <span class="dot green"></span> })} }.into_any())}
                         {sub_tab(tab.section, "capture", move || view! { "Capture" {count_badge(draft.with(|d| d.captures.iter().filter(|c| c.enabled && !c.var.is_empty()).count()))} }.into_any())}
-                        {sub_tab(tab.section, "docs", move || view! { "Docs" }.into_any())}
+                        {sub_tab(tab.section, "settings", move || view! { "Settings" {move || draft.with(|d| !d.settings.is_default()).then(|| view! { <span class="dot green"></span> })} }.into_any())}
                         <span class="spacer"></span>
                         <button class="link small cookies-link" on:click=move |_| s.modal.set(Some(Modal::Cookies))>"Cookies"</button>
                     </div>
@@ -214,6 +233,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
                                 <BodyEditor body=Signal::derive(move || draft.with(|d| d.body.clone()))
                                     on_change=Callback::new(move |b| draft.update(|d| d.body = b)) readonly=readonly() />
                             }.into_any(),
+                            "settings" => view! { <RequestSettings draft=draft readonly=readonly() /> }.into_any(),
                             "capture" => view! {
                                 <p class="hint">"After each send, save parts of the response into variables (active environment, or the collection when none is selected). Tip: click any value in the JSON response to add one. Paths: "<code>"body.data.token"</code>", "<code>"body.items[0].id"</code>", "<code>"header.Location"</code>", "<code>"status"</code>"."</p>
                                 <KvTable key_label="Variable" value_label="From response" description=false
@@ -263,7 +283,11 @@ fn Splitter() -> impl IntoView {
         }
         if let Some(el) = document().query_selector(".split").ok().flatten() {
             let r = el.get_bounding_client_rect();
-            let f = ((ev.client_y() as f64 - r.top()) / r.height()).clamp(0.12, 0.88);
+            let f = if s.two_pane.get_untracked() {
+                ((ev.client_x() as f64 - r.left()) / r.width()).clamp(0.2, 0.8)
+            } else {
+                ((ev.client_y() as f64 - r.top()) / r.height()).clamp(0.12, 0.88)
+            };
             s.split.set(f);
         }
     };
@@ -381,8 +405,14 @@ fn ResponseView(tab: Tab) -> impl IntoView {
         let mime = if ct.is_empty() { "text/plain".to_string() } else { ct };
         crate::api::download_typed(&format!("response.{ext}"), &shown_text(), &mime);
     };
+    let st = store();
     view! {
         <div class="resp-pane">
+            // one click between top / bottom and side by side (Ctrl+Alt+V)
+            <button class="icon-btn pane-switch" on:click=move |_| st.toggle_two_pane()
+                title=move || if st.two_pane.get() { "Show the response below the request (Ctrl+Alt+V)" } else { "Show the response beside the request (Ctrl+Alt+V)" }>
+                {move || if st.two_pane.get() { "⬓" } else { "◨" }}
+            </button>
             {move || resp.with(|r| match r {
                 None => view! {
                     <div class="resp-empty">
@@ -1482,5 +1512,54 @@ fn ExamplesMenu(tab: Tab) -> impl IntoView {
                 </Show>
             </div>
         </Show>
+    }
+}
+
+/// The request's Settings tab, as in Postman: ON/OFF switches; an unset one follows the app
+/// settings ("Default: Settings"), a set one shows "Reset".
+#[component]
+fn RequestSettings(draft: RwSignal<RequestData>, readonly: bool) -> impl IntoView {
+    let s = store();
+    let app = move || s.settings.get();
+    type Get = fn(&RequestData) -> Option<bool>;
+    type Set = fn(&mut RequestData, Option<bool>);
+    let row = move |label: &'static str, hint: &'static str, get: Get, set: Set, default_on: fn(&crate::store::Settings) -> bool| {
+        let on = move || draft.with(get).unwrap_or_else(|| default_on(&app()));
+        view! {
+            <div class="set-row">
+                <div class="set-text"><div class="set-label">{label}</div><div class="muted small">{hint}</div></div>
+                <div class="set-ctl">
+                    <button class="switch" class:on=on role="switch" aria-checked=move || on().to_string() disabled=readonly
+                        on:click=move |_| { let v = !on(); draft.update(|d| set(d, Some(v))) }>
+                        <span class="knob"></span>
+                    </button>
+                    <span class="switch-label">{move || if on() { "ON" } else { "OFF" }}</span>
+                    {move || if draft.with(get).is_none() {
+                        view! { <button class="link small muted" on:click=move |_| s.modal.set(Some(Modal::Settings))>"Default: Settings"</button> }.into_any()
+                    } else {
+                        view! { <button class="link small" disabled=readonly on:click=move |_| draft.update(|d| set(d, None))>"Reset"</button> }.into_any()
+                    }}
+                </div>
+            </div>
+        }
+    };
+    view! {
+        <div class="req-settings">
+            {row("Enable SSL certificate verification", "Verify SSL certificates when sending a request. Verification failures will result in the request being aborted.",
+                |d| d.settings.ssl_verify, |d, v| d.settings.ssl_verify = v, |a| !a.insecure)}
+            {row("Automatically follow redirects", "Follow HTTP 3xx responses as redirects.",
+                |d| d.settings.follow_redirects, |d, v| d.settings.follow_redirects = v, |_| true)}
+            {row("Disable cookie jar", "Prevent cookies used in this request from being stored in the cookie jar. Existing cookies in the cookie jar will not be added as headers for this request.",
+                |d| d.settings.no_cookie_jar.then_some(true), |d, v| d.settings.no_cookie_jar = v == Some(true), |_| false)}
+            <div class="set-row">
+                <div class="set-text"><div class="set-label">"Request timeout"</div><div class="muted small">"How long to wait for a response, in milliseconds. Leave empty to use the app setting."</div></div>
+                <div class="set-ctl">
+                    <input type="number" min="1000" step="1000" class="num" disabled=readonly
+                        placeholder=move || app().timeout_ms.to_string()
+                        prop:value=move || draft.with(|d| d.settings.timeout_ms.map(|t| t.to_string()).unwrap_or_default())
+                        on:change=move |ev| { let v = event_target_value(&ev).trim().parse::<u64>().ok().map(|t| t.max(1000)); draft.update(|d| d.settings.timeout_ms = v) } />
+                </div>
+            </div>
+        </div>
     }
 }
