@@ -18,7 +18,7 @@ Export the whole project unless you want only part of it.
 
 ## 2. Import into Apiferry
 
-**Import** (top left, or Ctrl+O), then drop the file or paste its text. The format is detected.
+**Import** (Ctrl+O), then drop the file or paste its text. The format is detected.
 Postman exports keep pre-request and test scripts. They run with the same `pm.*` API as in
 Postman, and most Apidog scripts written in that style run unchanged.
 

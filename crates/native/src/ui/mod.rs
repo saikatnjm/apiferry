@@ -1,0 +1,240 @@
+//! The screens, one file each (ports of the matching crates/web modules), and the small drawing
+//! helpers they share: accent buttons, quiet icon buttons, empty states, menus.
+pub mod chat;
+pub mod collection;
+pub mod console;
+pub mod cookies;
+pub mod envtab;
+pub mod filepick;
+pub mod header;
+#[cfg(test)]
+mod headless;
+pub mod htmlview;
+pub mod import;
+pub mod markdown;
+pub mod modals;
+pub mod notice;
+pub mod private;
+pub mod proto;
+pub mod request;
+pub mod response;
+pub mod rightbar;
+pub mod runner;
+pub mod settings;
+pub mod sidebar;
+pub mod signin;
+pub mod statusbar;
+pub mod tabs;
+pub mod team;
+
+use crate::icons;
+use crate::theme::{self, p};
+use eframe::egui::{self, Color32, CornerRadius, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
+
+/// A filled accent button (Send, Create...), with the cyan-to-violet gradient look.
+pub fn accent_button(ui: &mut Ui, text: &str, min_w: f32) -> Response {
+    let font = theme::body(13.0);
+    let galley = ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font, p().on_accent));
+    let size = Vec2::new((galley.size().x + 28.0).max(min_w), 30.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        paint_gradient(ui.painter(), rect, CornerRadius::same(theme::RADIUS), resp.hovered());
+        let pos = rect.center() - galley.size() / 2.0;
+        ui.painter().galley(pos, galley, p().on_accent);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A horizontal cyan-to-violet fill (a mesh with four corners), brighter when hovered.
+pub fn paint_gradient(painter: &egui::Painter, rect: Rect, radius: CornerRadius, hot: bool) {
+    let (a, b) = if hot {
+        (
+            theme::mix(p().accent, Color32::WHITE, 0.12),
+            theme::mix(p().accent2, Color32::WHITE, 0.12),
+        )
+    } else {
+        (p().accent, p().accent2)
+    };
+    if radius == CornerRadius::ZERO {
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(rect.left_top(), a);
+        mesh.colored_vertex(rect.right_top(), b);
+        mesh.colored_vertex(rect.right_bottom(), b);
+        mesh.colored_vertex(rect.left_bottom(), a);
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        painter.add(mesh);
+        return;
+    }
+    // rounded: a solid blend under a gradient strip inset by the radius
+    painter.rect_filled(rect, radius, theme::mix(a, b, 0.5));
+    let r = radius.nw as f32;
+    let left = Rect::from_min_max(rect.min, egui::pos2(rect.min.x + r, rect.max.y));
+    let right = Rect::from_min_max(egui::pos2(rect.max.x - r, rect.min.y), rect.max);
+    painter.rect_filled(
+        left,
+        CornerRadius {
+            nw: radius.nw,
+            sw: radius.sw,
+            ne: 0,
+            se: 0,
+        },
+        a,
+    );
+    painter.rect_filled(
+        right,
+        CornerRadius {
+            ne: radius.ne,
+            se: radius.se,
+            nw: 0,
+            sw: 0,
+        },
+        b,
+    );
+    paint_gradient(
+        painter,
+        Rect::from_min_max(egui::pos2(rect.min.x + r, rect.min.y), egui::pos2(rect.max.x - r, rect.max.y)),
+        CornerRadius::ZERO,
+        hot,
+    );
+}
+
+/// The dropdown half of a split button (Send, Save): a down chevron on `fill`.
+pub fn chevron_button(ui: &mut Ui, fill: Color32, color: Color32, radius: CornerRadius, h: f32) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(26.0, h), Sense::click());
+    let fill = if resp.hovered() {
+        theme::mix(fill, Color32::WHITE, 0.12)
+    } else {
+        fill
+    };
+    ui.painter().rect_filled(rect, radius, fill);
+    icons::paint(
+        ui.painter(),
+        "chevron-down",
+        Rect::from_center_size(rect.center(), Vec2::splat(12.0)),
+        color,
+        1.6,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A plain outlined button.
+pub fn button(ui: &mut Ui, text: &str) -> Response {
+    ui.add(
+        egui::Button::new(RichText::new(text).color(p().text))
+            .fill(p().raised)
+            .stroke(Stroke::new(1.0, p().border))
+            .min_size(Vec2::new(0.0, 28.0)),
+    )
+}
+
+/// A text-only button (links in empty states, quiet actions).
+pub fn link(ui: &mut Ui, text: &str) -> Response {
+    ui.add(egui::Button::new(RichText::new(text).color(p().accent)).frame(false))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A quiet icon button with a tooltip.
+pub fn icon_button(ui: &mut Ui, name: &str, tip: &str) -> Response {
+    icons::icon_button(ui, name, tip, false)
+}
+
+/// Draw an icon into a rect.
+pub fn icon_at(ui: &Ui, name: &str, rect: Rect, color: Color32) {
+    icons::paint(ui.painter(), name, rect, color, 1.4);
+}
+
+/// An empty state, as in Postman: an icon, a line of text, a hint and one clear action.
+pub fn empty_state(ui: &mut Ui, icon: &str, title: &str, hint: &str, action: Option<&str>) -> bool {
+    let mut clicked = false;
+    ui.vertical_centered(|ui| {
+        ui.add_space(28.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+        ui.painter().circle_filled(rect.center(), 24.0, p().raised);
+        icons::paint(ui.painter(), icon, rect.shrink(10.0), p().text_weak, 1.6);
+        ui.add_space(10.0);
+        ui.label(RichText::new(title).color(p().text).size(14.0).strong());
+        if !hint.is_empty() {
+            ui.add_space(2.0);
+            ui.label(RichText::new(hint).color(p().text_weak));
+        }
+        if let Some(a) = action {
+            ui.add_space(10.0);
+            clicked = button(ui, a).clicked();
+        }
+    });
+    clicked
+}
+
+/// A rounded outline around a rect.
+pub fn outline(ui: &Ui, rect: Rect, color: Color32) {
+    ui.painter()
+        .rect_stroke(rect, CornerRadius::same(theme::RADIUS), Stroke::new(1.0, color), StrokeKind::Inside);
+}
+
+/// A menu entry with a leading icon. Returns true when clicked (the menu closes itself).
+pub fn menu_item(ui: &mut Ui, icon: &str, text: &str) -> bool {
+    let w = ui.available_width().max(180.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_SM), p().border);
+    }
+    if !icon.is_empty() {
+        icons::paint(
+            ui.painter(),
+            icon,
+            Rect::from_center_size(egui::pos2(rect.min.x + 14.0, rect.center().y), Vec2::splat(14.0)),
+            p().text_weak,
+            1.3,
+        );
+    }
+    let danger = text.starts_with("Delete");
+    ui.painter().text(
+        egui::pos2(rect.min.x + 30.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        theme::body(13.0),
+        if danger { p().err } else { p().text },
+    );
+    if resp.clicked() {
+        ui.close();
+        true
+    } else {
+        false
+    }
+}
+
+/// Bytes in everyday units ("1.2 KB").
+pub fn human_size(n: u64) -> String {
+    match n {
+        0..=999 => format!("{n} B"),
+        1000..=999_999 => format!("{:.1} KB", n as f64 / 1000.0),
+        _ => format!("{:.1} MB", n as f64 / 1_000_000.0),
+    }
+}
+
+/// A short, readable time for a past moment (unix ms).
+pub fn day_label(at_ms: u64, now_ms: u64) -> String {
+    let day = |ms: u64| ms / 86_400_000;
+    match day(now_ms).saturating_sub(day(at_ms)) {
+        0 => "Today".into(),
+        1 => "Yesterday".into(),
+        n => format!("{n} days ago"),
+    }
+}
+
+/// Call after showing a text box that posts with Ctrl+Enter itself (comments, notices): while it
+/// has focus, the app's Ctrl+Enter (Send) leaves the key to it.
+pub fn owns_cmd_enter(ui: &Ui, id: egui::Id) {
+    ui.data_mut(|d| d.insert_temp(cmd_enter_key(), id));
+}
+
+/// The focused text box handles Ctrl+Enter itself (see [`owns_cmd_enter`]).
+pub fn cmd_enter_is_taken(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<egui::Id>(cmd_enter_key()))
+        .is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+}
+
+fn cmd_enter_key() -> egui::Id {
+    egui::Id::unique("apiferry-cmd-enter-owner")
+}

@@ -1,5 +1,5 @@
-# Builds the server (one binary per OS, web app embedded) and the desktop installers
-# for Windows, Linux and macOS. Runs on tags like v0.1.0, or manually.
+# Builds the server (one binary per OS, web app embedded), the server's Docker image and the native
+# desktop app (crates/native) for Windows, Linux and macOS. Runs on tags like v0.1.0, or manually.
 name: release
 
 on:
@@ -64,7 +64,19 @@ jobs:
             }
             const { data } = await github.rest.repos.createRelease({
               ...context.repo, tag_name: tag, name: `Apiferry ${tag}`, draft: true,
-              body: "Install guide: https://saikatnjm.github.io/apiferry/install.html",
+              body: [
+                "**Desktop app**",
+                "- Linux, macOS: `curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh`",
+                "- Windows (PowerShell): `irm https://saikatnjm.github.io/apiferry/app.ps1 | iex`",
+                "- Or download a file below: `.deb`, `.tar.gz`, `.exe` or `.dmg`.",
+                "",
+                "**Team server**",
+                "- Linux, macOS: `curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh`",
+                "- Windows (PowerShell): `irm https://saikatnjm.github.io/apiferry/install.ps1 | iex`",
+                "- Docker: `docker run -d --name apiferry -p 8080:8080 -v apiferry-data:/data ghcr.io/saikatnjm/apiferry`",
+                "",
+                "Every file is listed in `SHA256SUMS`. Full guide: https://github.com/saikatnjm/apiferry/blob/main/docs/install.md",
+              ].join("\n"),
             });
             return data.id;
 
@@ -99,78 +111,123 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "server-${{ matrix.target }}", path: dist/* }
 
-  desktop:
-    needs: [web, create-release]
-    if: ${{ !cancelled() && needs.web.result == 'success' }}
+  # The desktop app: crates/native (egui, no WebView). One program, nothing to install next to it.
+  # Linux: .deb + .tar.gz (the one-command installer uses the .tar.gz). Windows: one portable .exe.
+  # macOS: .dmg + .app.tar.gz for Apple Silicon and Intel. The file names stay the same from release
+  # to release, so https://github.com/saikatnjm/apiferry/releases/latest/download/<name> always works.
+  native:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, args: "", targets: "" }
-          - { os: windows-latest, args: "", targets: "" }
-          - { os: macos-latest, args: "--target aarch64-apple-darwin", targets: "aarch64-apple-darwin" }
-          - { os: macos-latest, args: "--target x86_64-apple-darwin", targets: "x86_64-apple-darwin" }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, kind: linux }   # glibc 2.35: Ubuntu 22.04+, Debian 12+, Mint 21+
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, kind: windows }
+          - { os: macos-latest, target: aarch64-apple-darwin, kind: macos, arch: aarch64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, kind: macos, arch: x64 }   # Intel Macs, cross-built on Apple Silicon
     runs-on: ${{ matrix.os }}
+    env:
+      # Windows: put the C runtime inside the .exe, so it runs without the Visual C++ redistributable
+      RUSTFLAGS: ${{ matrix.kind == 'windows' && '-C target-feature=+crt-static' || '' }}
+      MACOSX_DEPLOYMENT_TARGET: "10.13"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: web-dist, path: crates/server/web-dist }
-      - if: startsWith(matrix.os, 'ubuntu')
+      - if: matrix.kind == 'linux'
+        # Not needed to build today (winit and glutin load these when the app starts); cheap insurance
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev
       - uses: dtolnay/rust-toolchain@stable
-        with: { targets: "${{ matrix.targets }}" }
+        with: { targets: "${{ matrix.target }}" }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: crates/desktop, key: "${{ matrix.targets }}" }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - id: tauri
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: crates/desktop
-          tauriScript: npx --yes @tauri-apps/cli@2
-          args: ${{ matrix.args }}
-          releaseId: ${{ needs.create-release.outputs.id }}
-      # The installers above carry the version in their names. Upload copies with fixed names so the site can link
-      # https://github.com/saikatnjm/apiferry/releases/latest/download/<name> (the originals stay too).
-      - name: Upload stable-name copies
-        if: github.ref_type == 'tag' && steps.tauri.outputs.artifactPaths != ''
-        uses: actions/github-script@v7
-        env:
-          ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
-          RELEASE_ID: ${{ needs.create-release.outputs.id }}
-        with:
-          script: |
-            const fs = require("fs"), path = require("path");
-            const rules = [
-              [/-setup\.exe$/i, "Apiferry-windows-x64-setup.exe"],
-              [/\.msi$/i, "Apiferry-windows-x64.msi"],
-              [/aarch64\.dmg$/i, "Apiferry-macos-aarch64.dmg"],
-              [/(x64|x86_64)\.dmg$/i, "Apiferry-macos-x64.dmg"],
-              [/\.AppImage$/i, "Apiferry-linux-x86_64.AppImage"],
-              [/\.deb$/i, "Apiferry-linux-x86_64.deb"],
-            ];
-            for (const file of JSON.parse(process.env.ARTIFACTS)) {
-              const rule = rules.find(([re]) => re.test(file));
-              if (!rule) continue;
-              await github.rest.repos.uploadReleaseAsset({
-                ...context.repo, release_id: Number(process.env.RELEASE_ID),
-                name: rule[1], data: fs.readFileSync(file),
-              });
-              console.log(`${path.basename(file)} -> ${rule[1]}`);
-            }
+        with: { workspaces: crates/native, key: "${{ matrix.target }}" }
+      - working-directory: crates/native
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/native/Cargo.toml | head -1)
+          BIN=crates/native/target/${{ matrix.target }}/release/apiferry-native
+          ICONS=crates/desktop/icons
+          mkdir -p dist
+          case "${{ matrix.kind }}" in
+          linux)
+            # .tar.gz: the program and its icon (scripts/install.sh adds the menu entry)
+            mkdir -p tgz && cp "$BIN" tgz/apiferry && cp "$ICONS/128x128@2x.png" tgz/apiferry.png
+            tar -czf dist/Apiferry-linux-x86_64.tar.gz -C tgz apiferry apiferry.png
+            # .deb (same package name as the old WebView app, so it upgrades it in place)
+            D=deb
+            mkdir -p $D/DEBIAN $D/usr/bin $D/usr/share/applications $D/usr/share/icons/hicolor/256x256/apps
+            install -m 755 "$BIN" $D/usr/bin/apiferry
+            install -m 644 "$ICONS/128x128@2x.png" $D/usr/share/icons/hicolor/256x256/apps/apiferry.png
+            printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Apiferry' 'Comment=API client for you and your team' \
+              'Exec=apiferry %F' 'Icon=apiferry' 'Terminal=false' 'Categories=Development;' 'StartupWMClass=apiferry' \
+              > $D/usr/share/applications/apiferry.desktop
+            cat > $D/DEBIAN/control <<EOF
+          Package: apiferry
+          Version: $VER
+          Section: devel
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Apiferry <apiferry@users.noreply.github.com>
+          Homepage: https://github.com/saikatnjm/apiferry
+          Depends: libc6, libgl1, libegl1, libxkbcommon0
+          Recommends: libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libx11-6, libxcursor1, libxi6, libxrandr2
+          Installed-Size: $(du -sk $D/usr | cut -f1)
+          Description: Native API client for teams (Rust, no WebView)
+           Collections, environments, scripts and live team sync. Works alone on this
+           computer, or with a self-hosted Apiferry server.
+          EOF
+            dpkg-deb --root-owner-group --build $D dist/Apiferry-linux-x86_64.deb
+            ;;
+          windows)
+            cp "$BIN.exe" dist/Apiferry-windows-x64.exe
+            ;;
+          macos)
+            APP=Apiferry.app
+            mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
+            cp "$BIN" $APP/Contents/MacOS/apiferry
+            cp "$ICONS/icon.icns" $APP/Contents/Resources/apiferry.icns
+            cat > $APP/Contents/Info.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Apiferry</string>
+            <key>CFBundleDisplayName</key><string>Apiferry</string>
+            <key>CFBundleIdentifier</key><string>app.apiferry.desktop</string>
+            <key>CFBundleExecutable</key><string>apiferry</string>
+            <key>CFBundleIconFile</key><string>apiferry</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleVersion</key><string>$VER</string>
+            <key>CFBundleShortVersionString</key><string>$VER</string>
+            <key>LSMinimumSystemVersion</key><string>10.13</string>
+            <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+            codesign --force --deep --sign - $APP   # ad-hoc signature (no Apple account): needed to run on Apple Silicon
+            COPYFILE_DISABLE=1 tar -czf dist/Apiferry-macos-${{ matrix.arch }}.app.tar.gz $APP
+            mkdir dmg && cp -R $APP dmg/ && ln -s /Applications dmg/Applications
+            hdiutil create -volname Apiferry -srcfolder dmg -ov -format UDZO dist/Apiferry-macos-${{ matrix.arch }}.dmg
+            ;;
+          esac
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with: { name: "native-${{ matrix.target }}", path: dist/* }
 
-  publish-server:
+  # Uploads the server and desktop files into the draft release, with one SHA256SUMS for all of them
+  # (checked by site/install.sh, site/install.ps1, scripts/install.sh and scripts/install.ps1).
+  publish:
     if: github.ref_type == 'tag'
-    needs: [create-release, server]
+    needs: [create-release, server, native]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with: { pattern: "server-*", path: dist, merge-multiple: true }
-      - run: cd dist && sha256sum apiferry-server-* > SHA256SUMS   # checked by install.sh / install.ps1
+      - uses: actions/download-artifact@v4
+        with: { pattern: "native-*", path: dist, merge-multiple: true }
+      - run: cd dist && sha256sum * > SHA256SUMS
       - uses: actions/github-script@v7
         with:
           script: |
@@ -181,3 +238,41 @@ jobs:
                 name, data: fs.readFileSync(`dist/${name}`),
               });
             }
+
+  # The team server as a Docker image (ghcr.io/saikatnjm/apiferry), made from the static Linux builds
+  # above: nothing is compiled again, and it runs on x86_64 and ARM (Raspberry Pi 4/5) alike.
+  docker:
+    if: github.ref_type == 'tag'
+    needs: server
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "server-*-linux-musl", path: ctx, merge-multiple: true }
+      - name: Docker context
+        run: |
+          cd ctx
+          mv apiferry-server-x86_64-unknown-linux-musl apiferry-server-amd64
+          mv apiferry-server-aarch64-unknown-linux-musl apiferry-server-arm64
+          cat > Dockerfile <<'EOF'
+          FROM alpine:3
+          ARG TARGETARCH
+          COPY --chmod=755 apiferry-server-${TARGETARCH} /usr/local/bin/apiferry-server
+          ENV APIFERRY_DATA=/data APIFERRY_PORT=8080
+          VOLUME /data
+          EXPOSE 8080
+          CMD ["apiferry-server"]
+          EOF
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: docker/build-push-action@v6
+        with:
+          context: ctx
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ github.ref_name }}

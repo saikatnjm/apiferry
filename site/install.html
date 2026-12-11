@@ -3,9 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Install Apiferry — desktop app, browser and server</title>
-<meta name="description" content="How to install the Apiferry Postman alternative on Windows, macOS and Linux: desktop app, browser, and the self-hosted team server in one command.">
+<title>Install Apiferry: desktop app for Windows, macOS, Linux and the team server</title>
+<meta name="description" content="Install the Apiferry Postman alternative: one-click downloads or a one-line installer for the native desktop app on Windows, macOS and Linux, and the self-hosted team server in one command or with Docker.">
 <link rel="canonical" href="https://saikatnjm.github.io/apiferry/install.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="Install Apiferry: desktop app for Windows, macOS, Linux and the team server">
+<meta property="og:description" content="Install the Apiferry Postman alternative: one-click downloads or a one-line installer for the native desktop app on Windows, macOS and Linux, and the self-hosted team server in one command or with Docker.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/install.html">
+<meta name="twitter:card" content="summary">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#05070d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -22,7 +28,7 @@
     <a class="brand" href="index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
     <a class="gh m" href="install.html">Install</a>
     <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
-    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html" aria-current="page">Install — free</a></div>
+    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="compare.html">Compare</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="blog/index.html">Blog</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html" aria-current="page">Install — free</a></div>
   </div>
 </nav>
 <main class="wrap" id="main">
@@ -30,22 +36,46 @@
   <header class="page-hero">
     <p class="eyebrow">install</p>
     <h1>Up and running in <span class="grad">two minutes.</span></h1>
-    <p class="lead">Apiferry has two parts. The <b>server</b> stores your collections and syncs your team. The <b>client</b> is the app you work in: a desktop app, or simply your browser. Everything is free.</p>
-    <div class="toc"><a href="#which">Which do I need?</a><a href="#server">1 · Server</a><a href="#client">2 · Client</a><a href="#update">Update &amp; uninstall</a><a href="connect.html">Connect to a server →</a></div>
+    <p class="lead">Apiferry has two parts. The <b>desktop app</b> is what you work in: a native Rust program that also works on its own. The <b>team server</b> stores shared collections, syncs your team and serves the same app to browsers. Everything is free.</p>
+    <div class="toc"><a href="#which">Which do I need?</a><a href="#client">1 · Desktop app</a><a href="#server">2 · Team server</a><a href="#update">Update &amp; uninstall</a><a href="connect.html">Connect to a server →</a></div>
   </header>
 
   <section id="which" class="first">
     <div class="sh rv"><p class="eyebrow">before you start</p><h2>Which do I need?</h2></div>
     <div class="guide-grid">
-      <div class="card rv"><h3>Just me</h3><p class="small">Install the <b>server</b> on your own PC and open it in your browser. Nothing leaves your machine. Add the desktop app if you like.</p></div>
-      <div class="card rv"><h3>My team, office network</h3><p class="small">One person installs the <b>server</b> on a PC or box everyone can reach. Everyone else installs only the <b>desktop app</b> (or uses a browser) and connects to it.</p></div>
+      <div class="card rv"><h3>Just me</h3><p class="small">Install the <b>desktop app</b> and pick <b>This computer</b>. The server is built in: no account, no setup, nothing leaves your PC.</p></div>
+      <div class="card rv"><h3>My team, office network</h3><p class="small">One person installs the <b>team server</b> on a PC or box everyone can reach. Everyone else installs the <b>desktop app</b> (or uses a browser) and connects to it.</p></div>
       <div class="card rv"><h3>My team, over the internet</h3><p class="small">Same as above, then put the server behind free HTTPS. See <a href="connect.html#internet">Connect → over the internet</a>.</p></div>
     </div>
-    <p class="note rv"><b>My team already has a server.</b> Skip to <a href="#client">step 2</a>: install the desktop app and enter the address your admin gave you.</p>
+    <p class="note rv"><b>My team already has a server.</b> Install the desktop app below, choose <b>Team server</b> and enter the address your admin gave you.</p>
+  </section>
+
+  <section id="client">
+    <div class="sh rv"><p class="eyebrow">step 1</p><h2>Get the <span class="grad">desktop app</span></h2><p class="sub">Native Rust: no Electron, no WebView, one program. Click your system to download it, or install it with one line.</p></div>
+    <div class="card rv">
+      <div class="dls" id="downloads"><p class="dl-h">Desktop app · free · native Rust</p><div class="dlrow"><a class="dl" data-os="windows" href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-windows-x64.exe" download><span class="dli"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M3 5.5 10.5 4.5v6.6H3zM11.5 4.4 21 3v8.1h-9.5zM3 12.1h7.5v6.5L3 17.6zM11.5 12.1H21V21l-9.5-1.3z"/></svg></span><span><b>Download for Windows</b><small>64-bit · portable .exe, just run it</small></span></a><a class="dl" data-os="mac" href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-macos-aarch64.dmg" download><span class="dli"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9s-1.800-.8-3-.8C6.900 7.400 5.500 8.300 4.700 9.700c-1.600 2.800-.4 6.900 1.200 9.200.8 1.100 1.700 2.300 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7 2-1.100 2.800-2.200c.9-1.300 1.200-2.500 1.200-2.600-.1 0-2.400-.9-2.400-3.800zM14.100 5.800c.6-.8 1.100-1.900.9-3-.9 0-2.100.6-2.700 1.400-.6.700-1.100 1.800-1 2.900 1.100.1 2.200-.5 2.800-1.300z"/></svg></span><span><b>Download for macOS</b><small>Apple Silicon · .dmg</small></span></a><a class="dl" data-os="linux" href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-linux-x86_64.deb" download><span class="dli"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="m7 9 3 3-3 3M12.500 15H17"/></svg></span><span><b>Download for Linux</b><small>x86_64 · .deb (Ubuntu, Debian, Mint)</small></span></a></div><p class="small dlmore">Also: <span data-os="windows"><a href="install.html#app-one-line">One-line installer (PowerShell, adds a Start menu entry)</a></span><span data-os="mac"><a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-macos-x64.dmg" download>Intel Mac (.dmg)</a></span><span data-os="linux"><a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-linux-x86_64.tar.gz" download>.tar.gz (any distro)</a></span><a href="https://github.com/saikatnjm/apiferry/releases/latest">All files and checksums (latest release)</a></p></div>
+    </div>
+    <div class="card rv gap" id="app-one-line">
+      <h3>Or one line, with a menu entry and updates</h3>
+      <p class="small">The installer picks the right file for your system, checks it against the release's <code>SHA256SUMS</code>, and installs it without admin rights. Run the same line again to update.</p>
+      <input class="os" type="radio" name="app" id="app-linux" data-os="linux" checked><input class="os" type="radio" name="app" id="app-mac" data-os="mac"><input class="os" type="radio" name="app" id="app-windows" data-os="windows"><div class="ostabs"><label for="app-linux" data-os="linux">Linux</label><label for="app-mac" data-os="mac">macOS</label><label for="app-windows" data-os="windows">Windows</label></div>
+      <div class="ospanel" data-os="linux"><div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh</pre></div>
+        <p class="small">Installs <code>~/.local/bin/apiferry</code> with a menu entry and icon. Prefer a package? <code>sudo apt install ./Apiferry-linux-x86_64.deb</code> (Ubuntu 22.04+, Debian 12+, Mint 21+), or unpack the <code>.tar.gz</code> on any x86_64 distro and run <code>./apiferry</code>. Needs a desktop session (X11 or Wayland) with OpenGL, which every desktop Linux has.</p></div>
+      <div class="ospanel" data-os="mac"><div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh</pre></div>
+        <p class="small">Installs <code>Apiferry.app</code> into <code>/Applications</code> (or <code>~/Applications</code>), for Apple Silicon or Intel. Using the <code>.dmg</code> instead? Drag Apiferry to Applications; the app isn't notarized yet, so the first time, <b>right-click → Open</b>. If macOS says it's damaged:</p>
+        <div class="cmdw"><pre class="cmd">xattr -dr com.apple.quarantine /Applications/Apiferry.app</pre></div></div>
+      <div class="ospanel" data-os="windows"><div class="cmdw"><pre class="cmd ps">irm https://saikatnjm.github.io/apiferry/app.ps1 | iex</pre></div>
+        <p class="small">In PowerShell, no admin needed. Installs <code>%LOCALAPPDATA%\Programs\Apiferry\Apiferry.exe</code> with a Start menu entry. The downloaded <code>Apiferry-windows-x64.exe</code> is the same program: nothing to install, just run it. It isn't code-signed yet, so SmartScreen may say "Windows protected your PC": click <b>More info → Run anyway</b>. The one-line installer doesn't hit this warning.</p></div>
+    </div>
+    <div class="guide-grid gap">
+      <div class="card rv"><h3>Open it</h3><p class="small">Start <b>Apiferry</b> from your app menu. Pick <b>This computer</b> to work alone, or <b>Team server</b>, paste the address and click <b>Connect</b>. <a href="connect.html#app">Details →</a></p></div>
+      <div class="card rv"><h3>Or just a browser</h3><p class="small">Every team server also serves Apiferry's web UI: open its address in Chrome, Edge, Firefox or Safari. Nothing to install.</p>
+        <p class="note"><b>Note:</b> in the browser, requests are sent <b>by the server</b>, so <code>localhost</code> means the server's machine. The desktop app sends from your own PC, so <code>localhost</code> and office-network APIs just work.</p></div>
+    </div>
   </section>
 
   <section id="server">
-    <div class="sh rv"><p class="eyebrow">step 1</p><h2>Install the <span class="grad">server</span></h2><p class="sub">One 13 MB program with the web app built in. No database server, no Node, no admin rights needed.</p></div>
+    <div class="sh rv"><p class="eyebrow">step 2 · teams only</p><h2>Install the <span class="grad">team server</span></h2><p class="sub">Only needed to share collections with a team. One program with the web app built in. No database server, no Node, no admin rights needed.</p></div>
     <div class="card rv">
       <input class="os" type="radio" name="srv" id="srv-linux" data-os="linux" checked><input class="os" type="radio" name="srv" id="srv-mac" data-os="mac"><input class="os" type="radio" name="srv" id="srv-windows" data-os="windows"><input class="os" type="radio" name="srv" id="srv-docker" data-os="docker"><div class="ostabs"><label for="srv-linux" data-os="linux">Linux</label><label for="srv-mac" data-os="mac">macOS</label><label for="srv-windows" data-os="windows">Windows</label><label for="srv-docker" data-os="docker">Docker</label></div>
       <div class="ospanel" data-os="linux"><ol class="steps">
@@ -72,54 +102,24 @@
         <li><h3>Create the admin account</h3><p>Open the address it prints and use the <b>setup code</b> it shows.</p></li>
       </ol></div>
       <div class="ospanel" data-os="docker"><ol class="steps">
-        <li><h3>Build and run</h3><p>From a clone of the repository:</p>
-          <div class="cmdw"><pre class="cmd">git clone https://github.com/saikatnjm/apiferry.git &amp;&amp; cd apiferry &amp;&amp; docker compose up -d</pre></div></li>
-        <li><h3>Get the setup code</h3><div class="cmdw"><pre class="cmd">docker compose exec apiferry apiferry-server --setup-code</pre></div><p>It is also in <code>setup-code.txt</code> in the data folder until the admin account exists.</p></li>
-        <li><h3>Create the admin account</h3><p>Open <code>http://&lt;server&gt;:8080</code>. Data lives in the Docker volume <code>apiferry_apiferry-data</code>.</p></li>
+        <li><h3>Run it</h3><p>The image runs on x86_64 and ARM (Raspberry Pi 4/5) alike:</p>
+          <div class="cmdw"><pre class="cmd">docker run -d --name apiferry --restart unless-stopped -p 8080:8080 -v apiferry-data:/data ghcr.io/saikatnjm/apiferry</pre></div>
+          <p class="small">Or with Docker Compose, in an empty folder:</p>
+          <div class="cmdw"><pre class="cmd">curl -fsSLO https://saikatnjm.github.io/apiferry/docker-compose.yml &amp;&amp; docker compose up -d</pre></div></li>
+        <li><h3>Get the address and setup code</h3><div class="cmdw"><pre class="cmd">docker logs apiferry</pre></div><p>It is also in <code>setup-code.txt</code> in the data volume until the admin account exists.</p></li>
+        <li><h3>Create the admin account</h3><p>Open <code>http://&lt;server&gt;:8080</code>. Your data lives in the volume <code>apiferry-data</code>.</p></li>
       </ol></div>
     </div>
-    <p class="small rv after">Options: <code>--port 8080</code>, <code>--host 127.0.0.1</code> (only this PC), <code>--data &lt;folder&gt;</code>, <code>--allow-signup</code>. Running it as a system service, backups and HTTPS: <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">self-hosting guide</a>.</p>
-  </section>
-
-  <section id="client">
-    <div class="sh rv"><p class="eyebrow">step 2</p><h2>Get the <span class="grad">client</span></h2><p class="sub">Use either. Both look and work the same.</p></div>
-    <div class="guide-grid">
-      <div class="card rv"><h3>Browser: nothing to install</h3>
-        <p class="small">Open the server's address in Chrome, Edge, Firefox or Safari. Good for trying it out and for occasional users.</p>
-        <p class="note"><b>Note:</b> in the browser, requests are sent <b>by the server</b>. So <code>localhost</code> means the server's machine, not yours. To call APIs running on your own PC, use the desktop app.</p></div>
-      <div class="card rv"><h3>Desktop app: recommended</h3>
-        <p class="small">Requests go straight from your PC, so <code>localhost</code> and office-network APIs just work. Small, because it uses your OS's built-in web engine.</p>
-        <p><a class="btn primary" href="https://github.com/saikatnjm/apiferry/releases/latest">Download the latest release</a></p></div>
-    </div>
-    <div class="card rv gap">
-      <div class="dls" id="downloads"><p class="dl-h">Desktop app · free</p><div class="dlrow"><a class="dl" data-os="windows" href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-windows-x64-setup.exe" download><span class="dli"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M3 5.5 10.5 4.5v6.6H3zM11.5 4.4 21 3v8.1h-9.5zM3 12.1h7.5v6.5L3 17.6zM11.5 12.1H21V21l-9.5-1.3z"/></svg></span><span><b>Download for Windows</b><small>64-bit · .exe installer</small></span></a><a class="dl" data-os="mac" href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-macos-aarch64.dmg" download><span class="dli"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9s-1.800-.8-3-.8C6.900 7.400 5.500 8.300 4.700 9.700c-1.600 2.800-.4 6.900 1.200 9.200.8 1.100 1.700 2.300 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7 2-1.100 2.800-2.200c.9-1.300 1.200-2.500 1.200-2.600-.1 0-2.400-.9-2.400-3.800zM14.100 5.800c.6-.8 1.100-1.900.9-3-.9 0-2.100.6-2.700 1.400-.6.700-1.100 1.800-1 2.900 1.100.1 2.200-.5 2.800-1.300z"/></svg></span><span><b>Download for macOS</b><small>Apple Silicon · .dmg</small></span></a><a class="dl" data-os="linux" href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-linux-x86_64.AppImage" download><span class="dli"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="m7 9 3 3-3 3M12.500 15H17"/></svg></span><span><b>Download for Linux</b><small>x86_64 · .AppImage</small></span></a></div><p class="small dlmore">Also: <span data-os="windows"><a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-windows-x64.msi" download>.msi</a></span><span data-os="mac"><a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-macos-x64.dmg" download>Intel Mac (.dmg)</a></span><span data-os="linux"><a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-linux-x86_64.deb" download>.deb (Ubuntu, Mint, Debian)</a></span><a href="https://github.com/saikatnjm/apiferry/releases/latest">Other downloads (all releases)</a></p></div>
-      <input class="os" type="radio" name="app" id="app-windows" data-os="windows" checked><input class="os" type="radio" name="app" id="app-mac" data-os="mac"><input class="os" type="radio" name="app" id="app-linux" data-os="linux"><div class="ostabs"><label for="app-windows" data-os="windows">Windows</label><label for="app-mac" data-os="mac">macOS</label><label for="app-linux" data-os="linux">Linux</label></div>
-      <div class="ospanel" data-os="windows"><ol class="steps">
-        <li><h3>Download</h3><p>From <a href="https://github.com/saikatnjm/apiferry/releases/latest">the latest release</a>: <code>Apiferry_…_x64-setup.exe</code> (or the <code>.msi</code>).</p></li>
-        <li><h3>Install</h3><p>If SmartScreen says "Windows protected your PC", click <b>More info → Run anyway</b>. The app isn't code-signed yet; it's built in public by GitHub from this repository.</p></li>
-        <li><h3>Connect</h3><p>Open Apiferry, enter your <b>server URL</b>, click <b>Connect</b> and sign in. <a href="connect.html">Details →</a></p></li>
-      </ol></div>
-      <div class="ospanel" data-os="mac"><ol class="steps">
-        <li><h3>Download</h3><p>From <a href="https://github.com/saikatnjm/apiferry/releases/latest">the latest release</a>: <code>Apiferry_…_aarch64.dmg</code> for Apple Silicon (M1–M4), <code>Apiferry_…_x64.dmg</code> for Intel.</p></li>
-        <li><h3>Install</h3><p>Open the <code>.dmg</code> and drag Apiferry to Applications. The app isn't notarized yet, so the first time, <b>right-click → Open</b>. If macOS says it's damaged, run:</p>
-          <div class="cmdw"><pre class="cmd">xattr -dr com.apple.quarantine /Applications/Apiferry.app</pre></div></li>
-        <li><h3>Connect</h3><p>Enter your <b>server URL</b>, click <b>Connect</b>, sign in. <a href="connect.html">Details →</a></p></li>
-      </ol></div>
-      <div class="ospanel" data-os="linux"><ol class="steps">
-        <li><h3>Download</h3><p>From <a href="https://github.com/saikatnjm/apiferry/releases/latest">the latest release</a>: <code>.deb</code> for Ubuntu, Mint and Debian, or the <code>.AppImage</code> for any distro.</p></li>
-        <li><h3>Install</h3><div class="cmdw"><pre class="cmd">sudo apt install ./Apiferry_*_amd64.deb</pre></div><p>Or for the AppImage: <code>chmod +x Apiferry*.AppImage</code> and run it.</p></li>
-        <li><h3>Connect</h3><p>Enter your <b>server URL</b>, click <b>Connect</b>, sign in. <a href="connect.html">Details →</a></p></li>
-      </ol></div>
-    </div>
+    <p class="small rv after">Options: <code>--port 8080</code>, <code>--host 127.0.0.1</code> (only this PC), <code>--data &lt;folder&gt;</code>, <code>--allow-signup</code>. Running it as a system service, backups and HTTPS: <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">self-hosting guide</a>, or the walk-through <a href="blog/self-hosted-postman-alternative.html">Self-host an API client for your team</a>.</p>
   </section>
 
   <section id="update">
     <div class="sh rv"><p class="eyebrow">later</p><h2>Update &amp; uninstall</h2></div>
     <div class="guide-grid">
       <div class="card rv" id="first-signin"><h3>First sign-in</h3><p class="small"><b>Create the admin account</b> appears only while the server has no accounts; it needs the setup code the server prints at start (<code>journalctl --user -u apiferry | grep "Setup code"</code> with <code>--service</code>). Then everyone else gets in through you: <b>Workspaces → + Create team</b>, then add them by email in <b>Members &amp; invites</b> (you are shown a temporary password once to pass on), or send an invite link. Already accounts there that you can't sign in to, from testing? Stop the server, move <code>apiferry.db*</code> out of the data folder, start it again, and you're back at <b>Create the admin account</b>.</p></div>
-      <div class="card rv"><h3>Update the server</h3><p class="small">Run the install command again, then restart the server (with <code>--service</code> it restarts by itself). Your data stays where it is. Docker: <code>git pull &amp;&amp; docker compose up -d --build</code>.</p></div>
-      <div class="card rv"><h3>Back up</h3><p class="small">Everything is one file, <code>apiferry.db</code>, in the data folder (the server prints it as <code>data:</code>): Linux <code>~/.local/share/apiferry</code>, macOS <code>~/Library/Application Support/Apiferry</code>, Windows <code>%LOCALAPPDATA%\Apiferry</code>. Copy it while the server is stopped.</p></div>
-      <div class="card rv"><h3>Uninstall</h3><p class="small">With <code>--service</code>, first: <code>systemctl --user disable --now apiferry &amp;&amp; rm ~/.config/systemd/user/apiferry.service</code>. Then delete <code>apiferry-server</code> (Linux/macOS: <code>~/.local/bin</code>, Windows: <code>%LOCALAPPDATA%\Programs\Apiferry</code>) and the data folder.</p></div>
+      <div class="card rv"><h3>Update</h3><p class="small"><b>Desktop app:</b> run the one-line installer again, or download the new file. <b>Server:</b> run its install command again, then restart it (with <code>--service</code> it restarts by itself). Docker: <code>docker pull ghcr.io/saikatnjm/apiferry</code> and recreate the container (Compose: <code>docker compose pull &amp;&amp; docker compose up -d</code>). Your data stays where it is.</p></div>
+      <div class="card rv"><h3>Back up</h3><p class="small">A server's data is one file, <code>apiferry.db</code>, in the data folder (the server prints it as <code>data:</code>): Linux <code>~/.local/share/apiferry</code>, macOS <code>~/Library/Application Support/Apiferry</code>, Windows <code>%LOCALAPPDATA%\Apiferry</code>. Copy it while the server is stopped.</p></div>
+      <div class="card rv"><h3>Uninstall</h3><p class="small"><b>Desktop app:</b> <code>curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh -s -- --uninstall</code> (Windows: delete <code>Apiferry.exe</code> from <code>%LOCALAPPDATA%\Programs\Apiferry</code> and the Start menu entry). <b>Server</b> with <code>--service</code>, first: <code>systemctl --user disable --now apiferry &amp;&amp; rm ~/.config/systemd/user/apiferry.service</code>. Then delete <code>apiferry-server</code> (Linux/macOS: <code>~/.local/bin</code>, Windows: <code>%LOCALAPPDATA%\Programs\Apiferry</code>) and the data folder.</p></div>
     </div>
   </section>
 
@@ -131,15 +131,15 @@
 <span class="l ">  Apiferry server 0.1.0</span>
 <span class="l ">  local:  http://localhost:8080</span>
 <span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
-<span class="l ok">  ✓ ready in 12 ms · 9 MB of RAM · one 13 MB file</span>
+<span class="l ok">  ✓ ready · one file, nothing else to install</span>
 
 <span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
 <span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
 <span class="l p">❯ <span class="caret"></span></span></pre></div>
       <div class="rv">
         <ul class="pts">
-          <li><b>Alone?</b> Run it on your own PC. Nothing leaves your machine.</li>
-          <li><b>Team?</b> Run it on any box, even a Raspberry Pi, and invite people with a link.</li>
+          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
           <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
           <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
         </ul>
@@ -149,7 +149,7 @@
   </section>
 </main>
 <footer class="wrap">
-  <p class="sbar"><b>NORMAL</b><span>install.html</span><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a></p>
+  <p class="sbar"><b>NORMAL</b><span>install.html</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
   <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
 </footer>
 </body>

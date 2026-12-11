@@ -1,136 +1,102 @@
 # Apiferry
 
-**[Website & benchmarks](https://saikatnjm.github.io/apiferry/)** · 🦀 Written in Rust · MIT
+**A free, open-source, self-hosted Postman alternative, written in Rust.** It looks and works the way
+Postman does, so you already know how to use it. Use it alone on your computer, or run one small server
+and share every collection with your whole team.
 
-> Measured on the same PC against Postman 11.71 and Insomnia 13.5: **50× smaller** on disk,
-> **13× less CPU** while idle, **4.8× faster** to a usable window, **2× less memory**.
-> [Method and raw numbers](https://saikatnjm.github.io/apiferry/benchmarks.html).
+[Website](https://saikatnjm.github.io/apiferry/) · [Docs](docs/README.md) · MIT licence
 
-**An open-source, self-hosted Postman alternative with a Postman-style interface**, written in Rust end to end.
-If you use Postman, you already know how to use it: it works like the API clients developers already know (collections, folders, environments,
-`{{variables}}`, request tabs, Params / Authorization / Headers / Body, a response viewer),
-and every save syncs to your whole team instantly.
+## Why people switch
 
-- **Server:** one binary with the web app built in. SQLite storage, no other services needed.
-- **Web app:** Rust compiled to WebAssembly (Leptos). Open the server's address in any browser.
-- **Desktop app:** the same UI in the system WebView (Tauri, no bundled Chromium), for Windows, Linux and macOS. Requests go straight from your PC, so `localhost` and office-LAN APIs work.
-- **Teams and workspaces, like Postman:** anyone can create a team; a team has as many workspaces as it needs, open to the whole team or private to chosen people; everyone keeps personal workspaces of their own. Owner / Admin / Editor / Viewer roles, unlimited users. Add a teammate by typing their email. See [docs/teams.md](docs/teams.md).
-- **Team updates (optional):** changed an API? Click **Notify team** on the request, or write a line in the workspace's updates. Teammates get a notification and open the request in one click, so the "I changed /login" message no longer lives in a separate chat channel. Off until an admin switches it on.
-- **Autosave (optional):** switch it on in Settings and pick the delay. It never overwrites a teammate's newer version.
-- **Import anything:** drop a file, paste text or paste a link to any API docs page (Swagger UI, Redoc, springdoc, a raw spec). Postman v2.0 / v2.1 collections, environments and dumps, Insomnia v4 and v5, Hoppscotch, OpenAPI 3.x / Swagger 2 in JSON or YAML, HAR files and cURL commands. Imports from a link also get a quick security check (plain HTTP, missing auth, secrets in query strings…). **Export:** Postman v2.1.
-- **Postman habits just work:** same layout, tabs and shortcuts; `pm.environment.set("token", pm.response.json().token)` in Post-response runs as-is; `{{$randomFirstName}}`, `{{$guid}}` and the other random-data variables. No-code extras: click any value in a JSON response to save it as a variable, kept fresh on every send.
-- **AI ready:** built-in MCP server, so Claude and other assistants can read, document, import and send your requests. See [docs/mcp.md](docs/mcp.md).
+- **Light.** The desktop app is one 16 MB program drawn natively in Rust: no Electron, no browser inside.
+  It opens in 0.1 seconds, uses about 85 MB of memory while idle, and no CPU at all when you're not using it
+  ([how this was measured](docs/native-ui.md)).
+- **Familiar.** Collections, folders, environments, `{{variables}}`, request tabs, Params / Authorization /
+  Headers / Body / Scripts, the same shortcuts, and `pm.*` scripts that run as they are.
+- **Yours.** Work alone with nothing leaving your PC, or self-host the team server: one program, one SQLite
+  file, about 10 MB of memory, unlimited users and teams. No account with us, no cloud, no seat limits.
+- **Live team sync.** Every save reaches your teammates at once. If two people change the same request, the
+  second one is asked which version to keep. Nothing is overwritten silently.
 
-**Docs:** [Self-hosting & HTTPS](docs/self-hosting.md) · [Teams, workspaces, updates](docs/teams.md) · [Using it alone](docs/single-user.md) · [AI / MCP](docs/mcp.md) · [Why it's light](docs/why-rust.md)
+## Install
 
-## Run the server (2 minutes)
-
-**Step-by-step guides:** [Install](https://saikatnjm.github.io/apiferry/install.html) (server + desktop app, every OS) ·
-[Connect to a server](https://saikatnjm.github.io/apiferry/connect.html) (team address, invites, firewall, HTTPS, troubleshooting)
-
-### Option A: one command
+**Desktop app** (Windows, macOS, Linux):
 
 ```bash
-# Linux / macOS (add  -s -- --service  to start on boot)
-curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh
+curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh        # Linux, macOS
 ```
 ```powershell
-# Windows (PowerShell)
-irm https://saikatnjm.github.io/apiferry/install.ps1 | iex
+irm https://saikatnjm.github.io/apiferry/app.ps1 | iex             # Windows (PowerShell)
 ```
 
-Or download `apiferry-server` for your OS from [Releases](https://github.com/saikatnjm/apiferry/releases/latest) (or build it, see below). Then:
+Then open **Apiferry** from your app menu and pick **This computer**. That's it.
 
-1. Run it:
-   ```bash
-   ./apiferry-server
-   ```
-   It prints something like:
-   ```
-     Apiferry server 0.1.0
-     data:   /home/you/.local/share/apiferry
-     local:  http://localhost:8080
-     team:   http://192.168.1.10:8080   <- share this with your team
-     Setup code: K7MPQ2XR   (asked for once, so nobody else can claim this server)
-   ```
-2. Open the link and **create the admin account** with the setup code the server printed. The first account is the administrator.
-3. Create a team from **Workspaces → + Create team**, then add teammates by email in **Members & invites** (an account is made for anyone who doesn't have one yet), or send them an invite link.
-
-Options: `--port 8080`, `--host 0.0.0.0`, `--data <folder>` (default: `~/.local/share/apiferry`, macOS `~/Library/Application Support/Apiferry`, Windows `%LOCALAPPDATA%\Apiferry`), `--allow-signup`
-(or the env vars `APIFERRY_PORT`, `APIFERRY_HOST`, `APIFERRY_DATA`, `APIFERRY_ALLOW_SIGNUP`, `APIFERRY_USERS_CREATE_TEAMS`).
-
-### Option B: Docker
+**Team server** (only needed to share with a team):
 
 ```bash
-docker compose up -d
+curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh    # Linux, macOS
 ```
-
-Data lives in the `apiferry-data` volume. Back it up by copying `apiferry.db` (SQLite).
-
-### Run as a service (Linux, systemd)
-
-```ini
-# /etc/systemd/system/apiferry.service
-[Unit]
-Description=Apiferry
-After=network.target
-
-[Service]
-ExecStart=/opt/apiferry/apiferry-server --data /var/lib/apiferry
-Restart=always
-User=apiferry
-
-[Install]
-WantedBy=multi-user.target
+```powershell
+irm https://saikatnjm.github.io/apiferry/install.ps1 | iex         # Windows (PowerShell)
 ```
-
 ```bash
-sudo systemctl enable --now apiferry
+docker run -d --name apiferry --restart unless-stopped -p 8080:8080 -v apiferry-data:/data ghcr.io/saikatnjm/apiferry
 ```
 
-On Windows Server, run `apiferry-server.exe` with Task Scheduler ("At startup"), or wrap it with NSSM as a service.
+The installer starts the server and prints the address to open and a one-time setup code. Open the address,
+create the admin account, and share the address with your team. With Docker, `docker logs apiferry` shows
+the code.
 
-## Desktop app
+No admin rights needed. Every download is checked against the release's checksums before it is installed.
+Packages (.deb, .dmg, .exe), Docker Compose and building from source: [docs/install.md](docs/install.md).
 
-Install the `.msi` / `.exe` (Windows), `.deb` / `.AppImage` (Ubuntu 22.04+, Mint) or `.dmg` (macOS).
-On first start, enter the server URL your admin shared (for example `http://192.168.1.10:8080`) and sign in.
+> The native desktop downloads and the Docker image arrive with the next release. Until then, build them
+> from source: [docs/install.md](docs/install.md#build-from-source).
 
-## Build from source
+## Switching from Postman
 
-```bash
-rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
-./scripts/build-web.sh                         # web UI → crates/server/web-dist
-cargo build --release -p apiferry-server       # → target/release/apiferry-server
-```
+1. **Export** from Postman: a collection's **...** menu → **Export** → **Collection v2.1**. Export your
+   environments the same way.
+2. **Import** into Apiferry: press **Ctrl+O** and drop the files in.
+3. **Keep working.** Same layout, same shortcuts, and your scripts run as they are.
 
-Desktop app (Linux needs `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev`):
+What carries over, and what doesn't yet: [docs/switch-from-postman.md](docs/switch-from-postman.md).
+Insomnia, Hoppscotch, OpenAPI / Swagger, HAR, cURL and Apidog import too.
 
-```bash
-cd crates/desktop && npx @tauri-apps/cli@2 build
-```
+## What's inside
 
-Tagging `v*` runs `.github/workflows/release.yml`, which builds the server for Linux, Windows and macOS (Intel + Apple Silicon) plus the desktop installers.
+- **Requests:** HTTP, GraphQL (with schema suggestions and subscriptions), WebSocket, Socket.IO, gRPC, MQTT
+  and server-sent events. Requests go straight from your PC, so `localhost` and office-network APIs work.
+- **Scripts and tests:** pre-request and test scripts with the `pm.*` API, a Collection Runner, and the
+  same runner on the command line for CI ([scripts](docs/scripting.md), [command line](docs/cli.md)).
+- **Import anything:** drop a file, paste text, or paste a link to any API docs page. Export: Postman v2.1.
+- **Teams like Postman's:** teams with as many workspaces as they need, private workspaces, personal
+  workspaces, Owner / Admin / Editor / Viewer roles, invite links, history and restore, comments
+  ([teams](docs/teams.md)).
+- **Sign-in:** passwords, single sign-on (Google, Microsoft, Okta and others), LDAP / Active Directory,
+  two-step codes ([sign-in](docs/sign-in.md)).
+- **Extras:** mock servers, monitors, published API documentation, and a built-in MCP server so AI
+  assistants can read and send your requests ([AI / MCP](docs/mcp.md)).
 
-## Layout
+## Docs
 
-| Path | What |
+Start with [Install](docs/install.md) and [Switching from Postman](docs/switch-from-postman.md). Everything
+else is in the [docs index](docs/README.md): self-hosting and HTTPS, teams, sign-in, scripts, shortcuts,
+settings and more.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Security problems:
+[SECURITY.md](SECURITY.md). What's next: [ROADMAP.md](ROADMAP.md).
+
+| Folder | What it is |
 |---|---|
-| `crates/core` | Data model, `{{variable}}` resolution, auth, importers/exporter, native HTTP engine |
-| `crates/server` | Axum server: auth, teams and workspaces, REST API, WebSocket sync, team updates, MCP, request proxy, embedded web app |
-| `crates/web` | The UI (Leptos → WebAssembly), shared by web and desktop |
-| `crates/desktop` | Tauri shell for Windows / Linux / macOS |
-
-## How sync works
-
-Every collection, folder, request and environment has a revision number. Saving sends the
-revision you started from. The server stores the change, bumps the revision and pushes it over
-WebSocket to everyone who can open that workspace, and to nobody else. If someone saved first,
-you get a "Use theirs / Keep mine" choice instead of silently overwriting their work (autosave
-stops and asks, too). After a reconnect, the app reloads the workspace so nothing is missed.
-
-See [ROADMAP.md](ROADMAP.md) for what's next.
+| `crates/native` | The desktop app (egui, native Rust) for Windows, Linux and macOS |
+| `crates/server` | The team server: accounts, teams, REST API, live sync, MCP; serves the web app |
+| `crates/web` | The browser app (Rust compiled to WebAssembly) |
+| `crates/core` | Shared by all: data model, `{{variable}}` handling, auth, importers, the HTTP engine |
+| `crates/desktop` | The old WebView desktop app, replaced by `crates/native` |
 
 ---
 
-Made by [Saikat](https://saikatroy.netlify.app/) · [☕ Buy me a coffee](https://buymeacoffee.com/njmsaikat)
+Made by [Saikat](https://saikatroy.netlify.app/) · [Buy me a coffee](https://buymeacoffee.com/njmsaikat)

@@ -7,6 +7,7 @@
 //! ([`start_local`]), so it works with no server at all and keeps its data on the PC.
 mod api;
 mod audit;
+mod chat;
 mod comments;
 mod db;
 mod fork;
@@ -14,6 +15,7 @@ mod grpc;
 mod resync;
 mod roles;
 pub mod runner;
+mod md;
 mod share;
 mod mock;
 mod monitors;
@@ -32,6 +34,7 @@ use axum::Router;
 use apiferry_core::Event;
 use std::sync::Arc;
 use tokio::sync::broadcast;
+#[cfg(feature = "compression")]
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{Any, CorsLayer};
 
@@ -382,6 +385,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/workspaces/{wid}/notices/read", post(api::read_notices))
         .route("/notices/unread", get(api::unread_notices))
         .route("/notices/{id}", axum::routing::delete(api::delete_notice))
+        .route("/workspaces/{wid}/chat", axum::routing::any(chat::workspace))
+        .route("/chat/{*path}", axum::routing::any(chat::chat))
         .route("/collections/{id}", put(api::update_collection).delete(api::delete_collection))
         .route("/collections/{id}/duplicate", post(api::duplicate_collection))
         .route("/collections/{id}/export", get(api::export_collection))
@@ -421,7 +426,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/ws-relay", get(wsrelay::handler))
         .fallback(|| async { api::ApiError::new(StatusCode::NOT_FOUND, "No such API endpoint") });
 
-    Router::new()
+    let app = Router::new()
         .nest("/api", api)
         // read-only collection links (no sign-in)
         .route("/share/{token}", axum::routing::get(share::public_page))
@@ -432,11 +437,11 @@ fn router(state: Arc<AppState>) -> Router {
         // Model Context Protocol (streamable HTTP) for Claude and other LLM clients
         .route("/mcp", post(mcp::handle).get(mcp::get_not_allowed))
         .fallback(static_file)
-        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024))
-        .layer(CompressionLayer::new())
-        // tokens, not cookies: any origin (e.g. the desktop app) may call the API
-        .layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any))
-        .with_state(state)
+        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024));
+    #[cfg(feature = "compression")]
+    let app = app.layer(CompressionLayer::new());
+    // tokens, not cookies: any origin (e.g. the desktop app) may call the API
+    app.layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any)).with_state(state)
 }
 
 

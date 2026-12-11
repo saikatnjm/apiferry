@@ -1,0 +1,43 @@
+# The native desktop app (crates/native, its own workspace): format, lint, test and build on Linux,
+# and make sure it still compiles on Windows and macOS (the release builds all three).
+name: native
+on:
+  push:
+    branches: [main]
+    paths: ["crates/native/**", "crates/core/**", "crates/server/**", ".github/workflows/native.yml"]
+  pull_request:
+    paths: ["crates/native/**", "crates/core/**", "crates/server/**", ".github/workflows/native.yml"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: crates/native
+    steps:
+      - uses: actions/checkout@v4
+      # Not needed to build today (winit and glutin load these when the app starts), but cheap insurance
+      # in case a dependency starts linking them
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/native
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Binary size
+        # Budget 15 MB (docs/native-plan.md). It was 16.1 MB when this check was added, so for now only a
+        # jump past 16.5 MB fails the build; anything over 15 MB is shown as a warning.
+        run: |
+          size=$(stat -c%s target/release/apiferry-native)
+          awk -v s="$size" 'BEGIN { printf "apiferry-native: %.2f MB\n", s/1e6 }' >> "$GITHUB_STEP_SUMMARY"
+          [ "$size" -le 15000000 ] || echo "::warning::apiferry-native is $size bytes, over the 15 MB budget"
+          [ "$size" -le 16500000 ] || { echo "::error::apiferry-native grew past 16.5 MB"; exit 1; }

@@ -1,0 +1,14 @@
+Apiferry run 1: window 0.64s  ready 0.64s  idle PSS 84 MB  peak RSS 91 MB  processes 1  idle CPU 0.0%
+Apiferry run 1: window 0.10s  ready 0.10s  idle PSS 85 MB  peak RSS 91 MB  processes 1  idle CPU 0.0%
+Apiferry run 1: window 0.10s  ready 0.10s  idle PSS 85 MB  peak RSS 92 MB  processes 1  idle CPU 0.0%
+Yaak run 1: window 0.48s  ready 4.06s  idle PSS 360 MB  peak RSS 570 MB  processes 4  idle CPU 0.6%
+Yaak run 1: window 0.10s  ready 1.47s  idle PSS 440 MB  peak RSS 613 MB  processes 4  idle CPU 0.6%
+Yaak run 1: window 0.10s  ready 1.99s  idle PSS 438 MB  peak RSS 615 MB  processes 4  idle CPU 0.5%
+Insomnia run 1: window 3.03s  ready None  idle PSS 755 MB  peak RSS 1192 MB  processes 7  idle CPU 87.2%
+Insomnia run 1: window 2.16s  ready None  idle PSS 669 MB  peak RSS 1215 MB  processes 7  idle CPU 88.2%
+Insomnia run 1: window 1.29s  ready None  idle PSS 762 MB  peak RSS 1215 MB  processes 7  idle CPU 87.6%
+Postman run 1: window 4.94s  ready 16.76s  idle PSS 590 MB  peak RSS 995 MB  processes 7  idle CPU 13.4%
+Postman run 1: window 0.68s  ready 9.29s  idle PSS 604 MB  peak RSS 1013 MB  processes 7  idle CPU 13.5%
+Postman run 1: window 0.68s  ready 8.76s  idle PSS 599 MB  peak RSS 995 MB  processes 7  idle CPU 13.6%
+
+[exited with code 0]

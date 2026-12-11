@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Work offline without login: a Postman-style API client, no account</title>
+<meta name="description" content="Postman's Scratch Pad is gone. How to keep collections, environments and scripts fully offline with no sign-in, using Apiferry's This computer mode, and how to run a team on a network with no internet.">
+<link rel="canonical" href="https://saikatnjm.github.io/apiferry/blog/postman-offline-without-login.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="Work offline without login: a Postman-style API client, no account">
+<meta property="og:description" content="Postman's Scratch Pad is gone. How to keep collections, environments and scripts fully offline with no sign-in, using Apiferry's This computer mode, and how to run a team on a network with no internet.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/blog/postman-offline-without-login.html">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Work offline without login: a Postman-style API client, no account", "description": "Postman's Scratch Pad is gone. How to keep collections, environments and scripts fully offline with no sign-in, using Apiferry's This computer mode, and how to run a team on a network with no internet.", "datePublished": "2026-12-12", "dateModified": "2026-12-12", "url": "https://saikatnjm.github.io/apiferry/blog/postman-offline-without-login.html", "mainEntityOfPage": "https://saikatnjm.github.io/apiferry/blog/postman-offline-without-login.html", "inLanguage": "en", "author": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "publisher": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "isPartOf": {"@type": "Blog", "name": "Apiferry guides", "url": "https://saikatnjm.github.io/apiferry/blog/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Apiferry", "item": "https://saikatnjm.github.io/apiferry/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://saikatnjm.github.io/apiferry/blog/"}, {"@type": "ListItem", "position": 3, "name": "An API client that works offline, with no account.", "item": "https://saikatnjm.github.io/apiferry/blog/postman-offline-without-login.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I use Apiferry without creating an account?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Choose This computer when the desktop app starts. There is no sign-in; collections are saved in your own data folder."}}, {"@type": "Question", "name": "Does Apiferry work fully offline?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. This computer mode needs no internet connection; only the APIs you call need to be reachable. A team server also works on a network with no internet."}}, {"@type": "Question", "name": "Is Postman's Scratch Pad still available?", "acceptedAnswer": {"@type": "Answer", "text": "No. Postman's documentation lists the Scratch Pad as deprecated and no longer supported; its lightweight API Client sends requests while signed out, while workspaces and team features need a Postman account."}}, {"@type": "Question", "name": "Does Apiferry collect usage data?", "acceptedAnswer": {"@type": "Answer", "text": "No. Apiferry has no telemetry."}}]}</script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/data.js" defer blocking="render"></script>
+<script src="../assets/site.js" defer blocking="render"></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sky" aria-hidden="true"></div>
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="../install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="../benchmarks.html">Benchmarks</a><a href="../compare.html">Compare</a><a href="../vs-postman.html">vs Postman</a><a href="../vs-insomnia.html">vs Insomnia</a><a href="../why-rust.html">Why Rust</a><a href="../blog/index.html" aria-current="page">Blog</a><a href="../connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="../install.html">Install — free</a></div>
+  </div>
+</nav>
+<main class="wrap" id="main">
+
+  <header class="page-hero post">
+    <p class="eyebrow"><a href="../blog/index.html">guides</a> · offline &amp; no login</p>
+    <h1>An API client that works offline, <span class="grad">with no account.</span></h1>
+    <p class="lead">Postman used to have a Scratch Pad for working offline without an account. It has been retired. If you want collections and environments on your own machine with no sign-in, here is how that works in Apiferry.</p>
+    <p class="meta"><time datetime="2026-12-12">2026-12-12</time> · 2 min read</p>
+  </header>
+  <article class="prose">
+
+<h2 id="postman">What happened to Postman's offline mode</h2>
+<p>Postman's documentation lists the <b>Scratch Pad</b> as deprecated and no longer supported, and it is gone from recent versions. Its replacement, the <b>lightweight API Client</b>, lets you send requests while signed out and keeps that work on your machine, but Postman's workspaces, shared collections and team features are tied to signing in to a Postman account.</p>
+<p>Some people pin an old Postman version that still has Scratch Pad. That works for a while, but an old desktop app gets no security fixes, which matters for a tool that holds API keys.</p>
+
+<h2 id="this-computer">This computer: Apiferry with no account</h2>
+<p>The Apiferry desktop app's first screen offers two choices. Pick <b>This computer</b>:</p>
+<ul>
+  <li><b>No account, no sign-in, no email.</b> You go straight to your workspace.</li>
+  <li><b>Everything stays on your PC.</b> The same server the team version uses runs inside the app, on <code>127.0.0.1</code> only, and saves to your own data folder.</li>
+  <li><b>Full collections</b>, folders, environments, globals, history, saved examples, <code>pm.*</code> scripts and tests, and the collection runner. It is not a cut-down mode.</li>
+  <li><b>No network needed</b> except for the APIs you call. Requests go straight from your PC, so <code>localhost</code> and internal addresses work.</li>
+  <li><b>No telemetry.</b> The app doesn't phone home.</li>
+</ul>
+
+<h2 id="setup">Set it up</h2>
+<ol>
+  <li><a href="../install.html#client">Download the desktop app</a> for Windows, macOS or Linux. It is one native program.</li>
+  <li>Open it and click <b>Work on this computer</b>.</li>
+  <li>Import your Postman exports with <kbd>Ctrl</kbd>+<kbd>O</kbd>. <a href="../blog/migrate-from-postman.html">How to export from Postman →</a></li>
+</ol>
+
+<h2 id="air-gapped">A team on a network with no internet</h2>
+<p>Need to share collections in a lab or a locked-down office? Run the <a href="../blog/self-hosted-postman-alternative.html">team server</a> on one machine inside that network. Teammates connect to its local address, accounts live on that server, and nothing ever needs to reach the internet. Packages can be copied in on a USB stick: the desktop app and the server are each one file.</p>
+
+<h2 id="later">Later: share without starting over</h2>
+<p>If you start alone and your team joins later, export your collections from <b>This computer</b> and import them on the team server. The desktop app remembers both, so you can keep personal work local and team work on the server.</p>
+
+<h2 id="faq">Questions people ask</h2><div class="faq"><details><summary>Can I use Apiferry without creating an account?</summary><p>Yes. Choose This computer when the desktop app starts. There is no sign-in; collections are saved in your own data folder.</p></details><details><summary>Does Apiferry work fully offline?</summary><p>Yes. This computer mode needs no internet connection; only the APIs you call need to be reachable. A team server also works on a network with no internet.</p></details><details><summary>Is Postman's Scratch Pad still available?</summary><p>No. Postman's documentation lists the Scratch Pad as deprecated and no longer supported; its lightweight API Client sends requests while signed out, while workspaces and team features need a Postman account.</p></details><details><summary>Does Apiferry collect usage data?</summary><p>No. Apiferry has no telemetry.</p></details></div>
+  </article>
+<section class="related"><div class="sh rv"><p class="eyebrow">read next</p><h2>Keep reading</h2></div><div class="morelinks"><a class="rv" href="../blog/migrate-from-postman.html"><i>blog/migrate-from-postman</i><b>How to migrate from Postman, step by step.</b><span>Move your Postman collections, environments and globals to a free, open-source API client: what to export, how to import it, what comes across, and what to check afterwards.</span></a><a class="rv" href="../blog/lightweight-postman-alternative.html"><i>blog/lightweight-postman-alternative</i><b>A lightweight Postman alternative, drawn natively in Rust.</b><span>Why Electron API clients feel heavy, what a native Rust app does differently, and measured memory, start-up time, CPU and size of Apiferry, Postman, Insomnia and Yaak on the same PC, for Windows, macOS and Linux.</span></a><a class="rv" href="../benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a><a class="rv" href="../install.html"><i>install.html</i><b>Install Apiferry</b><span>Desktop app for Windows, macOS and Linux, and the team server.</span></a></div></section>
+  <section id="get">
+    <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it in <span class="grad">one command.</span></h2></div>
+    <div class="setup">
+      <div class="term hud rv"><div class="tbar"><i class="led"></i><b>~/apiferry</b></div><pre class="tty" data-term="setup"><span class="l p">❯ ./apiferry-server</span>
+
+<span class="l ">  Apiferry server 0.1.0</span>
+<span class="l ">  local:  http://localhost:8080</span>
+<span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
+<span class="l ok">  ✓ ready · one file, nothing else to install</span>
+
+<span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
+<span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
+<span class="l p">❯ <span class="caret"></span></span></pre></div>
+      <div class="rv">
+        <ul class="pts">
+          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
+          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
+        </ul>
+        <div class="cta"><a class="btn primary" href="../install.html">Install guide</a><a class="btn" href="../connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  <p class="sbar"><b>NORMAL</b><span>blog/postman-offline-without-login.html</span><a href="../compare.html">Compare</a><a href="../blog/index.html">Blog</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+</footer>
+</body>
+</html>

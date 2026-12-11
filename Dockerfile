@@ -1,6 +1,10 @@
-# Self-contained image: builds the web UI and the server, ships one small binary.
+# Builds the team server image from source: the web UI and the server, one small binary.
+# Most people don't need this: every release publishes ready-made images (amd64 and arm64):
+#   docker run -d --name apiferry -p 8080:8080 -v apiferry-data:/data ghcr.io/saikatnjm/apiferry
+# To build your own:
 #   docker build -t apiferry .
-#   docker run -d -p 8080:8080 -v apiferry-data:/data --name apiferry apiferry
+#   docker run -d --name apiferry -p 8080:8080 -v apiferry-data:/data apiferry
+#   docker logs apiferry          # the setup code for the admin account
 FROM rust:1-bookworm AS build
 RUN rustup target add wasm32-unknown-unknown \
  && cargo install wasm-bindgen-cli --version 0.2.130 --locked \

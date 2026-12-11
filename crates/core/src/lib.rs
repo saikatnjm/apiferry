@@ -12,6 +12,7 @@ pub mod socketio;
 pub mod de;
 pub mod graphql;
 pub mod proto;
+pub mod private;
 
 pub use model::*;
 #[cfg(feature = "engine")]

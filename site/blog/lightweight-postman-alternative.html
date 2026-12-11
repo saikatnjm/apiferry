@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lightweight Postman alternative: native Rust, no Electron</title>
+<meta name="description" content="Why Electron API clients feel heavy, what a native Rust app does differently, and measured memory, start-up time, CPU and size of Apiferry, Postman, Insomnia and Yaak on the same PC, for Windows, macOS and Linux.">
+<link rel="canonical" href="https://saikatnjm.github.io/apiferry/blog/lightweight-postman-alternative.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="Lightweight Postman alternative: native Rust, no Electron">
+<meta property="og:description" content="Why Electron API clients feel heavy, what a native Rust app does differently, and measured memory, start-up time, CPU and size of Apiferry, Postman, Insomnia and Yaak on the same PC, for Windows, macOS and Linux.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/blog/lightweight-postman-alternative.html">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Lightweight Postman alternative: native Rust, no Electron", "description": "Why Electron API clients feel heavy, what a native Rust app does differently, and measured memory, start-up time, CPU and size of Apiferry, Postman, Insomnia and Yaak on the same PC, for Windows, macOS and Linux.", "datePublished": "2026-12-12", "dateModified": "2026-12-12", "url": "https://saikatnjm.github.io/apiferry/blog/lightweight-postman-alternative.html", "mainEntityOfPage": "https://saikatnjm.github.io/apiferry/blog/lightweight-postman-alternative.html", "inLanguage": "en", "author": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "publisher": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "isPartOf": {"@type": "Blog", "name": "Apiferry guides", "url": "https://saikatnjm.github.io/apiferry/blog/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Apiferry", "item": "https://saikatnjm.github.io/apiferry/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://saikatnjm.github.io/apiferry/blog/"}, {"@type": "ListItem", "position": 3, "name": "A lightweight Postman alternative, drawn natively in Rust.", "item": "https://saikatnjm.github.io/apiferry/blog/lightweight-postman-alternative.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is the most lightweight Postman alternative?", "acceptedAnswer": {"@type": "Answer", "text": "Look for an app that doesn't bundle a browser engine. Apiferry's desktop app is drawn natively in Rust with egui, with no Electron and no WebView, and runs as a single process. The benchmarks page has measured numbers next to Postman, Insomnia and Yaak."}}, {"@type": "Question", "name": "Is Apiferry an Electron app?", "acceptedAnswer": {"@type": "Answer", "text": "No. The desktop app is native Rust (egui). It does not use Electron or a WebView."}}, {"@type": "Question", "name": "Does Apiferry run on Linux?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. There is a .deb for Ubuntu, Debian and Mint, a .tar.gz for other x86_64 distributions, and a one-line installer. It works on X11 and Wayland."}}, {"@type": "Question", "name": "Is there a browser version?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The team server serves Apiferry's web UI, written in Rust and compiled to WebAssembly, so teammates can work from any browser."}}]}</script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/data.js" defer blocking="render"></script>
+<script src="../assets/site.js" defer blocking="render"></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sky" aria-hidden="true"></div>
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="../install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="../benchmarks.html">Benchmarks</a><a href="../compare.html">Compare</a><a href="../vs-postman.html">vs Postman</a><a href="../vs-insomnia.html">vs Insomnia</a><a href="../why-rust.html">Why Rust</a><a href="../blog/index.html" aria-current="page">Blog</a><a href="../connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="../install.html">Install — free</a></div>
+  </div>
+</nav>
+<main class="wrap" id="main">
+
+  <header class="page-hero post">
+    <p class="eyebrow"><a href="../blog/index.html">guides</a> · lightweight &amp; native</p>
+    <h1>A lightweight Postman alternative, <span class="grad">drawn natively in Rust.</span></h1>
+    <p class="lead">Most desktop API clients are a web page inside a browser engine. That is why they can take seconds to open and hundreds of megabytes to sit idle. Apiferry's desktop app takes a different route: no web engine at all.</p>
+    <p class="meta"><time datetime="2026-12-12">2026-12-12</time> · 3 min read</p>
+  </header>
+  <article class="prose">
+
+<h2 id="weight">Where the weight comes from</h2>
+<ul>
+  <li><b>Electron apps</b> (Postman, Insomnia, Bruno) ship a private copy of Chromium and Node.js in every install, and run several processes: a main process, renderers, a GPU process, utilities. Each JavaScript heap has a garbage collector that keeps memory around.</li>
+  <li><b>Tauri apps</b> (Yaak, for example) borrow the web engine your system already has (WebView2, WebKit or WebKitGTK). The download is much smaller, but a web engine still runs the interface.</li>
+  <li><b>A native app</b> draws its own window. Apiferry uses <b>egui</b>, a Rust GUI library that paints on the GPU: no HTML, no CSS engine, no JavaScript runtime for the interface. It runs as one process.</li>
+</ul>
+
+<h2 id="numbers">Measured on the same PC</h2>
+<p>Same machine, same day, fresh profiles, median of several launches, with a script anyone can rerun. Lower is better everywhere.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Measured results"><table class="cmp num"><tr><td></td><th scope="col" data-app="Apiferry">Apiferry</th><th scope="col" data-app="Postman">Postman</th><th scope="col" data-app="Insomnia">Insomnia</th><th scope="col" data-app="Yaak">Yaak</th></tr><tr><td class="k">Memory at idle (MB)</td><td data-app="Apiferry" class="us"><span data-v="idle:Apiferry:0">—</span></td><td data-app="Postman"><span data-v="idle:Postman:0">—</span></td><td data-app="Insomnia"><span data-v="idle:Insomnia:0">—</span></td><td data-app="Yaak"><span data-v="idle:Yaak:0">—</span></td></tr><tr><td class="k">Time to ready (s)</td><td data-app="Apiferry" class="us"><span data-v="ready:Apiferry:1">—</span></td><td data-app="Postman"><span data-v="ready:Postman:1">—</span></td><td data-app="Insomnia"><span data-v="ready:Insomnia:1">—</span></td><td data-app="Yaak"><span data-v="ready:Yaak:1">—</span></td></tr><tr><td class="k">CPU while idle (% of a core)</td><td data-app="Apiferry" class="us"><span data-v="cpu:Apiferry:1">—</span></td><td data-app="Postman"><span data-v="cpu:Postman:1">—</span></td><td data-app="Insomnia"><span data-v="cpu:Insomnia:1">—</span></td><td data-app="Yaak"><span data-v="cpu:Yaak:1">—</span></td></tr><tr><td class="k">Installed size (MB)</td><td data-app="Apiferry" class="us"><span data-v="disk:Apiferry:0">—</span></td><td data-app="Postman"><span data-v="disk:Postman:0">—</span></td><td data-app="Insomnia"><span data-v="disk:Insomnia:0">—</span></td><td data-app="Yaak"><span data-v="disk:Yaak:0">—</span></td></tr><tr><td class="k">Processes</td><td data-app="Apiferry" class="us"><span data-v="procs:Apiferry:0">—</span></td><td data-app="Postman"><span data-v="procs:Postman:0">—</span></td><td data-app="Insomnia"><span data-v="procs:Insomnia:0">—</span></td><td data-app="Yaak"><span data-v="procs:Yaak:0">—</span></td></tr></table></div><p class="small machine" data-machine>—</p>
+<p>Against Postman, Apiferry uses <b class="grad" data-x="idle:Postman">—×</b> less memory at idle and is <b class="grad" data-x="ready:Postman">—×</b> faster to a usable window. <a href="../benchmarks.html">Method, raw data and the script →</a></p>
+
+<h2 id="idle">Idle really means idle</h2>
+<p>An API client spends most of its life waiting while you read a response. Apiferry's window repaints only on input, a network event or a running animation: no timers, no polling. On our test PC it used <b data-v="cpu::1">—</b>% of one core while idle; Postman used <b data-v="cpu:Postman:1">—</b>%. On a laptop that is battery; on a shared remote desktop it is everyone's CPU.</p>
+
+<h2 id="not-less">Light, not limited</h2>
+<p>Being small isn't the same as doing less. The desktop app has collections and folders with inherited auth, environments and globals, <code>pm.*</code> pre-request and test scripts (run in QuickJS, started only when a script exists), a collection runner, REST, GraphQL, WebSocket, Socket.IO, gRPC and MQTT, cookies, code snippets, a command palette, and every common Postman shortcut. The <b>This computer</b> mode even carries the whole server inside the same program.</p>
+
+<h2 id="linux">On Linux, and on old hardware</h2>
+<p>Linux gets the same app as Windows and macOS: a <code>.deb</code> for Ubuntu, Debian and Mint, a <code>.tar.gz</code> for any x86_64 distro, and a one-line installer that adds a menu entry. It runs on X11 and Wayland and links only the C library at build time, loading the window system's libraries when it starts. Our test machine is a 2017 quad-core desktop with 8 GB of RAM, exactly the kind of PC where Electron clients feel slow.</p>
+
+<h2 id="why-rust">Why Rust in particular</h2>
+<p>No garbage collector means memory is freed the moment it's no longer used, instead of piling up between collections. Memory safety rules out whole classes of crashes. And the same language runs the desktop app, the team server and the browser UI (compiled to WebAssembly), so a fix lands everywhere at once. <a href="../why-rust.html">More on why Rust →</a></p>
+
+<h2 id="faq">Questions people ask</h2><div class="faq"><details><summary>What is the most lightweight Postman alternative?</summary><p>Look for an app that doesn't bundle a browser engine. Apiferry's desktop app is drawn natively in Rust with egui, with no Electron and no WebView, and runs as a single process. The benchmarks page has measured numbers next to Postman, Insomnia and Yaak.</p></details><details><summary>Is Apiferry an Electron app?</summary><p>No. The desktop app is native Rust (egui). It does not use Electron or a WebView.</p></details><details><summary>Does Apiferry run on Linux?</summary><p>Yes. There is a .deb for Ubuntu, Debian and Mint, a .tar.gz for other x86_64 distributions, and a one-line installer. It works on X11 and Wayland.</p></details><details><summary>Is there a browser version?</summary><p>Yes. The team server serves Apiferry's web UI, written in Rust and compiled to WebAssembly, so teammates can work from any browser.</p></details></div>
+  </article>
+<section class="related"><div class="sh rv"><p class="eyebrow">read next</p><h2>Keep reading</h2></div><div class="morelinks"><a class="rv" href="../blog/postman-offline-without-login.html"><i>blog/postman-offline-without-login</i><b>An API client that works offline, with no account.</b><span>Postman's Scratch Pad is gone. How to keep collections, environments and scripts fully offline with no sign-in, using Apiferry's This computer mode, and how to run a team on a network with no internet.</span></a><a class="rv" href="../blog/postman-vs-insomnia-vs-yaak.html"><i>blog/postman-vs-insomnia-vs-yaak</i><b>Postman vs Insomnia vs Yaak vs Apiferry, measured.</b><span>A factual comparison of four desktop API clients: what each is built with, licence, where your data lives and how teams share, plus idle memory, start-up time, CPU and install size measured on the same PC.</span></a><a class="rv" href="../benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a><a class="rv" href="../install.html"><i>install.html</i><b>Install Apiferry</b><span>Desktop app for Windows, macOS and Linux, and the team server.</span></a></div></section>
+  <section id="get">
+    <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it in <span class="grad">one command.</span></h2></div>
+    <div class="setup">
+      <div class="term hud rv"><div class="tbar"><i class="led"></i><b>~/apiferry</b></div><pre class="tty" data-term="setup"><span class="l p">❯ ./apiferry-server</span>
+
+<span class="l ">  Apiferry server 0.1.0</span>
+<span class="l ">  local:  http://localhost:8080</span>
+<span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
+<span class="l ok">  ✓ ready · one file, nothing else to install</span>
+
+<span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
+<span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
+<span class="l p">❯ <span class="caret"></span></span></pre></div>
+      <div class="rv">
+        <ul class="pts">
+          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
+          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
+        </ul>
+        <div class="cta"><a class="btn primary" href="../install.html">Install guide</a><a class="btn" href="../connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  <p class="sbar"><b>NORMAL</b><span>blog/lightweight-postman-alternative.html</span><a href="../compare.html">Compare</a><a href="../blog/index.html">Blog</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+</footer>
+</body>
+</html>

@@ -156,12 +156,17 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
         teams_to_workspaces(&mut c)?;
     }
     c.execute_batch(SCHEMA)?;
+    c.execute_batch(crate::chat::SCHEMA)?;
     if !has_column(&c, "users", "must_change")? {
         c.execute_batch("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0;")?;
     }
     // Links made before this column exist without a known maker: they work until they expire.
     if !has_column(&c, "invites", "created_by_id")? {
         c.execute_batch("ALTER TABLE invites ADD COLUMN created_by_id TEXT REFERENCES users(id) ON DELETE CASCADE;")?;
+    }
+    // Published documentation: the environment whose web addresses fill in {{baseUrl}} and the like
+    if !has_column(&c, "share_links", "environment_id")? {
+        c.execute_batch("ALTER TABLE share_links ADD COLUMN environment_id TEXT;")?;
     }
     Ok(c)
 }

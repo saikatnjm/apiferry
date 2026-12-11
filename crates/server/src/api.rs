@@ -1389,7 +1389,7 @@ pub async fn create_item(State(st): S, AuthUser(u): AuthUser, Path(cid): Path<St
             parent_id: b.parent_id,
             name: clean_name(&b.name, "Name")?,
             sort,
-            data: b.data,
+            data: strip_private(b.data),
             rev: 1,
             updated_by: u.name.clone(),
             updated_at: now(),
@@ -1419,6 +1419,14 @@ mod double_option {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
         Ok(Some(Option::<String>::deserialize(d)?))
     }
+}
+
+/// Values a request keeps "only on this device" are never stored here, whoever sends them.
+fn strip_private(mut d: ItemData) -> ItemData {
+    if let ItemData::Request(r) = &mut d {
+        r.strip_private();
+    }
+    d
 }
 
 pub async fn update_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>, Json(b): Json<UpdateItem>) -> ApiResult<Item> {
@@ -1452,7 +1460,7 @@ pub async fn update_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Str
             if d.is_folder() != cur.data.is_folder() {
                 return Err(ApiError::bad("Can't change a folder into a request."));
             }
-            next.data = d;
+            next.data = strip_private(d);
         }
         next.rev = cur.rev + 1;
         next.updated_by = u.name.clone();

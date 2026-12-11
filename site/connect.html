@@ -6,6 +6,12 @@
 <title>Connect to an Apiferry server — office network, internet, invites</title>
 <meta name="description" content="How to connect the Apiferry desktop app or a browser to your team's server: finding the address, invite links, firewalls, HTTPS over the internet, and fixing common problems.">
 <link rel="canonical" href="https://saikatnjm.github.io/apiferry/connect.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="Connect to an Apiferry server — office network, internet, invites">
+<meta property="og:description" content="How to connect the Apiferry desktop app or a browser to your team's server: finding the address, invite links, firewalls, HTTPS over the internet, and fixing common problems.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/connect.html">
+<meta name="twitter:card" content="summary">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#05070d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -22,7 +28,7 @@
     <a class="brand" href="index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
     <a class="gh m" href="install.html">Install</a>
     <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
-    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="connect.html" aria-current="page">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
+    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="compare.html">Compare</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="blog/index.html">Blog</a><a href="connect.html" aria-current="page">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
   </div>
 </nav>
 <main class="wrap" id="main">
@@ -49,9 +55,9 @@
   <section id="app">
     <div class="sh rv"><p class="eyebrow">desktop app</p><h2>2 · Connect the desktop app</h2></div>
     <div class="card rv"><ol class="steps">
-      <li><h3>Enter the server URL</h3><p>On first start, the app asks for the <b>Server URL</b>. Paste the team address, e.g. <code>http://192.168.1.20:8080</code> or <code>https://api.yourcompany.com</code>, and click <b>Connect</b>.</p></li>
+      <li><h3>Enter the server address</h3><p>On first start, the app's welcome screen offers <b>This computer</b> (work alone, no server) and <b>Team server</b>. Under <b>Team server</b>, paste the team address into <b>Server address</b>, e.g. <code>http://192.168.1.20:8080</code> or <code>https://api.yourcompany.com</code>, and click <b>Connect</b>. The app remembers it under <b>Saved team servers</b>.</p></li>
       <li><h3>Sign in, or create the first account</h3><p>On a brand-new server you'll see <b>Create the admin account</b>. On the server PC itself no code is needed; from another computer, enter the <b>setup code</b> (on the server PC: <code>apiferry-server --setup-code</code>). Otherwise, sign in with the account your admin created or the one you made from an invite link.</p></li>
-      <li><h3>Work</h3><p>Requests are sent <b>from your own PC</b>, so <code>localhost</code> and internal APIs work. The status bar shows "Requests sent from this PC".</p></li>
+      <li><h3>Work</h3><p>Requests are sent <b>from your own PC</b>, so <code>localhost</code> and internal APIs work.</p></li>
     </ol>
     <p class="small">Switching servers: user menu → <b>Sign out</b>, then enter the new URL.</p></div>
   </section>
@@ -71,7 +77,7 @@
       <li><h3>Manage</h3><p>Revoke a link any time. Change roles from the team dialog. The server's admin can also add accounts directly: user menu → <b>Users (admin)</b>. Everyone changes their own name and password under <b>Account</b>.</p></li>
     </ol>
     <p class="small">Roles: <b>Viewer</b> can read and send, <b>Editor</b> can change requests, <b>Admin</b> manages members and opens every workspace of the team, <b>Owner</b> owns the team.</p>
-    <p class="small"><b>Team updates:</b> a "what I changed" feed with notifications, per workspace. It is off until the server's admin switches it on in ⚙ Settings.</p></div>
+    <p class="small"><b>Team updates:</b> a "what I changed" feed with notifications, per workspace. It is off until the server's admin switches it on in Settings.</p></div>
   </section>
 
   <section id="lan">
@@ -98,7 +104,7 @@
 
   <section id="ai">
     <div class="sh rv"><p class="eyebrow">Claude / AI</p><h2>7 · Connect Claude and other AI tools</h2></div>
-    <div class="card rv"><p>Create a token in <b>⚙ Settings → AI / MCP · API tokens</b>. Apiferry shows the exact command, for example:</p>
+    <div class="card rv"><p>Create a token under your account's <b>API tokens</b> (desktop app: user menu → <b>Account and API tokens</b>; web UI: <b>Settings → AI / MCP · API tokens</b>). Apiferry shows the exact command, for example:</p>
       <div class="cmdw"><pre class="cmd">claude mcp add --transport http apiferry https://your-server/mcp --header "Authorization: Bearer af_…"</pre></div>
       <p class="small">More: <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">MCP guide</a>.</p></div>
   </section>
@@ -123,15 +129,17 @@
   <section>
     <div class="sh rv"><p class="eyebrow">go deeper</p><h2>Compare it <span class="grad">yourself.</span></h2></div>
     <div class="morelinks">
+      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b><span>Postman, Insomnia, Yaak and Apiferry, feature by feature, with sources.</span></a>
       <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
       <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
       <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
-      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>No bundled browser, no garbage collector, one 13 MB file.</span></a>
+      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b><span>Moving from Postman, self-hosting for a team, working offline, and honest comparisons.</span></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>A native window drawn in Rust: no Electron, no WebView, no garbage collector.</span></a>
     </div>
   </section>
 </main>
 <footer class="wrap">
-  <p class="sbar"><b>NORMAL</b><span>connect.html</span><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a></p>
+  <p class="sbar"><b>NORMAL</b><span>connect.html</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
   <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
 </footer>
 </body>

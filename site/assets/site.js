@@ -32,6 +32,19 @@
     /** Take a line out of a terminal, with its line break. */
     const cut = (el) => { const n = el.nextSibling; if (n && n.nodeType === 3) n.data = n.data.slice(1); el.remove(); };
 
+    /* The pages have a row for every app we compare; drop the rows of any app data.js doesn't list,
+       and sections whose data isn't there (data-need="breakdown"). */
+    $$("[data-app]").forEach((el) => app(el.dataset.app) || el.remove());
+    $$("[data-need]").forEach((el) => (R[el.dataset.need] || []).length || el.remove());
+    /* [data-vers] → "Apiferry 0.2.0 · Postman 11.71.7 · …"; [data-best="disk"] → the best of the others by that metric */
+    $$("[data-vers]").forEach((el) => (el.textContent = R.apps.map((a) => `${a.name} ${a.version || ""}`.trim()).join(" · ")));
+    $$("[data-best]").forEach((el) => {
+      const k = el.dataset.best, o = others.filter((a) => a[k] != null).sort((a, b) => a[k] - b[k])[0];
+      if (o) el.textContent = o.name;
+    });
+    /* [data-r="key"] → a top-level value of data.js (e.g. wasmKB) */
+    $$("[data-r]").forEach((el) => (el.textContent = fmt(R[el.dataset.r])));
+
     /* [data-x="metric"] or [data-x="metric:Postman"] → "3.1×" */
     $$("[data-x]").forEach((el) => {
       const [k, n] = el.dataset.x.split(":"), r = times(k, n && app(n));
@@ -40,6 +53,8 @@
     });
     /* [data-v="metric:App:decimals"] → the raw value */
     $$("[data-v]").forEach((el) => { const [k, n, d] = el.dataset.v.split(":"); el.textContent = fmt((n ? app(n) : us)?.[k], +d || 0); });
+    /* [data-sq="metric:App"] → --q, a square's side, so its AREA is the value (honest for sizes this far apart) */
+    $$("[data-sq]").forEach((el) => { const [k, n] = el.dataset.sq.split(":"), a = app(n), m = Math.max(...R.apps.map((b) => b[k] || 0)); el.style.setProperty("--q", a && a[k] && m ? Math.sqrt(a[k] / m) : 0); });
     /* [data-w="metric:App"] → --w, the bar length */
     $$("[data-w]").forEach((el) => { const [k, n] = el.dataset.w.split(":"); el.style.setProperty("--w", share(k, app(n))); });
 
@@ -64,14 +79,14 @@
 
     /* server stats */
     const stats = $("#stats");
-    if (stats) each(stats, R.server, (el, [v, unit, label]) => {
+    if (stats && R.server) each(stats, R.server, (el, [v, unit, label]) => {
       put(el, "v", v); put(el, "u", unit); put(el, "k", label);
       counts($("[data-f=v]", el), +v, (String(v).split(".")[1] || "").length, "");
     });
 
     /* memory breakdown */
     const bd = $("#breakdown");
-    if (bd) {
+    if (bd && R.breakdown) {
       const total = R.breakdown.reduce((s, [, v]) => s + v, 0);
       each(bd, R.breakdown, (el, [label, v]) => {
         el.classList.toggle("us", /Apiferry/.test(label));
@@ -205,10 +220,19 @@
     };
     w.append(b);
   });
+  /* animations: only while on screen, so a background tab or a scrolled-away section costs no CPU */
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle("live", e.isIntersecting)));
+    $$("[data-anim]").forEach((el) => io.observe(el));
+  } else $$("[data-anim]").forEach((el) => el.classList.add("live"));
+
   const ua = navigator.userAgent, mine = /Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "mac" : "linux";
   $$(`input.os[data-os="${mine}"]`).forEach((i) => (i.checked = true));
   // download buttons: highlight the visitor's OS and show only its extra links
   $$(".dls").forEach((d) => { d.classList.add("js"); $$(`[data-os="${mine}"]`, d).forEach((e) => e.classList.add("mine")); });
+  // the home page's main button downloads the desktop app for this OS (without script: the install guide)
+  const main = $("#dl-main"), pick = $(`.dl[data-os="${mine}"]`);
+  if (main && pick) { main.href = pick.href; main.setAttribute("download", ""); main.textContent = $("b", pick).textContent; }
 
-  console.log("%c\n   _          _  __\n  /_\\  _ __  (_)/ _|___ _ _ _ _ _  _\n / _ \\| '_ \\ | |  _/ -_) '_| '_| || |\n/_/ \\_\\ .__/ |_|_| \\___|_| |_|  \\_, |\n      |_|                       |__/\n   (\\_/)  slow sloth, fast client  🦀\n   (o.o)  https://buymeacoffee.com/njmsaikat\n", "color:#22d3ee;font-family:monospace");
+  console.log("%c\n   _          _  __\n  /_\\  _ __  (_)/ _|___ _ _ _ _ _  _\n / _ \\| '_ \\ | |  _/ -_) '_| '_| || |\n/_/ \\_\\ .__/ |_|_| \\___|_| |_|  \\_, |\n      |_|                       |__/\n   (\\_/)  slow sloth, fast client (native Rust)\n   (o.o)  https://buymeacoffee.com/njmsaikat\n", "color:#22d3ee;font-family:monospace");
 })();
