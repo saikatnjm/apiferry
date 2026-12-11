@@ -430,8 +430,9 @@ struct SyncState {
     /// The workspace whose saved tabs were restored. Until then nothing may overwrite the
     /// saved tabs (a failed first load would otherwise wipe unsaved drafts).
     tabs_restored: Option<String>,
-    last_msg: f64,
-    watchdog: bool,
+    /// Fires when the server has been silent too long. Re-armed by every message, so an idle
+    /// app wakes only for the server's pings, never on a timer of its own.
+    watchdog: Option<TimeoutHandle>,
 }
 
 #[derive(Default)]
@@ -1076,27 +1077,7 @@ impl Store {
 
     fn connect(&self) {
         let s = *self;
-        sync(|st| st.last_msg = api::now_ms());
-        if !sync(|st| std::mem::replace(&mut st.watchdog, true)) {
-            // heartbeat watchdog: the server pings every 25 s; silence means a dead link
-            set_interval(
-                move || {
-                    if s.me.get_untracked().is_none() {
-                        return;
-                    }
-                    let silent = api::now_ms() - sync(|st| st.last_msg);
-                    let has_socket = SOCKET.with(|so| so.borrow().is_some());
-                    if !has_socket && silent > 3000.0 {
-                        s.connect();
-                    } else if silent > 65_000.0 {
-                        s.online.set(false);
-                        close_socket();
-                        s.connect();
-                    }
-                },
-                std::time::Duration::from_secs(10),
-            );
-        }
+        self.arm_watchdog();
         let sock = api::connect(
             move |msg| s.on_message(&msg),
             move || {
@@ -1113,11 +1094,44 @@ impl Store {
                 );
             },
         );
+        let failed = sock.is_none();
         SOCKET.with(|so| *so.borrow_mut() = sock);
+        if failed {
+            // no socket at all (offline, or no token yet): try again shortly while signed in
+            set_timeout(
+                move || {
+                    if s.me.get_untracked().is_some() && SOCKET.with(|so| so.borrow().is_none()) {
+                        s.connect();
+                    }
+                },
+                std::time::Duration::from_millis(3000),
+            );
+        }
+    }
+
+    /// The server pings every 25 s: 65 s of silence means a dead link, so reconnect.
+    fn arm_watchdog(&self) {
+        let s = *self;
+        if let Some(h) = sync(|st| st.watchdog.take()) {
+            h.clear();
+        }
+        let h = set_timeout_with_handle(
+            move || {
+                sync(|st| st.watchdog = None);
+                if s.me.get_untracked().is_some() {
+                    s.online.set(false);
+                    close_socket();
+                    s.connect();
+                }
+            },
+            std::time::Duration::from_secs(65),
+        )
+        .ok();
+        sync(|st| st.watchdog = h);
     }
 
     fn on_message(&self, msg: &str) {
-        sync(|st| st.last_msg = api::now_ms());
+        self.arm_watchdog();
         let v: serde_json::Value = serde_json::from_str(msg).unwrap_or_default();
         match v.get("type").and_then(|t| t.as_str()) {
             Some("ping") => return,
