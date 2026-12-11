@@ -676,3 +676,32 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
 .setting.col { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .kv.certs .btn { white-space: nowrap; }
 .setting.col > .btn { align-self: flex-start; }
+/* collaboration: right-side Changelog / Comments panel, Activity feed, version diff */
+.side-panel { width: 300px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--bg2); min-height: 0; }
+.side-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.side-body { overflow: auto; padding: 6px 0; flex: 1; min-height: 0; }
+.ver-row { padding: 7px 12px; cursor: pointer; border-bottom: 1px solid rgba(127,127,127,.12); }
+.ver-row:hover, .act-row:hover { background: var(--hover, rgba(127,127,127,.1)); }
+.ver-tag { margin-left: 6px; font-size: 10px; padding: 1px 5px; border-radius: 3px; background: var(--accent); color: #000; }
+.side-note { padding: 8px 12px; }
+.activity .act-row { display: flex; gap: 8px; padding: 6px 10px; cursor: pointer; align-items: flex-start; }
+.act-ico { opacity: .7; margin-top: 2px; }
+.act-text { min-width: 0; overflow-wrap: anywhere; }
+.act-when { display: block; }
+.act-row.deleted .act-name { text-decoration: line-through; opacity: .8; }
+.load-more { margin: 8px 10px; }
+.pad { padding: 10px; }
+.version-view { max-height: 60vh; overflow: auto; }
+.diff { font-family: var(--mono, monospace); font-size: 12px; margin: 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; white-space: pre-wrap; }
+.diff .del { background: rgba(229,72,77,.16); }
+.diff .add { background: rgba(48,164,108,.16); }
+.diff .same { opacity: .7; }
+.diff-key.del { color: #e5484d; font-weight: bold; }
+.diff-key.add { color: #30a46c; font-weight: bold; }
+.btn.on { border-color: var(--accent); color: var(--accent); }
+.comment { padding: 8px 12px; border-bottom: 1px solid rgba(127,127,127,.12); }
+.comment-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3px; }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-new { border-top: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.comment-input { width: 100%; min-height: 60px; resize: vertical; font: inherit; padding: 6px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; }
+.btn .count { margin-left: 4px; font-size: 11px; padding: 0 5px; border-radius: 8px; background: var(--accent); color: #000; }

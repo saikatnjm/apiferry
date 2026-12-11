@@ -438,6 +438,38 @@ pub struct Snapshot {
     pub environments: Vec<Environment>,
 }
 
+/// A comment on a request, folder or collection.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Comment {
+    pub id: i64,
+    pub doc_id: String,
+    pub user_id: String,
+    pub user_name: String,
+    pub body: String,
+    pub at: i64,
+    #[serde(default)]
+    pub edited_at: i64,
+}
+
+/// One entry in a document's history and the workspace activity feed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Version {
+    pub id: i64,
+    pub workspace_id: String,
+    /// collection | folder | request | environment
+    pub kind: String,
+    pub doc_id: String,
+    pub name: String,
+    /// create | update | delete | restore
+    pub action: String,
+    pub rev: i64,
+    pub by: String,
+    pub at: i64,
+    /// The document as it was (only when one version is asked for).
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub data: serde_json::Value,
+}
+
 /// Real-time change pushed to every connected member of a workspace.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -459,6 +491,10 @@ pub enum Event {
     NoticeDeleted { workspace_id: String, id: i64 },
     /// An admin changed a server-wide switch; sent to everyone.
     ServerSettings { notices: bool },
+    /// Deleted documents came back (restore): clients stop ignoring these ids.
+    Restored { workspace_id: String, ids: Vec<String> },
+    /// A comment was added, edited or deleted on a document.
+    CommentsChanged { workspace_id: String, doc_id: String, count: i64 },
 }
 
 impl Event {
@@ -473,7 +509,9 @@ impl Event {
             | Event::EnvironmentDeleted { workspace_id, .. }
             | Event::CollectionImported { workspace_id, .. }
             | Event::NoticePosted { workspace_id, .. }
-            | Event::NoticeDeleted { workspace_id, .. } => Some(workspace_id),
+            | Event::NoticeDeleted { workspace_id, .. }
+            | Event::Restored { workspace_id, .. }
+            | Event::CommentsChanged { workspace_id, .. } => Some(workspace_id),
             Event::TeamsChanged { .. } | Event::ServerSettings { .. } => None,
         }
     }

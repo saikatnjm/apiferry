@@ -43,9 +43,11 @@ def check(name, cond, extra=""):
         print(f"  FAIL {name}   {str(extra)[:300]}")
 
 
-def call(method, path, body=None, tok=None, raw=False):
+def call(method, path, body=None, tok=None, raw=False, headers=None):
     req = urllib.request.Request(BASE + path, method=method, data=None if body is None else json.dumps(body).encode())
     req.add_header("Content-Type", "application/json")
+    for k, v in (headers or {}).items():
+        req.add_header(k, v)
     if tok:
         req.add_header("Authorization", "Bearer " + tok)
     try:
@@ -137,7 +139,7 @@ with socket.socket() as s:
     s.bind(("127.0.0.1", 0))
     PORT = s.getsockname()[1]
 BASE = f"http://127.0.0.1:{PORT}"
-data = tempfile.mkdtemp(prefix="apiferry-e2e-")
+data = DATA_DIR = tempfile.mkdtemp(prefix="apiferry-e2e-")
 server = subprocess.Popen([BIN, "--port", str(PORT), "--host", "127.0.0.1", "--data", data], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 code = None
 try:
@@ -164,10 +166,16 @@ try:
     print("first run")
     st, info = call("GET", "/api/info")
     check("info: needs setup, API level 2", st == 200 and info["needs_setup"] and info["api"] == 2, info)
-    st, r = call("POST", "/api/auth/register", {"name": "Ada Admin", "email": "ada@test.local", "password": PW_A, "setup_code": "WRONGCODE"})
-    check("first account needs the setup code (403)", st == 403, (st, r))
+    check("info: opened on the server PC, no setup code needed", info.get("setup_here") is True, info)
+    st, info = call("GET", "/api/info", headers={"X-Forwarded-For": "10.0.0.5"})
+    check("...but through a proxy it is needed", info.get("setup_here") is False, info)
+    code_file = os.path.join(DATA_DIR, "setup-code.txt")
+    check("the setup code is also kept in the data folder", os.path.exists(code_file) and open(code_file).read().strip() == code, code_file)
+    st, r = call("POST", "/api/auth/register", {"name": "Ada Admin", "email": "ada@test.local", "password": PW_A, "setup_code": "WRONGCODE"}, headers={"X-Forwarded-For": "10.0.0.5"})
+    check("first account from elsewhere needs the setup code (403)", st == 403, (st, r))
     st, r = call("POST", "/api/auth/register", {"name": "Ada Admin", "email": "Ada@Test.local", "password": PW_A, "setup_code": code.lower()})
     check("first account becomes admin", st == 200 and r["user"]["is_admin"] and r["user"]["email"] == "ada@test.local", r)
+    check("...and the setup code file is removed", not os.path.exists(code_file), code_file)
     A = r["token"]
     ada = r["user"]["id"]
     st, r = call("POST", "/api/auth/register", {"name": "Stranger", "email": "x@test.local", "password": pw()})
@@ -274,6 +282,74 @@ try:
     check("an editor can", st == 200 and colb["workspace_id"] == W, colb)
     st, itb = call("POST", f"/api/collections/{colb['id']}/items", {"name": "Ping", "data": {"kind": "request", "method": "GET", "url": "{{base}}/ping"}}, B)
     check("...and add a request", st == 200, itb)
+
+    print("history, activity, restore")
+    data = lambda url: {"kind": "request", "method": "GET", "url": url}
+    st, r1 = call("PUT", f"/api/items/{itb['id']}", {"data": data("{{base}}/v2"), "base_rev": itb["rev"]}, B)
+    st, r2 = call("PUT", f"/api/items/{itb['id']}", {"data": data("{{base}}/v3"), "base_rev": r1["rev"]}, B)
+    st, hist = call("GET", f"/api/history/{itb['id']}", tok=B)
+    check("a request's history: created, then the edits folded into one version", st == 200 and [v["action"] for v in hist] == ["update", "create"] and hist[0]["rev"] == r2["rev"], hist)
+    st, r3 = call("PUT", f"/api/items/{itb['id']}", {"data": data("{{base}}/by-ada"), "base_rev": r2["rev"]}, A)
+    st, hist = call("GET", f"/api/history/{itb['id']}", tok=B)
+    check("another person's edit is its own version", hist[0]["by"] == "Ada Admin" and len(hist) == 3, [(v["by"], v["action"]) for v in hist])
+    st, r = call("GET", f"/api/history/{itb['id']}", tok=C)
+    check("viewers can read history", st == 200, st)
+    st, r = call("POST", f"/api/versions/{hist[-1]['id']}/restore", tok=C)
+    check("...but not restore (403)", st == 403, st)
+    st, r = call("GET", f"/api/versions/{hist[-1]['id']}", tok=B)
+    check("one version carries the document as it was", st == 200 and r["data"]["data"]["url"] == "{{base}}/ping", r)
+    st, r = call("POST", f"/api/versions/{hist[-1]['id']}/restore", tok=B)
+    st2, snap = call("GET", f"/api/workspaces/{W}/snapshot", tok=B)
+    now_url = [i for i in snap["items"] if i["id"] == itb["id"]][0]["data"]["url"]
+    check("restore puts the old request back", st == 200 and now_url == "{{base}}/ping", (st, r, now_url))
+    st, r = call("DELETE", f"/api/items/{itb['id']}", tok=B)
+    st, feed = call("GET", f"/api/workspaces/{W}/activity", tok=C)
+    dele = [v for v in feed if v["doc_id"] == itb["id"] and v["action"] == "delete"]
+    check("the activity feed shows the delete", st == 200 and dele and feed[0]["action"] == "delete", [(v["action"], v["name"]) for v in feed[:4]])
+    st, r = call("POST", f"/api/versions/{dele[0]['id']}/restore", tok=B)
+    st2, snap = call("GET", f"/api/workspaces/{W}/snapshot", tok=B)
+    check("a deleted request can be restored", st == 200 and any(i["id"] == itb["id"] for i in snap["items"]), (st, r))
+    st, r = call("POST", f"/api/versions/{dele[0]['id']}/restore", tok=B)
+    check("...once (400 the second time)", st == 400, (st, r))
+    st, r = call("GET", f"/api/workspaces/{mine}/activity", tok=C)
+    check("someone else's workspace activity is hidden (404)", st == 404, st)
+
+    # a document from before version history: its first change also keeps how it was
+    import sqlite3
+    db = sqlite3.connect(os.path.join(DATA_DIR, "apiferry.db"), timeout=10)
+    db.execute("DELETE FROM versions WHERE doc_id=?", (itb["id"],))
+    db.commit()
+    db.close()
+    st, cur = call("GET", f"/api/history/{itb['id']}", tok=B)
+    st, snap = call("GET", f"/api/workspaces/{W}/snapshot", tok=B)
+    rev = [i for i in snap["items"] if i["id"] == itb["id"]][0]["rev"]
+    st, r = call("PUT", f"/api/items/{itb['id']}", {"data": data("{{base}}/after"), "base_rev": rev}, B)
+    st, hist = call("GET", f"/api/history/{itb['id']}", tok=B)
+    check("an older document's first change keeps its earlier state", [v["action"] for v in hist] == ["update", "base"], [v["action"] for v in hist])
+    st, act = call("GET", f"/api/workspaces/{W}/activity", tok=B)
+    check("...which isn't listed as activity", all(v["action"] != "base" for v in act), [v["action"] for v in act][:5])
+
+    print("comments")
+    st, cm = call("POST", f"/api/comments/{itb['id']}", {"body": "  Is v3 live yet?  "}, C)
+    check("a viewer can comment", st == 200 and cm["body"] == "Is v3 live yet?" and cm["user_name"], cm)
+    st, r = call("POST", f"/api/comments/{itb['id']}", {"body": "   "}, B)
+    check("an empty comment is refused (400)", st == 400, st)
+    st, r = call("POST", f"/api/comments/{itb['id']}", {"body": "Yes, since Monday"}, B)
+    st, lst = call("GET", f"/api/comments/{itb['id']}", tok=A)
+    check("comments list in order", st == 200 and [c["body"] for c in lst] == ["Is v3 live yet?", "Yes, since Monday"], lst)
+    st, cnt = call("GET", f"/api/workspaces/{W}/comment-counts", tok=C)
+    check("comment counts per document", st == 200 and cnt.get(itb["id"]) == 2, cnt)
+    st, r = call("PUT", f"/api/comment/{cm['id']}", {"body": "edited by someone else"}, B)
+    check("only the author edits a comment (403)", st == 403, st)
+    st, r = call("PUT", f"/api/comment/{cm['id']}", {"body": "Is v3 live?"}, C)
+    st2, lst = call("GET", f"/api/comments/{itb['id']}", tok=C)
+    check("...and the author can", st == 200 and lst[0]["body"] == "Is v3 live?" and lst[0]["edited_at"] > 0, lst[0])
+    st, r = call("DELETE", f"/api/comment/{lst[1]['id']}", tok=C)
+    check("a viewer can't delete someone else's comment (403)", st == 403, st)
+    st, r = call("DELETE", f"/api/comment/{cm['id']}", tok=A)
+    check("a workspace owner can", st == 200, (st, r))
+    st, r = call("GET", "/api/comments/no-such-doc", tok=A)
+    check("comments on an unknown document: 404", st == 404, st)
 
     st, r = call("PUT", f"/api/teams/{T}/members/{ada}", {"role": "admin"}, A)
     check("the only owner can't step down (400)", st == 400, (st, r))

@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-type S = State<Arc<AppState>>;
+pub(crate) type S = State<Arc<AppState>>;
 pub type ApiResult<T> = Result<Json<T>, ApiError>;
 
 pub struct ApiError(pub StatusCode, pub Value);
@@ -24,13 +24,13 @@ impl ApiError {
     pub fn new(code: StatusCode, msg: impl Into<String>) -> Self {
         ApiError(code, json!({ "error": msg.into() }))
     }
-    fn bad(msg: impl Into<String>) -> Self {
+    pub(crate) fn bad(msg: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, msg)
     }
-    fn forbidden() -> Self {
+    pub(crate) fn forbidden() -> Self {
         Self::new(StatusCode::FORBIDDEN, "You don't have permission to do that.")
     }
-    fn not_found() -> Self {
+    pub(crate) fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "Not found. It may have been deleted.")
     }
     fn conflict(current: Value) -> Self {
@@ -162,7 +162,7 @@ pub(crate) fn role(state: &AppState, workspace_id: &str, user: &User) -> Result<
     db::role_in(&c, workspace_id, &user.id)?.ok_or_else(ApiError::not_found)
 }
 
-fn need_edit(state: &AppState, workspace_id: &str, user: &User) -> Result<(), ApiError> {
+pub(crate) fn need_edit(state: &AppState, workspace_id: &str, user: &User) -> Result<(), ApiError> {
     if role(state, workspace_id, user)?.can_edit() {
         Ok(())
     } else {
@@ -243,7 +243,20 @@ fn validate_account(name: &str, email: &str, password: &str) -> Result<(String, 
     Ok((name, email))
 }
 
-pub async fn server_info(State(st): S) -> ApiResult<Value> {
+/// Whether a request comes from the server PC itself, directly (not through a proxy that
+/// would make everyone look local).
+pub struct Local(pub bool);
+
+impl<S2: Send + Sync> FromRequestParts<S2> for Local {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(parts: &mut Parts, _: &S2) -> Result<Self, Self::Rejection> {
+        let peer = parts.extensions.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip());
+        let proxied = ["x-forwarded-for", "forwarded", "x-real-ip"].iter().any(|h| parts.headers.contains_key(*h));
+        Ok(Local(peer.is_some_and(|ip| ip.is_loopback()) && !proxied))
+    }
+}
+
+pub async fn server_info(State(st): S, Local(local): Local) -> ApiResult<Value> {
     let users = st.conn().query_row("SELECT COUNT(*) FROM users", [], |r| r.get::<_, i64>(0))?;
     Ok(Json(json!({
         "name": "Apiferry",
@@ -251,20 +264,22 @@ pub async fn server_info(State(st): S) -> ApiResult<Value> {
         // Bumped when the API changes shape, so an app from another release can say so.
         "api": API_LEVEL,
         "needs_setup": users == 0,
+        // opened on the server PC itself: the setup code isn't needed
+        "setup_here": users == 0 && local,
         "signup_open": users == 0 || st.allow_signup,
         "team_url": st.team_url,
     })))
 }
 
-pub async fn register(State(st): S, Json(b): Json<Register>) -> ApiResult<Value> {
+pub async fn register(State(st): S, Local(local): Local, Json(b): Json<Register>) -> ApiResult<Value> {
     let (name, email) = validate_account(&b.name, &b.email, &b.password)?;
     // Check before the (expensive) hash, so a closed server does no work for strangers.
     let first = db::user_count(&st.conn())? == 0;
     if first {
         let expected = st.setup_code.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(code) = expected {
+        if let Some(code) = expected.filter(|_| !local) {
             if !b.setup_code.trim().eq_ignore_ascii_case(&code) {
-                return Err(ApiError::new(StatusCode::FORBIDDEN, "Wrong setup code. It's printed in the server's console (or log) on first start."));
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "Wrong setup code. On the server PC, run: apiferry-server --setup-code (or open Apiferry there as http://localhost:8080, where no code is needed)."));
             }
         }
     } else if !st.allow_signup {
@@ -277,7 +292,15 @@ pub async fn register(State(st): S, Json(b): Json<Register>) -> ApiResult<Value>
         if !first && !st.allow_signup {
             return Err(ApiError::new(StatusCode::FORBIDDEN, "Sign-up is closed. Ask your admin to create an account for you."));
         }
-        db::create_user(&c, &name, &email, &hash, first, false)?
+        let u = db::create_user(&c, &name, &email, &hash, first, false)?;
+        if first {
+            // used: the code (and its file) are no longer needed
+            *st.setup_code.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if let Some(f) = &st.setup_file {
+                let _ = std::fs::remove_file(f);
+            }
+        }
+        u
     };
     let token = new_session(&st, &user)?;
     Ok(Json(json!({ "token": token, "user": user })))
@@ -1162,7 +1185,12 @@ pub async fn update_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Pa
 pub async fn delete_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let cur = db::get_collection(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
     need_edit(&st, &cur.workspace_id, &u)?;
-    st.conn().execute("DELETE FROM collections WHERE id=?", [id.clone()])?;
+    {
+        let c = st.conn();
+        let items = db::collection_items(&c, &id)?;
+        db::record_version(&c, &cur.workspace_id, "collection", &id, &cur.name, &json!({ "collection": cur, "items": items }).to_string(), cur.rev, "delete", &u.name)?;
+        c.execute("DELETE FROM collections WHERE id=?", [id.clone()])?;
+    }
     st.emit(Event::CollectionDeleted { workspace_id: cur.workspace_id, id });
     Ok(Json(json!({ "ok": true })))
 }
@@ -1329,6 +1357,9 @@ pub async fn delete_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Str
         let c = st.conn();
         let all = db::collection_items(&c, &cur.collection_id)?;
         let ids = db::subtree_ids(&all, &id);
+        let gone: Vec<&Item> = ids.iter().filter_map(|i| all.iter().find(|x| &x.id == i)).collect();
+        let kind = if cur.data.is_folder() { "folder" } else { "request" };
+        db::record_version(&c, &workspace_id, kind, &id, &cur.name, &json!({ "items": gone }).to_string(), cur.rev, "delete", &u.name)?;
         let tx = c.unchecked_transaction()?;
         for i in &ids {
             tx.execute("DELETE FROM items WHERE id=?", [i])?;
@@ -1441,7 +1472,11 @@ pub async fn update_env(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Stri
 pub async fn delete_env(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let cur = db::get_env(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
     need_edit(&st, &cur.workspace_id, &u)?;
-    st.conn().execute("DELETE FROM environments WHERE id=?", [id.clone()])?;
+    {
+        let c = st.conn();
+        db::record_version(&c, &cur.workspace_id, "environment", &id, &cur.name, &json!(cur).to_string(), cur.rev, "delete", &u.name)?;
+        c.execute("DELETE FROM environments WHERE id=?", [id.clone()])?;
+    }
     st.emit(Event::EnvironmentDeleted { workspace_id: cur.workspace_id, id });
     Ok(Json(json!({ "ok": true })))
 }

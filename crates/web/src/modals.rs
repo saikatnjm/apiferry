@@ -49,6 +49,7 @@ pub fn Modals() -> impl IntoView {
                             Modal::Code { tab } => view! { <CodeDialog tab=tab /> }.into_any(),
                             Modal::Cookies => view! { <CookiesDialog /> }.into_any(),
                             Modal::Globals => view! { <GlobalsDialog /> }.into_any(),
+                            Modal::Version { id } => view! { <crate::collab::VersionDialog id=id /> }.into_any(),
                             Modal::Account => view! { <AccountDialog /> }.into_any(),
                         }}
                     </div>

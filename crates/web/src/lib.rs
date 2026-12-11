@@ -2,6 +2,7 @@
 //! browser (served by apiferry-server) and inside the desktop app.
 mod api;
 mod app;
+mod collab;
 mod editors;
 mod icons;
 mod modals;

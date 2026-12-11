@@ -191,11 +191,33 @@ fn AuthScreen() -> impl IntoView {
                         <p class="muted small">"No server needed. Everything is kept on this PC, only for you. You can add team servers any time."</p>
                         <div class="or"><span>"or connect to a team server"</span></div>
                     </div>
-                    <form class="server-row" on:submit=move |ev| { ev.prevent_default(); api::use_server(&server.get_untracked()); check() }>
+                    <form class="server-row" on:submit=move |ev| {
+                        ev.prevent_default();
+                        // an invite link works too: connect to its server and open the join form
+                        let raw = server.get_untracked();
+                        let raw = raw.trim();
+                        let url = match raw.split_once("/invite/") {
+                            Some((srv, tok)) => {
+                                let tok = tok.trim_matches('/').split(['?', '#']).next().unwrap_or("");
+                                if !tok.is_empty() {
+                                    api::ls_set("af.invite", tok);
+                                }
+                                srv.to_string()
+                            }
+                            None => raw.to_string(),
+                        };
+                        api::use_server(&url);
+                        if url != raw {
+                            // the invite is read when the screen starts
+                            if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+                            return;
+                        }
+                        check()
+                    }>
                         <label class="field">
-                            <span>"Server URL"</span>
+                            <span>"Server address or invite link"</span>
                             <div class="inline">
-                                <input placeholder="http://192.168.1.10:8080" prop:value=move || server.get() on:input=move |ev| server.set(event_target_value(&ev)) />
+                                <input placeholder="http://192.168.1.10:8080  or  http://…/invite/…" prop:value=move || server.get() on:input=move |ev| server.set(event_target_value(&ev)) />
                                 <button class="btn" type="submit" disabled=move || checking.get()>{move || if checking.get() { "Checking…" } else { "Connect" }}</button>
                             </div>
                         </label>
@@ -223,11 +245,11 @@ fn AuthScreen() -> impl IntoView {
                                 prop:value=move || password.get() on:input=move |ev| password.set(event_target_value(&ev)) /></label>
                         // Last, and marked as a one-time code: browsers fill the first text box of a
                         // sign-in form with a saved username, which landed in this field.
-                        <Show when=move || mode.get() == "setup">
+                        <Show when=move || mode.get() == "setup" && !info.with(|i| i.as_ref().and_then(|i| i.get("setup_here")).and_then(|x| x.as_bool()).unwrap_or(false))>
                             <label class="field"><span>"Setup code"</span>
                                 <input required name="setup-code" autocomplete="one-time-code" spellcheck="false" autocapitalize="characters" placeholder="8 letters and digits, e.g. K7MPQ2XR"
                                     prop:value=move || code.get() on:input=move |ev| code.set(event_target_value(&ev)) /></label>
-                            <p class="muted small">"Printed by the server when it starts. Running as a service? Run "<code>"journalctl --user -u apiferry | grep \"Setup code\""</code></p>
+                            <p class="muted small">"On the server PC, run "<code>"apiferry-server --setup-code"</code>", or open Apiferry there as "<code>"http://localhost:8080"</code>": no code is needed on the server itself."</p>
                         </Show>
                         <button class="btn primary wide" type="submit" disabled=move || busy.get()>
                             {move || if busy.get() { "Please wait…" } else if mode.get() == "login" { "Sign in" } else { "Create account" }}
@@ -475,6 +497,7 @@ fn Workspace() -> impl IntoView {
                         None => view! { <Landing /> }.into_any(),
                     }}
                 </section>
+                <crate::collab::SidePanel />
                 <Show when=move || s.dock.get() && s.notices_on()><crate::updates::UpdatesDock /></Show>
             </div>
             <StatusBar />

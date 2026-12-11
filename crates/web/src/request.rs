@@ -142,6 +142,8 @@ fn RequestView(tab: Tab) -> impl IntoView {
                         </button>
                     </Show>
                     <ExamplesMenu tab=tab />
+                    {crate::collab::comments_button(s, move || tab.item_id.get())}
+                    {crate::collab::changelog_button(s, move || tab.item_id.get())}
                     // one click between top / bottom and side by side (Ctrl+Alt+V)
                     <button class="btn pane-switch" on:click=move |_| s.toggle_two_pane()
                         title=move || if s.two_pane.get() { "Show the response below the request (Ctrl+Alt+V)" } else { "Show the response beside the request (Ctrl+Alt+V)" }>
@@ -904,6 +906,8 @@ fn CollectionView(id: String) -> impl IntoView {
                 <div class="crumbs"><span class="crumb current">{icon("collection")}" " {move || col.with(|c| c.as_ref().map(|c| c.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
                     <Show when=dirty><span class="muted small">{move || doc_tag(saving.get())}</span></Show>
+                    {crate::collab::comments_button(s, move || col.with(|c| c.as_ref().map(|c| c.id.clone())))}
+                    {crate::collab::changelog_button(s, move || col.with(|c| c.as_ref().map(|c| c.id.clone())))}
                     <button class="btn" title="Collection Runner" on:click=move |_| if let Some(c) = col.get_untracked() { s.open_runner(&c.id, None) }>"▶ Run"</button>
                     <button class="btn save" disabled=readonly on:click=move |_| send(false)>{icon("save")}" Save"</button>
                 </div>
@@ -1018,6 +1022,7 @@ fn EnvView(id: String) -> impl IntoView {
                 <div class="crumbs"><span class="crumb current">{icon("env")}" " {move || env.with(|e| e.as_ref().map(|e| e.name.clone()).unwrap_or_default())}</span></div>
                 <div class="head-actions">
                     <Show when=dirty><span class="muted small">{move || doc_tag(saving.get())}</span></Show>
+                    {crate::collab::changelog_button(s, move || Some(id3.get_value()))}
                     <button class="btn" on:click=move |_| s.set_env(if is_active() { None } else { Some(id3.get_value()) })>
                         {move || if is_active() { "✓ Active" } else { "Set active" }}
                     </button>

@@ -6,7 +6,9 @@
 //! Also a library: the desktop app runs the same server privately on 127.0.0.1
 //! ([`start_local`]), so it works with no server at all and keeps its data on the PC.
 mod api;
+mod comments;
 mod db;
+mod history;
 mod mcp;
 mod ws;
 
@@ -37,6 +39,8 @@ pub struct AppState {
     /// Printed on first run; creating the first (admin) account needs it, so whoever
     /// reaches a fresh server first can't take it over.
     pub setup_code: std::sync::Mutex<Option<String>>,
+    /// Where the setup code is also kept (data folder), until the admin account exists.
+    pub setup_file: Option<std::path::PathBuf>,
     /// The address teammates use (`team:` line), so links made on the server PC
     /// itself (opened as localhost) still work for everyone else.
     pub team_url: Option<String>,
@@ -119,6 +123,18 @@ struct Config {
     users_create_teams: bool,
     /// `--local`: the desktop app's built-in mode, for trying it from a terminal.
     local: bool,
+    /// `--setup-code`: print the first-run setup code and exit.
+    show_code: bool,
+}
+
+/// A small file only this user can read (the setup code).
+fn write_private(path: &std::path::Path, text: &str) {
+    let _ = std::fs::write(path, format!("{text}\n"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
 }
 
 fn env_bool(name: &str, default: bool) -> bool {
@@ -133,6 +149,7 @@ fn config() -> Config {
         allow_signup: env_bool("APIFERRY_ALLOW_SIGNUP", false),
         users_create_teams: env_bool("APIFERRY_USERS_CREATE_TEAMS", true),
         local: false,
+        show_code: false,
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -153,13 +170,15 @@ fn config() -> Config {
             }
             "--allow-signup" => c.allow_signup = true,
             "--local" => c.local = true,
+            "--setup-code" => c.show_code = true,
             "--version" | "-V" => {
                 println!("apiferry-server {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
             }
             "--help" | "-h" => {
                 println!(
-                    "Apiferry server {}\n\nUSAGE: apiferry-server [--port 8080] [--host 0.0.0.0] [--data ./apiferry-data] [--allow-signup]\n\n\
+                    "Apiferry server {}\n\nUSAGE: apiferry-server [--port 8080] [--host 0.0.0.0] [--data ./apiferry-data] [--allow-signup]\n\
+                     \x20      apiferry-server --setup-code [--data DIR]   (print the first-run setup code)\n\n\
                      Env vars: APIFERRY_PORT, APIFERRY_HOST, APIFERRY_DATA, APIFERRY_ALLOW_SIGNUP (default false),\n\
                      APIFERRY_USERS_CREATE_TEAMS (default true).\n\n\
                      The first account created becomes the admin. After that, admins add people from\n\
@@ -228,6 +247,14 @@ pub async fn run_cli() {
     if cfg.local {
         return run_local_cli(cfg.data).await;
     }
+    let code_file = cfg.data.join("setup-code.txt");
+    if cfg.show_code {
+        match std::fs::read_to_string(&code_file) {
+            Ok(c) => println!("{}", c.trim()),
+            Err(_) => println!("No setup code: this server already has its admin account (or hasn't been started yet with --data {}).", cfg.data.display()),
+        }
+        return;
+    }
     if let Err(e) = std::fs::create_dir_all(&cfg.data) {
         die(&format!("can't create data folder {}: {e}", cfg.data.display()));
     }
@@ -242,7 +269,14 @@ pub async fn run_cli() {
         allow_signup: cfg.allow_signup,
         users_create_teams: cfg.users_create_teams,
         failed_logins: Default::default(),
-        setup_code: std::sync::Mutex::new(first_run.then(api::setup_code)),
+        // the same code across restarts until it is used (a service restarting doesn't change it)
+        setup_code: std::sync::Mutex::new(first_run.then(|| {
+            let kept = std::fs::read_to_string(&code_file).ok().map(|c| c.trim().to_string()).filter(|c| c.len() >= 6);
+            let code = kept.unwrap_or_else(api::setup_code);
+            write_private(&code_file, &code);
+            code
+        })),
+        setup_file: first_run.then(|| code_file.clone()),
         team_url: if is_loopback_host(&cfg.host) { None } else { lan_ip().map(|ip| format!("http://{ip}:{}", cfg.port)) },
         notices: notices.into(),
         notice_posts: Default::default(),
@@ -263,10 +297,14 @@ pub async fn run_cli() {
     if let Some(code) = &setup_code {
         println!("\n  First run: open the link above and create the admin account.");
         println!("  Setup code: {code}   (asked for once, so nobody else can claim this server)");
+        println!("  On this PC no code is needed: open http://localhost:{}", cfg.port);
+        let flag = if cfg.data == default_data() { String::new() } else { format!(" --data \"{}\"", cfg.data.display()) };
+        println!("  The code is also in {} (or run: apiferry-server --setup-code{flag})", code_file.display());
     }
     println!();
 
-    axum::serve(listener, app)
+    // the peer address tells "the server PC itself" apart (no setup code needed there)
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {
             shutdown_signal().await;
             println!("Shutting down.");
@@ -318,6 +356,13 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/items/{id}/move", post(api::move_item))
         .route("/environments/{id}", put(api::update_env).delete(api::delete_env))
         .route("/environments/{id}/export", get(api::export_env))
+        .route("/workspaces/{wid}/activity", get(history::activity))
+        .route("/workspaces/{wid}/comment-counts", get(comments::counts))
+        .route("/comments/{doc}", get(comments::list).post(comments::add))
+        .route("/comment/{id}", put(comments::edit).delete(comments::delete))
+        .route("/history/{doc}", get(history::doc_history))
+        .route("/versions/{id}", get(history::get_version))
+        .route("/versions/{id}/restore", post(history::restore))
         .route("/tokens", get(api::list_tokens).post(api::create_token))
         .route("/tokens/{id}", axum::routing::delete(api::delete_token))
         .route("/teams/{tid}/invites", get(api::list_invites).post(api::create_invite))
@@ -373,6 +418,7 @@ pub async fn start_local(data: std::path::PathBuf) -> Result<(String, String), S
         users_create_teams: true,
         failed_logins: Default::default(),
         setup_code: std::sync::Mutex::new(None),
+        setup_file: None,
         team_url: None,
         notices: notices.into(),
         notice_posts: Default::default(),

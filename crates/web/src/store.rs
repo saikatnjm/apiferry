@@ -13,6 +13,15 @@ pub enum Panel {
     Collections,
     Environments,
     History,
+    Activity,
+}
+
+/// The right-side panel: a document's Changelog or Comments.
+#[derive(Clone, PartialEq, Debug)]
+pub struct SidePane {
+    /// "changelog" | "comments"
+    pub kind: &'static str,
+    pub doc_id: String,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -187,6 +196,8 @@ pub enum Modal {
     Cookies,
     /// Global variables (pm.globals).
     Globals,
+    /// One version from a Changelog or the Activity feed: what changed, and Restore.
+    Version { id: i64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -232,6 +243,11 @@ pub struct Store {
     pub unread: RwSignal<HashMap<String, i64>>,
     /// The Team updates panel is open.
     pub dock: RwSignal<bool>,
+    pub side: RwSignal<Option<SidePane>>,
+    /// Bumped on every change from the server: open history panels refresh.
+    pub activity_rev: RwSignal<u64>,
+    /// Comments per document in the open workspace (for the Comments buttons).
+    pub comment_counts: RwSignal<std::collections::HashMap<String, i64>>,
     /// The request the next post is about ("Notify team").
     pub compose_item: RwSignal<Option<String>>,
     /// Saves of collection / environment settings that are on their way ("c:<id>", "e:<id>").
@@ -513,6 +529,9 @@ impl Store {
             notices_more: RwSignal::new(false),
             unread: RwSignal::new(HashMap::new()),
             dock: RwSignal::new(ls_get("af.dock").is_some()),
+            side: RwSignal::new(None),
+            activity_rev: RwSignal::new(0),
+            comment_counts: RwSignal::new(Default::default()),
             compose_item: RwSignal::new(None),
             doc_saves: RwSignal::new(vec![]),
             console: RwSignal::new(vec![]),
@@ -918,6 +937,14 @@ impl Store {
             st.snap_gen
         });
         let s = *self;
+        let t2 = tid.clone();
+        spawn_local(async move {
+            if let Ok(m) = api::get::<std::collections::HashMap<String, i64>>(&format!("/workspaces/{t2}/comment-counts")).await {
+                if s.workspace_id.get_untracked().as_ref() == Some(&t2) {
+                    s.comment_counts.set(m);
+                }
+            }
+        });
         spawn_local(async move {
             let res = api::get::<Snapshot>(&format!("/workspaces/{tid}/snapshot")).await;
             if sync(|st| st.snap_gen) != generation || s.workspace_id.get_untracked().as_ref() != Some(&tid) {
@@ -1069,6 +1096,7 @@ impl Store {
 
     /// Apply a change (from the server echo or another member) to local state.
     pub fn apply(&self, ev: Event) {
+        self.activity_rev.update(|n| *n += 1);
         let dead = |id: &str| sync(|st| st.tombstones.contains(id));
         // a reply that lands after switching workspace belongs to the old one
         let here = |wid: &str| self.workspace_id.with_untracked(|w| w.as_deref() == Some(wid));
@@ -1205,6 +1233,18 @@ impl Store {
             Event::ServerSettings { notices } => self.on_server_settings(notices),
             Event::NoticePosted { workspace_id, notice } => self.on_notice(workspace_id, notice),
             Event::NoticeDeleted { workspace_id, id } => self.on_notice_deleted(&workspace_id, id),
+            Event::CommentsChanged { doc_id, count, .. } => self.comment_counts.update(|m| {
+                if count > 0 {
+                    m.insert(doc_id, count);
+                } else {
+                    m.remove(&doc_id);
+                }
+            }),
+            Event::Restored { ids, .. } => sync(|st| {
+                for id in &ids {
+                    st.tombstones.remove(id);
+                }
+            }),
         }
     }
 

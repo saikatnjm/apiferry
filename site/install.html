@@ -54,8 +54,8 @@
           <p>Want it running in the background and starting by itself after a reboot? Add <code>--service</code> (needs systemd, which Ubuntu, Mint, Debian and Fedora have):</p>
           <div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh -s -- --service</pre></div></li>
         <li><h3>Start it</h3><div class="cmdw"><pre class="cmd">apiferry-server</pre></div><p>It prints a local address, a <b>team address</b> to share, and a one-time <b>setup code</b>.</p></li>
-        <li><h3>Create the admin account</h3><p>Open the address (<code>http://localhost:8080</code> on the server PC). A new server shows <b>Create the admin account</b>: enter your name, email, a password and the <b>setup code</b>. That account is the admin. With <code>--service</code> the code is in the log, not on screen:</p>
-          <div class="cmdw"><pre class="cmd">journalctl --user -u apiferry | grep "Setup code"</pre></div>
+        <li><h3>Create the admin account</h3><p>On the server PC, open <code>http://localhost:8080</code>. A new server shows <b>Create the admin account</b>: enter your name, email and a password. That account is the admin. No setup code is needed on the server PC itself. Creating it from another computer asks for the <b>setup code</b>; to see it on the server PC, run:</p>
+          <div class="cmdw"><pre class="cmd">apiferry-server --setup-code</pre></div>
           <p class="small">It asks you to <b>sign in</b> instead? Then this server already has accounts, for example from an earlier install, whose data is kept on update. Sign in with that admin account, or see <a href="#first-signin">First sign-in</a>.</p></li>
       </ol></div>
       <div class="ospanel" data-os="mac"><ol class="steps">
@@ -74,7 +74,7 @@
       <div class="ospanel" data-os="docker"><ol class="steps">
         <li><h3>Build and run</h3><p>From a clone of the repository:</p>
           <div class="cmdw"><pre class="cmd">git clone https://github.com/saikatnjm/apiferry.git &amp;&amp; cd apiferry &amp;&amp; docker compose up -d</pre></div></li>
-        <li><h3>Get the setup code</h3><div class="cmdw"><pre class="cmd">docker compose logs | grep "Setup code"</pre></div></li>
+        <li><h3>Get the setup code</h3><div class="cmdw"><pre class="cmd">docker compose exec apiferry apiferry-server --setup-code</pre></div><p>It is also in <code>setup-code.txt</code> in the data folder until the admin account exists.</p></li>
         <li><h3>Create the admin account</h3><p>Open <code>http://&lt;server&gt;:8080</code>. Data lives in the Docker volume <code>apiferry_apiferry-data</code>.</p></li>
       </ol></div>
     </div>

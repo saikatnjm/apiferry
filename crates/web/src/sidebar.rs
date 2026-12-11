@@ -99,6 +99,7 @@ pub fn Sidebar() -> impl IntoView {
                 {rail(Panel::Collections, "collection", "Collections")}
                 {rail(Panel::Environments, "env", "Environments")}
                 {rail(Panel::History, "history", "History")}
+                {rail(Panel::Activity, "activity", "Activity")}
             </nav>
             <div class="panel" style:width=move || format!("{}px", s.sidebar_w.get())>
                 <div class="panel-top">
@@ -111,6 +112,7 @@ pub fn Sidebar() -> impl IntoView {
                     Panel::Collections => view! { <CollectionsPanel /> }.into_any(),
                     Panel::Environments => view! { <EnvironmentsPanel /> }.into_any(),
                     Panel::History => view! { <HistoryPanel /> }.into_any(),
+                    Panel::Activity => view! { <crate::collab::ActivityPanel /> }.into_any(),
                 }}
             </div>
             <div class="vsplit" class:active=move || dragging.get() on:pointerdown=move |ev| { ev.prevent_default(); crate::request::capture(&ev); dragging.set(true) }

@@ -31,6 +31,8 @@ fn paths(name: &str) -> &'static str {
         "env" => r#"<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/>"#,
         "history" => r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#,
         "trash" => r#"<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>"#,
+        "comment" => r#"<path d="M4 5h16v11H9l-5 4z"/>"#,
+        "activity" => r#"<path d="M3 12h4l3-7 4 14 3-7h4"/>"#,
         "filter" => r#"<path d="M4 5h16l-6 7.5V19l-4 2v-8.5z"/>"#,
         "wrap" => r#"<path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M15 16l-2 2 2 2M4 18h5"/>"#,
         _ => r#"<circle cx="12" cy="12" r="3"/>"#,
