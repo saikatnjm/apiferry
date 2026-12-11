@@ -13,9 +13,12 @@ path = "src/main.rs"
 path = "src/lib.rs"
 
 [features]
-default = ["web"]
+default = ["web", "compression"]
 # Embed the web app (the desktop app brings its own and leaves this off).
 web = ["dep:rust-embed", "dep:mime_guess"]
+# Compress responses (gzip, brotli) for browsers and teammates on the network. The desktop app's built-in
+# server leaves it off: it only talks to the app over 127.0.0.1, where compressing is wasted work.
+compression = ["tower-http/compression-gzip", "tower-http/compression-br"]
 
 [dependencies]
 apiferry-core = { workspace = true, features = ["engine", "yaml"] }
@@ -24,7 +27,7 @@ serde_json.workspace = true
 base64.workspace = true
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "signal", "net", "time", "io-util", "process"] }
-tower-http = { version = "0.6", features = ["fs", "cors", "compression-gzip", "compression-br"] }
+tower-http = { version = "0.6", features = ["fs", "cors"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 argon2 = "0.5"
 getrandom = "0.2"

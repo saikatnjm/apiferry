@@ -143,6 +143,8 @@ pub struct Settings {
     pub workspace: HashMap<String, String>,
     /// Selected environment per workspace.
     pub env: HashMap<String, String>,
+    /// Proxy, certificates, extra headers, response size, cookies for scripts, code snippets.
+    pub prefs: crate::prefs::Prefs,
 }
 
 impl Default for Settings {
@@ -158,6 +160,7 @@ impl Default for Settings {
             follow_redirects: true,
             workspace: HashMap::new(),
             env: HashMap::new(),
+            prefs: Default::default(),
         }
     }
 }

@@ -1,7 +1,8 @@
 //! The left side (port of crates/web/src/sidebar.rs): the icon rail (Collections, Environments,
 //! History) and the panel next to it, with its "+" and "..." buttons, a filter box, the
-//! collection tree (folders, method badges, right-click menus, drag and drop), the
-//! environment list and the request history.
+//! collection tree (folders, method badges, saved examples, right-click menus, drag and drop),
+//! the environment list and the request history. Clicking a collection or folder opens its
+//! overview; Ctrl+click opens a request in a new tab.
 use crate::state::{now_ms, ConfirmAction, Modal, Panel, State};
 use crate::theme::{self, p};
 use crate::ui;
@@ -13,6 +14,11 @@ use std::collections::HashSet;
 enum Act {
     Open(String, bool),
     Toggle(String),
+    /// Open a collection's or folder's overview (preview or for good), expanding it.
+    Overview(String, bool),
+    /// Show a saved example of a request (its index) in the request's tab.
+    OpenExample(String, usize),
+    DeleteExample(String, usize),
     Move {
         id: String,
         collection: String,
@@ -35,6 +41,7 @@ enum Act {
     SetEnv(Option<String>),
     OpenHistory(usize),
     ClearHistory,
+    Cookies,
     Team(ui::team::Act),
 }
 
@@ -129,10 +136,7 @@ pub fn panel(ui: &mut Ui, st: &mut State) {
         });
     for a in acts {
         match a {
-            Act::Import => ui::filepick::open(
-                ui.ctx(),
-                ui::filepick::FilePick::open_file(ui::filepick::Purpose::Import, "Import a file", &["json", "yaml", "yml", "txt"]),
-            ),
+            Act::Import => ui::import::open(st),
             Act::Export(kind, id, name) => ui::filepick::open(
                 ui.ctx(),
                 ui::filepick::FilePick::save_file(
@@ -167,6 +171,9 @@ fn title_row(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
                     if ui::menu_item(ui, "plus", "New collection") {
                         acts.push(Act::NewCollection);
                     }
+                    if ui::menu_item(ui, "cookie", "Cookies") {
+                        acts.push(Act::Cookies);
+                    }
                     if ui::menu_item(ui, "import", "Import...") {
                         acts.push(Act::Import);
                     }
@@ -180,6 +187,9 @@ fn title_row(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
                     }
                 }
             });
+            if st.panel == Panel::Collections && ui::icon_button(ui, "import", "Import (Ctrl+O)").clicked() {
+                acts.push(Act::Import);
+            }
             if st.panel != Panel::History
                 && ui::icon_button(
                     ui,
@@ -316,9 +326,7 @@ fn collections(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
         );
         row_text(ui, rect, rect.min.x + 44.0, &c.name, p().text, false);
         let more = more_button(ui, rect, egui::Id::unique(("cmore", &c.id)), resp.hovered());
-        if resp.clicked() {
-            acts.push(Act::Toggle(c.id.clone()));
-        }
+        node_click(ui, &resp, rect.min.x + 20.0, &c.id, acts);
         drop_target(ui, &resp, rect, acts, |_, _| (c.id.clone(), None, None), true);
         let menu = |ui: &mut Ui, acts: &mut Vec<Act>| collection_menu(ui, acts, &c.id, &c.name);
         if let Some(m) = more {
@@ -436,9 +444,7 @@ fn children(ui: &mut Ui, st: &State, key: &str, depth: usize, cid: &str, acts: &
                     p().text_weak,
                 );
                 row_text(ui, rect, x0 + 38.0, &it.name, p().text, false);
-                if resp.clicked() {
-                    acts.push(Act::Toggle(it.id.clone()));
-                }
+                node_click(ui, &resp, x0 + 14.0, &it.id, acts);
                 let id = it.id.clone();
                 drop_target(ui, &resp, rect, acts, |_, _| (cid.to_string(), Some(id.clone()), None), true);
                 let more = more_button(ui, rect, egui::Id::unique(("imore", &it.id)), resp.hovered());
@@ -452,6 +458,10 @@ fn children(ui: &mut Ui, st: &State, key: &str, depth: usize, cid: &str, acts: &
                 }
             }
             ItemData::Request(r) => {
+                let ex_open = !r.examples.is_empty() && st.expanded.contains(&format!("ex:{}", it.id));
+                if !r.examples.is_empty() {
+                    chevron(ui, x0 + 2.0, rect, ex_open);
+                }
                 let short = theme::method_short(&r.method);
                 ui.painter().text(
                     pos2(x0 + 16.0, rect.center().y),
@@ -473,7 +483,11 @@ fn children(ui: &mut Ui, st: &State, key: &str, depth: usize, cid: &str, acts: &
                     },
                     preview,
                 );
-                if resp.double_clicked() {
+                let on_chevron = !r.examples.is_empty() && resp.interact_pointer_pos().is_some_and(|p| p.x < x0 + 14.0);
+                let ctrl = ui.input(|i| i.modifiers.command);
+                if resp.clicked() && on_chevron {
+                    acts.push(Act::Toggle(format!("ex:{}", it.id)));
+                } else if resp.double_clicked() || resp.clicked() && ctrl {
                     acts.push(Act::Open(it.id.clone(), false));
                 } else if resp.clicked() {
                     acts.push(Act::Open(it.id.clone(), true));
@@ -494,9 +508,106 @@ fn children(ui: &mut Ui, st: &State, key: &str, depth: usize, cid: &str, acts: &
                     egui::Popup::menu(&m).show(|ui| menu(ui, acts));
                 }
                 resp.context_menu(|ui| menu(ui, acts));
+                if ex_open {
+                    examples(ui, &it.id, &r.examples, x0, acts);
+                }
             }
         }
     }
+}
+
+/// A click on a collection or folder row: the chevron folds it; elsewhere opens its overview
+/// (a preview tab; double or Ctrl+click: for good) and unfolds it.
+fn node_click(ui: &Ui, resp: &Response, chevron_end: f32, id: &str, acts: &mut Vec<Act>) {
+    if !resp.clicked() && !resp.double_clicked() {
+        return;
+    }
+    if resp.interact_pointer_pos().is_some_and(|p| p.x < chevron_end) {
+        if resp.clicked() {
+            acts.push(Act::Toggle(id.to_string()));
+        }
+        return;
+    }
+    let ctrl = ui.input(|i| i.modifiers.command);
+    acts.push(Act::Overview(id.to_string(), !(resp.double_clicked() || ctrl)));
+}
+
+/// A request's saved examples, under it ("e.g." rows).
+fn examples(ui: &mut Ui, id: &str, list: &[apiferry_core::Example], x0: f32, acts: &mut Vec<Act>) {
+    for (i, ex) in list.iter().enumerate() {
+        let (rect, resp) = row(ui, false, false);
+        let x = rect.min.x.max(x0) + 16.0;
+        ui.painter().text(
+            pos2(x, rect.center().y),
+            Align2::LEFT_CENTER,
+            "e.g.",
+            theme::mono(10.5),
+            p().text_faint,
+        );
+        let name = if ex.name.is_empty() { "Example" } else { ex.name.as_str() };
+        row_text(ui, rect, x + 36.0, name, p().text_weak, false);
+        if ex.status > 0 {
+            ui.painter().text(
+                pos2(rect.max.x - 30.0, rect.center().y),
+                Align2::RIGHT_CENTER,
+                ex.status.to_string(),
+                theme::mono(10.5),
+                theme::status_color(ex.status),
+            );
+        }
+        let resp = resp.on_hover_text("Show this example response");
+        if resp.clicked() {
+            acts.push(Act::OpenExample(id.to_string(), i));
+        }
+        resp.context_menu(|ui| {
+            if ui::menu_item(ui, "eye", "Show example") {
+                acts.push(Act::OpenExample(id.to_string(), i));
+            }
+            if ui::menu_item(ui, "trash", "Delete example") {
+                acts.push(Act::DeleteExample(id.to_string(), i));
+            }
+        });
+    }
+}
+
+/// Open the request and show one of its examples as the response.
+fn open_example(st: &mut State, id: &str, i: usize) {
+    st.open_item(id, false);
+    let Some(key) = st.active else { return };
+    let Some(t) = st.tab_mut(key) else { return };
+    let Some(ex) = t.draft.examples.get(i).cloned() else { return };
+    let r = apiferry_core::SendResponse {
+        status: ex.status,
+        status_text: ex.status_text,
+        size: ex.body.len() as u64,
+        headers: ex.headers,
+        body: ex.body,
+        ..Default::default()
+    };
+    let view = ui::response::BodyView::build(&r);
+    t.resp_mode = view.default_mode(t.resp_mode);
+    t.resp_section = crate::state::RespSection::Body;
+    t.tests.clear();
+    t.response = Some(crate::state::Resp::Done(Box::new(crate::state::Done {
+        r,
+        view,
+        url: t.draft.url.clone(),
+    })));
+    let name = if ex.name.is_empty() { "Example".to_string() } else { ex.name };
+    st.toast(format!("Showing the example \"{name}\""));
+}
+
+/// Remove an example from the request (in its tab; saving keeps the change).
+fn delete_example(st: &mut State, id: &str, i: usize) {
+    st.open_item(id, false);
+    let Some(key) = st.active else { return };
+    if let Some(t) = st.tab_mut(key) {
+        if i < t.draft.examples.len() {
+            t.draft.examples.remove(i);
+            t.edited();
+        }
+    }
+    st.toast("Example removed. Save the request (Ctrl+S) to keep the change.");
 }
 
 fn folder_menu(ui: &mut Ui, acts: &mut Vec<Act>, cid: &str, id: &str, name: &str) {
@@ -669,6 +780,14 @@ fn history(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
 fn run(st: &mut State, a: Act) {
     match a {
         Act::Open(id, preview) => st.open_item(&id, preview),
+        Act::Overview(id, preview) => {
+            st.expanded.insert(id.clone());
+            st.selected = Some(id.clone());
+            ui::collection::open(st, &id, preview);
+        }
+        Act::OpenExample(id, i) => open_example(st, &id, i),
+        Act::DeleteExample(id, i) => delete_example(st, &id, i),
+        Act::Cookies => ui::cookies::open(st),
         Act::Toggle(id) => {
             if !st.expanded.remove(&id) {
                 st.expanded.insert(id);
@@ -693,7 +812,7 @@ fn run(st: &mut State, a: Act) {
         Act::Delete(action, title, body) => st.modal = Some(Modal::Confirm { title, body, action }),
         Act::Run(collection, folder) => crate::runner::open(st, &collection, folder.as_deref()),
         Act::OpenGlobals => ui::envtab::open_globals(st),
-        Act::Import | Act::Export(..) => {} // need the window: handled in `panel`
+        Act::Import | Act::Export(..) => {} // handled in `panel`
         Act::NewCollection => {
             st.modal = Some(Modal::NewCollection {
                 name: "New Collection".into(),

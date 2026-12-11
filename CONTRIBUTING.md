@@ -17,10 +17,22 @@ cargo build --release -p apiferry-server     # the server (also serves the web U
 scripts/build-web.sh                         # the web UI (needs wasm32-unknown-unknown + wasm-bindgen-cli)
 cargo test                                   # core + server unit tests
 python3 scripts/e2e.py                       # end-to-end tests against a throwaway server
-cd crates/native && cargo run --release      # the native desktop app
 ```
 
-Try your change against the demo API: `sh scripts/try-locally.sh` (see `docs/try-locally.md`).
+The native desktop app (`crates/native`) is its own Cargo workspace, so run its commands from that folder:
+
+```bash
+cd crates/native
+cargo run --release                          # build and start the app
+cargo test                                   # its unit tests
+cargo fmt --check && cargo clippy --all-targets -- -D warnings
+```
+
+It needs Rust (stable) and a C compiler (it builds SQLite and QuickJS). On Linux it needs no extra `-dev`
+packages to build: the window libraries (X11 or Wayland, OpenGL, xkbcommon) are loaded when it starts, and
+every desktop Linux has them. A release build takes a while (whole-program optimisation); use
+`cargo build` for day-to-day work. The release must stay under 15 MB (CI checks it); see
+`docs/native-ui.md` for how size and memory are measured.
 
 ## Code style
 

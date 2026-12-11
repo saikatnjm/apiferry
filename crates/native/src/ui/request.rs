@@ -21,6 +21,7 @@ struct Actions {
     save_as: bool,
     take_theirs: bool,
     force_save: bool,
+    cookies: bool,
 }
 
 /// The request half of a request tab.
@@ -53,7 +54,7 @@ pub fn show(ui: &mut Ui, st: &mut State, key: u64) {
     ui.add_space(6.0);
     url_row(ui, t, &vars, focus_url, &mut act);
     ui.add_space(6.0);
-    sections(ui, t, &vars, &names, effective_auth, &mut gql);
+    sections(ui, t, &vars, &names, effective_auth, &mut gql, &mut act);
     if graphql {
         crate::proto::graphql::after_draw(st, key, gql);
     }
@@ -72,6 +73,9 @@ pub fn show(ui: &mut Ui, st: &mut State, key: u64) {
     }
     if act.take_theirs {
         st.take_theirs(key);
+    }
+    if act.cookies {
+        ui::cookies::open(st);
     }
 }
 
@@ -263,7 +267,15 @@ const SECTIONS: [ReqSection; 6] = [
     ReqSection::Settings,
 ];
 
-fn sections(ui: &mut Ui, t: &mut Tab, vars: &Vars, names: &[String], inherited: &str, gql: &mut crate::proto::graphql::GqlState) {
+fn sections(
+    ui: &mut Ui,
+    t: &mut Tab,
+    vars: &Vars,
+    names: &[String],
+    inherited: &str,
+    gql: &mut crate::proto::graphql::GqlState,
+    act: &mut Actions,
+) {
     let d = &t.draft;
     let count = |v: &[KV]| v.iter().filter(|p| p.enabled && !p.key.is_empty()).count();
     let items = [
@@ -275,8 +287,24 @@ fn sections(ui: &mut Ui, t: &mut Tab, vars: &Vars, names: &[String], inherited: 
         TabItem::new("Settings").dot(!d.settings.is_default()),
     ];
     let mut sel = SECTIONS.iter().position(|s| *s == t.section).unwrap_or(0);
-    if widgets::sub_tabs(ui, &mut sel, &items).changed() {
+    let row = widgets::sub_tabs(ui, &mut sel, &items);
+    if row.changed() {
         t.section = SECTIONS[sel];
+    }
+    // "Cookies" at the right end of the row, under Send (as in Postman)
+    let link = egui::Rect::from_min_max(
+        egui::pos2(ui.max_rect().max.x - 64.0, row.rect.min.y),
+        egui::pos2(ui.max_rect().max.x, row.rect.max.y),
+    );
+    let r = ui.put(
+        link,
+        egui::Button::new(RichText::new("Cookies").color(p().accent).small()).frame(false),
+    );
+    if r.on_hover_text("Manage the cookies kept for each domain")
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        act.cookies = true;
     }
     ui.add_space(6.0);
     let lookup = var_state(vars);
@@ -380,7 +408,7 @@ fn field(ui: &mut Ui, label: &str, value: &mut String, secret: bool) -> bool {
     r.changed()
 }
 
-fn auth(ui: &mut Ui, t: &mut Tab, inherited: &str) {
+pub(crate) fn auth(ui: &mut Ui, t: &mut Tab, inherited: &str) {
     let cur = t.draft.auth.label();
     let mut changed = false;
     ui.horizontal(|ui| {
@@ -696,7 +724,7 @@ fn binary(ui: &mut Ui, key: u64, file_name: &mut String, data: &mut String) -> b
     changed
 }
 
-fn scripts(ui: &mut Ui, t: &mut Tab, names: &[String]) {
+pub(crate) fn scripts(ui: &mut Ui, t: &mut Tab, names: &[String]) {
     let key = t.key;
     ui.horizontal(|ui| {
         for (post, label) in [(false, "Pre-request"), (true, "Post-response")] {

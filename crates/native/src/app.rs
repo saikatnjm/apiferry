@@ -87,6 +87,9 @@ impl App {
         if hit(cmd, Key::Comma) {
             st.modal = Some(Modal::Settings);
         }
+        if hit(cmd, Key::O) {
+            ui::import::open(st);
+        }
     }
 
     fn main_layout(&mut self, ui: &mut egui::Ui) {
@@ -111,7 +114,7 @@ impl App {
                 .resizable(true)
                 .default_size(180.0)
                 .frame(f)
-                .show(ui, |ui| ui::statusbar::console(ui, &mut self.st));
+                .show(ui, |ui| ui::console::show(ui, &mut self.st));
         }
         egui::Panel::left("rail")
             .exact_size(theme::RAIL_W)
@@ -171,6 +174,7 @@ impl App {
                     .auto_shrink(false)
                     .show(ui, |ui| ui::envtab::globals(ui, &mut self.st, key));
             }
+            Some(TabKind::Overview(_)) => ui::collection::show(ui, &mut self.st, key),
             Some(TabKind::Environment(_)) => {
                 egui::ScrollArea::vertical()
                     .id_salt(("envtab", key))
@@ -307,6 +311,7 @@ impl eframe::App for App {
                 self.ready.get_or_insert(self.start.elapsed().as_secs_f32());
                 let mem = self.mem.mb();
                 ui::modals::show(&ctx, &mut self.st, mem, self.ready);
+                crate::extras::tidy(&ctx, &mut self.st);
                 ui::team::dialogs(&ctx, &mut self.st);
                 ui::filepick::show(&ctx, &mut self.st);
             }

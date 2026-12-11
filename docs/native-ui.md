@@ -1,8 +1,9 @@
-# Native UI prototype (egui): measurements
+# Native desktop app (egui): measurements
 
 `crates/native` draws the desktop UI with [egui](https://github.com/emilk/egui) instead of a WebView. It reuses
 `apiferry-core` for everything that isn't drawing: importers, variables, auth, the HTTP engine and the no-code
-captures (a sign-in's token is saved automatically). It is a prototype: no team sync, saving or scripts yet.
+captures (a sign-in's token is saved automatically). The first table below was measured on the early prototype
+(before team sync, scripts and the built-in server); the size work after it on the full app.
 
 ## Results (2026-12-11, Intel Core i5-7400, Ubuntu, X11)
 
@@ -25,11 +26,62 @@ app can't be driven by a script.
 What the prototype doesn't have yet, and will add memory: the built-in "This computer" server (8 to 17 MB
 measured), more screens and editors, and a script engine for `pm.*` scripts. Windows and macOS are not measured.
 
+## Size and memory
+
+Measured 2026-12-11 on the full app (commit f4398f1: team sync, `pm.*` scripts, the built-in "This computer"
+server, WebSocket / GraphQL / gRPC / MQTT / SSE), Linux x86_64, release build. Size is the file in bytes.
+Idle memory is PSS from `/proc/<pid>/smaps_rollup` 10 s after start, with the demo collection open in a
+"This computer" workspace; start-up is launch to window on screen. Each build was made from the same source,
+changing one thing at a time.
+
+| Build | Program size | Idle memory (PSS) | Start-up |
+|---|---|---|---|
+| Before: `opt-level = "s"`, fat LTO, 1 codegen unit, stripped | 18.02 MB | 79 MB (86 to 87 MB on a busier machine) | 0.10 s |
+| Built-in server without response compression | 17.07 MB (-0.95 MB) | not measured yet | not measured yet |
+| ...and `opt-level = "z"` | **15.82 MB** (-2.20 MB in total) | not measured yet | not measured yet |
+| Same settings, later source with more features (2026-12-11 evening) | **16.12 MB** | not measured yet | not measured yet |
+
+Kept:
+
+- **No response compression in the built-in server.** The server crate has a new `compression` feature (on by
+  default, so the team server and Docker image still send gzip / brotli). The desktop app turns it off: its
+  server only talks to the app over 127.0.0.1, where compressing every answer and unpacking it again is
+  wasted work. This drops the brotli and gzip encoders (0.95 MB).
+- **`opt-level = "z"`** instead of `"s"`: 1.24 MB smaller. CPU use for sending every demo request 3 times
+  (42 sends, median of 3) was 1.07 s with `"s"` and 1.13 s with `"z"`, inside the run-to-run noise
+  (0.7 to 1.5 s); a cleaner speed check is still to do.
+
+Looked at and not done:
+
+- **`panic = "abort"`** would save roughly 2 MB (the unwind tables are 2.3 MB of the file), but a panic would
+  then close the whole app, with unsaved work, instead of failing one request: tokio turns a panicking task
+  (a server handler, a send) into an error, rquickjs catches panics inside scripts, and the server's own
+  release profile keeps unwinding for the same reason. Not worth it.
+- **System fonts instead of egui's built-in ones.** egui 0.38 no longer bundles its emoji fonts, so the
+  built-in fonts are only 0.67 MB (Ubuntu Light 362 KB, Hack 309 KB, a 4 KB icon font). Loading a system
+  font would save at most that much on disk but cost more memory: built-in fonts are read straight from the
+  program file and shared, while a loaded font is copied into the app's own memory (DejaVu Sans is 760 KB,
+  Segoe UI about 1 MB, the macOS system font several MB). Text would also look and measure differently on
+  each system. Kept the built-in fonts.
+- **Fewer dependency features.** With fat LTO, code nobody calls is dropped anyway, so unused tokio / hyper /
+  axum features cost nothing on disk; the reqwest features (gzip, brotli, deflate, charset, multipart, HTTP/2)
+  are all features users see. `cargo tree -d` shows small duplicates only (base64 0.22 / 0.23, miniz_oxide
+  0.8 / 0.9, webpki-roots 0.26 which just re-exports 1.x, getrandom, rustix), all pulled in by dependencies.
+- **Building without position-independent code** would remove 0.57 MB of relocations but turns off address
+  randomisation, a security protection. Not done. Compressing the program (UPX) was not tried: it uses more
+  memory at run time and upsets antivirus tools.
+- What is left, biggest first: the app itself (1.2 MB of code), the server (1.0 MB), Rust's standard and
+  formatting code (1 MB), egui and its text stack (vello, harfrust, skrifa: 1.7 MB), QuickJS and SQLite
+  (0.75 MB of C), TLS (rustls + ring, 0.45 MB), winit / Wayland / X11 (0.55 MB). Everything is used.
+
+The program needs no window libraries at build time and links only libc on Linux: X11 / Wayland, OpenGL and
+xkbcommon are loaded when it starts.
+
 ## Try it
 
 ```bash
 cd crates/native && cargo build --release
-./target/release/apiferry-native ../../examples/demo-collection.json ../../examples/demo-environment.json
+./target/release/apiferry-native my-collection.json my-environment.json
 ```
 
 `APIFERRY_BENCH_ROUNDS=3 APIFERRY_BENCH_OUT=/tmp/out.txt` makes it send every request 3 times by itself (for

@@ -1,6 +1,6 @@
 //! The footer: sidebar toggle, connection state, Console, and on the right the live proof of
 //! what the app is made of ("Native Rust · 74 MB · started in 0.10 s", opening "Under the
-//! hood") plus the two-pane toggle. Also the Console panel itself.
+//! hood") plus the two-pane toggle. (The Console panel is in `console.rs`.)
 use crate::state::{Conn, Modal, State};
 use crate::theme::{self, p};
 use crate::ui;
@@ -110,70 +110,4 @@ pub fn show(ui: &mut Ui, st: &mut State, mem: &mut MemProbe, started_s: Option<f
             ui::icon_at(ui, "rust-gear", r, p().accent);
         });
     });
-}
-
-/// The Console: each request sent, and what scripts logged. Newest last.
-pub fn console(ui: &mut Ui, st: &mut State) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Console").strong().color(p().text));
-        ui.label(RichText::new(format!("{} lines", st.console.len())).color(p().text_faint).small());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui::icon_button(ui, "close", "Close").clicked() {
-                st.console_open = false;
-            }
-            if ui::link(ui, "Clear").clicked() {
-                st.console.clear();
-            }
-        });
-    });
-    let row_h = 18.0;
-    egui::ScrollArea::vertical()
-        .id_salt("console")
-        .auto_shrink(false)
-        .stick_to_bottom(true)
-        .show_rows(ui, row_h, st.console.len(), |ui, range| {
-            for l in &st.console[range] {
-                ui.horizontal(|ui| {
-                    ui.set_height(row_h);
-                    if l.script {
-                        let color = match l.method.as_str() {
-                            "error" => p().err,
-                            "warn" => p().warn,
-                            _ => p().text_weak,
-                        };
-                        let tag = match l.method.as_str() {
-                            "error" => "error:",
-                            "warn" => "warning:",
-                            _ => "log:",
-                        };
-                        ui.label(RichText::new(tag).font(theme::mono(11.5)).color(color));
-                        ui.label(RichText::new(&l.url).font(theme::mono(11.5)).color(p().text));
-                        return;
-                    }
-                    ui.label(
-                        RichText::new(&l.method)
-                            .font(theme::mono(11.5))
-                            .color(theme::method_color(&l.method)),
-                    );
-                    ui.label(RichText::new(&l.url).font(theme::mono(11.5)).color(p().text));
-                    match &l.error {
-                        Some(e) => {
-                            ui.label(RichText::new(format!("error: {e}")).font(theme::mono(11.5)).color(p().err));
-                        }
-                        None => {
-                            ui.label(
-                                RichText::new(l.status.to_string())
-                                    .font(theme::mono(11.5))
-                                    .color(theme::status_color(l.status)),
-                            );
-                            ui.label(
-                                RichText::new(format!("{} ms · {}", l.time_ms, ui::human_size(l.size)))
-                                    .font(theme::mono(11.5))
-                                    .color(p().text_faint),
-                            );
-                        }
-                    }
-                });
-            }
-        });
 }

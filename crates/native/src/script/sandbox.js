@@ -657,6 +657,64 @@ function require_(name) {
   return module.exports;
 }
 
+// pm.cookies.jar(): the cookie jar, for the domains allowed in the Cookies dialog. Callbacks
+// run at once (cb(error, result)); changes go back to the app in out.jar.
+function CookieJar() {
+  var j = input.jar || { allowed: [], cookies: [] }, list = (j.cookies || []).slice();
+  out.jar = out.jar || [];
+  function hostOf(u) {
+    var s = String(u === undefined ? "" : u), m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@\/?#]*@)?(\[[^\]]*\]|[^:\/?#]*)/i.exec(s);
+    var h = m ? m[1] : s.split(/[\/:?#]/)[0];
+    return h.replace(/^\[|\]$/g, "").toLowerCase();
+  }
+  function matches(h, d) { d = String(d).replace(/^\./, "").toLowerCase(); return !!d && (h === d || h.slice(-(d.length + 1)) === "." + d); }
+  function check(url, cb) {
+    var h = hostOf(url);
+    if ((j.allowed || []).some(function (d) { return matches(h, d); })) return h;
+    var e = new Error("Scripts may not use the cookies of \"" + h + "\". Allow the domain in the Cookies dialog.");
+    if (typeof cb === "function") cb(e); else throw e;
+    return null;
+  }
+  function of(h) { return list.filter(function (c) { return c.hostOnly ? h === c.domain : matches(h, c.domain); }); }
+  function call(cb, v) { if (typeof cb === "function") cb(null, v); }
+  return {
+    get: function (url, name, cb) {
+      var h = check(url, cb); if (h === null) return;
+      var c = of(h).filter(function (c) { return c.name === String(name); }).pop();
+      call(cb, c ? c.value : undefined);
+    },
+    getAll: function (url, opts, cb) {
+      if (typeof opts === "function") cb = opts;
+      var h = check(url, cb); if (h === null) return;
+      call(cb, of(h).map(function (c) { return { name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly }; }));
+    },
+    set: function (url, name, value, cb) {
+      if (name && typeof name === "object") { cb = value; value = name.value; name = name.name; }
+      if (typeof value === "function") { cb = value; value = ""; }
+      var h = check(url, cb); if (h === null) return;
+      name = String(name); value = value === undefined || value === null ? "" : String(value);
+      list = list.filter(function (c) { return !(c.name === name && c.domain === h); });
+      list.push({ domain: h, path: "/", name: name, value: value, hostOnly: true });
+      out.jar.push({ op: "set", host: h, name: name, value: value });
+      call(cb, { name: name, value: value });
+    },
+    unset: function (url, name, cb) {
+      var h = check(url, cb); if (h === null) return;
+      name = String(name);
+      list = list.filter(function (c) { return !(c.name === name && (c.hostOnly ? h === c.domain : matches(h, c.domain))); });
+      out.jar.push({ op: "unset", host: h, name: name });
+      call(cb);
+    },
+    clear: function (url, cb) {
+      var h = check(url, cb); if (h === null) return;
+      list = list.filter(function (c) { return !(c.hostOnly ? h === c.domain : matches(h, c.domain)); });
+      out.jar.push({ op: "clear", host: h });
+      call(cb);
+    },
+  };
+}
+var jarApi = null;
+
 var info = input.info;
 var pm = {
   environment: environment, collectionVariables: collectionVariables, globals: globals, variables: variables, iterationData: iterationData,
@@ -680,6 +738,7 @@ var pm = {
   },
 };
 pm.execution.location.current = "";
+pm.cookies.jar = function () { return jarApi || (jarApi = CookieJar()); };
 pm.setNextRequest = pm.execution.setNextRequest;
 // Legacy Postman API (older collections still use it)
 var tests = {};

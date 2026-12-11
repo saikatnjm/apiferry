@@ -1,6 +1,7 @@
 //! The tab strip over the workbench: one tab per open request or environment (italic while it
-//! is a preview, a dot when unsaved, middle-click closes, drag to reorder), "+" for a new
-//! request, and the environment dropdown with its quick-look (eye) button on the right.
+//! is a preview, a dot when unsaved, middle-click closes, drag to reorder, double click to
+//! rename, right click for Duplicate / Close / Close others / Close all / Force close), "+" for a
+//! new request, and the environment dropdown with its quick-look (eye) button on the right.
 use crate::state::{State, TabKind};
 use crate::theme::{self, p};
 use crate::ui;
@@ -17,6 +18,11 @@ enum Act {
     Activate(u64),
     Close(u64),
     CloseOthers(u64),
+    CloseAll,
+    ForceClose(u64),
+    Duplicate(u64),
+    StartRename(u64),
+    Rename(u64, String),
     Move(u64, usize),
     Pin(u64),
     New,
@@ -26,6 +32,7 @@ enum Act {
 /// Draw the strip.
 pub fn show(ui: &mut Ui, st: &mut State) {
     let mut acts = vec![];
+    let mut renaming = st.extras.renaming.take();
     let h = 38.0;
     ui.horizontal(|ui| {
         ui.set_height(h);
@@ -39,7 +46,7 @@ pub fn show(ui: &mut Ui, st: &mut State) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
                         for (i, t) in st.tabs.iter().enumerate() {
-                            tab(ui, st, i, t, &mut acts);
+                            tab(ui, st, i, t, &mut renaming, &mut acts);
                         }
                         let plus = ui::icon_button(ui, "plus", "New request (Ctrl+T)");
                         if plus.clicked() {
@@ -65,8 +72,19 @@ pub fn show(ui: &mut Ui, st: &mut State) {
             env_picker(ui, st);
         });
     });
+    st.extras.renaming = renaming;
     for a in acts {
         match a {
+            Act::CloseAll => close_all(st),
+            Act::ForceClose(k) => st.close_tab_now(k),
+            Act::Duplicate(k) => duplicate(st, k),
+            Act::StartRename(k) => {
+                if let Some(t) = st.tab_mut(k) {
+                    t.preview = false;
+                    st.extras.renaming = Some((k, t.name.clone()));
+                }
+            }
+            Act::Rename(k, name) => rename(st, k, name),
             Act::Activate(k) => {
                 st.active = Some(k);
                 st.selected = st.tab(k).and_then(|t| t.item_id.clone());
@@ -85,7 +103,54 @@ pub fn show(ui: &mut Ui, st: &mut State) {
     }
 }
 
-fn tab(ui: &mut Ui, st: &State, i: usize, t: &crate::state::Tab, acts: &mut Vec<Act>) {
+/// Close every tab without unsaved changes; then ask about the first one that has some.
+fn close_all(st: &mut State) {
+    let keys: Vec<u64> = st.tabs.iter().filter(|t| !t.dirty).map(|t| t.key).collect();
+    for k in keys {
+        st.close_tab_now(k);
+    }
+    if let Some(k) = st.tabs.first().map(|t| t.key) {
+        st.active = Some(k);
+        st.close_tab(k);
+    }
+}
+
+/// A copy of a request tab, not saved yet.
+fn duplicate(st: &mut State, key: u64) {
+    let Some(t) = st.tab(key) else { return };
+    if t.kind != TabKind::Request {
+        return;
+    }
+    let (name, draft) = (format!("{} Copy", t.name), t.draft.clone());
+    let mut tab = st.new_tab(TabKind::Request, None, name, draft, 0);
+    tab.dirty = true;
+    st.insert_tab(tab, false);
+}
+
+/// Rename from the tab strip: the saved request, collection, folder or environment too.
+fn rename(st: &mut State, key: u64, name: String) {
+    let name = name.trim().to_string();
+    let Some(t) = st.tab(key) else { return };
+    if name.is_empty() || name == t.name {
+        return;
+    }
+    let target = match (&t.kind, &t.item_id) {
+        (TabKind::Request, Some(id)) => Some(("item", id.clone())),
+        (TabKind::Environment(id), _) => Some(("env", id.clone())),
+        (TabKind::Overview(id), _) if st.collection(id).is_some() => Some(("collection", id.clone())),
+        (TabKind::Overview(id), _) => Some(("item", id.clone())),
+        _ => None,
+    };
+    if let Some(t) = st.tab_mut(key) {
+        t.name = name.clone();
+    }
+    match target {
+        Some((kind, id)) => st.rename(kind, id, name),
+        None => st.persist_tabs(),
+    }
+}
+
+fn tab(ui: &mut Ui, st: &State, i: usize, t: &crate::state::Tab, renaming: &mut Option<(u64, String)>, acts: &mut Vec<Act>) {
     let active = st.active == Some(t.key);
     let (rect, resp) = ui.allocate_exact_size(vec2(TAB_W, 38.0), Sense::click_and_drag());
     resp.dnd_set_drag_payload(DragTab(t.key));
@@ -132,10 +197,12 @@ fn tab(ui: &mut Ui, st: &State, i: usize, t: &crate::state::Tab, acts: &mut Vec<
             );
             x += g.size().x + 6.0;
         }
-        TabKind::Environment(_) | TabKind::Globals | TabKind::Runner => {
-            let icon = match t.kind {
+        TabKind::Environment(_) | TabKind::Globals | TabKind::Runner | TabKind::Overview(_) => {
+            let icon = match &t.kind {
                 TabKind::Runner => "runner",
                 TabKind::Globals => "globe",
+                TabKind::Overview(id) if st.collection(id).is_some() => "collection",
+                TabKind::Overview(_) => "folder",
                 _ => "env",
             };
             ui::icon_at(
@@ -162,8 +229,28 @@ fn tab(ui: &mut Ui, st: &State, i: usize, t: &crate::state::Tab, acts: &mut Vec<
         },
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.max.x - x - 26.0);
-    let g = ui.fonts_mut(|f| f.layout_job(job));
-    ui.painter().galley(pos2(x, rect.center().y - g.size().y / 2.0), g, color);
+    match renaming.as_mut().filter(|r| r.0 == t.key) {
+        Some((_, name)) => {
+            let edit_rect = Rect::from_min_max(pos2(x - 2.0, rect.min.y + 8.0), pos2(rect.max.x - 26.0, rect.max.y - 8.0));
+            let r = ui.put(
+                edit_rect,
+                egui::TextEdit::singleline(name)
+                    .font(theme::body(12.5))
+                    .margin(egui::Margin::symmetric(2, 1)),
+            );
+            r.request_focus();
+            if r.lost_focus() {
+                if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    acts.push(Act::Rename(t.key, name.clone()));
+                }
+                *renaming = None;
+            }
+        }
+        None => {
+            let g = ui.fonts_mut(|f| f.layout_job(job));
+            ui.painter().galley(pos2(x, rect.center().y - g.size().y / 2.0), g, color);
+        }
+    }
     // the close button, or the unsaved dot (which turns into the close button on hover)
     let close_rect = Rect::from_center_size(pos2(rect.max.x - 14.0, rect.center().y), vec2(18.0, 18.0));
     let close = ui.interact(close_rect, egui::Id::unique(("tab-close", t.key)), Sense::click());
@@ -179,6 +266,7 @@ fn tab(ui: &mut Ui, st: &State, i: usize, t: &crate::state::Tab, acts: &mut Vec<
         acts.push(Act::Close(t.key));
     } else if resp.double_clicked() {
         acts.push(Act::Pin(t.key));
+        acts.push(Act::StartRename(t.key));
     } else if resp.clicked() {
         acts.push(Act::Activate(t.key));
     }
@@ -192,12 +280,26 @@ fn tab(ui: &mut Ui, st: &State, i: usize, t: &crate::state::Tab, acts: &mut Vec<
     }
     let name = t.name.clone();
     let key = t.key;
+    let is_request = t.kind == TabKind::Request;
     resp.on_hover_text(name).context_menu(|ui| {
+        if is_request && ui::menu_item(ui, "copy", "Duplicate tab") {
+            acts.push(Act::Duplicate(key));
+        }
+        if ui::menu_item(ui, "edit", "Rename tab") {
+            acts.push(Act::StartRename(key));
+        }
+        ui.separator();
         if ui::menu_item(ui, "close", "Close tab") {
             acts.push(Act::Close(key));
         }
         if ui::menu_item(ui, "close", "Close other tabs") {
             acts.push(Act::CloseOthers(key));
+        }
+        if ui::menu_item(ui, "close", "Close all tabs") {
+            acts.push(Act::CloseAll);
+        }
+        if ui::menu_item(ui, "x-circle", "Force close tab") {
+            acts.push(Act::ForceClose(key));
         }
     });
 }

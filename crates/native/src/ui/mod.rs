@@ -1,15 +1,24 @@
 //! The screens, one file each (ports of the matching crates/web modules), and the small drawing
 //! helpers they share: accent buttons, quiet icon buttons, empty states, menus.
+pub mod collection;
+pub mod console;
+pub mod cookies;
 pub mod envtab;
 pub mod filepick;
 pub mod header;
+#[cfg(test)]
+mod headless;
 pub mod htmlview;
+pub mod import;
+pub mod markdown;
 pub mod modals;
 pub mod notice;
 pub mod proto;
 pub mod request;
 pub mod response;
+pub mod rightbar;
 pub mod runner;
+pub mod settings;
 pub mod sidebar;
 pub mod signin;
 pub mod statusbar;

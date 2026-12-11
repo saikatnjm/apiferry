@@ -1,7 +1,7 @@
 //! Dialogs: rename, confirm, save as, new collection, settings, keyboard shortcuts, and
 //! "Under the hood" (what the app is built from, and its live numbers).
 use crate::state::{Modal, State};
-use crate::theme::{self, p, ThemeKind};
+use crate::theme::{self, p};
 use crate::ui;
 use apiferry_core::ItemData;
 use eframe::egui::{self, RichText, Ui};
@@ -12,13 +12,17 @@ type Action = Box<dyn FnOnce(&mut State)>;
 /// Draw the open dialog, if any.
 pub fn show(ctx: &egui::Context, st: &mut State, mem_mb: Option<u64>, started_s: Option<f32>) {
     let Some(mut m) = st.modal.clone() else { return };
+    let orig = st.modal.clone();
     let mut close = false;
     let mut act: Option<Action> = None;
     let resp = egui::Modal::new(egui::Id::unique("modal"))
         .backdrop_color(egui::Color32::from_black_alpha(140))
         .show(ctx, |ui| {
             ui.set_width(match m {
-                Modal::UnderTheHood | Modal::Settings | Modal::Shortcuts => 520.0,
+                Modal::Settings => 720.0,
+                Modal::Cookies | Modal::Import => 640.0,
+                Modal::UnderTheHood | Modal::Shortcuts => 520.0,
+                Modal::Unsaved(_) => 440.0,
                 _ => 400.0,
             });
             match &mut m {
@@ -46,12 +50,7 @@ pub fn show(ctx: &egui::Context, st: &mut State, mem_mb: Option<u64>, started_s:
                     title(ui, t);
                     ui.label(RichText::new(body.as_str()).color(p().text_weak));
                     ui.add_space(8.0);
-                    let label = if matches!(action, crate::state::ConfirmAction::CloseDirtyTab(_)) {
-                        "Close without saving"
-                    } else {
-                        "Delete"
-                    };
-                    if buttons(ui, label, &mut close) {
+                    if buttons(ui, "Delete", &mut close) {
                         let a = action.clone();
                         act = Some(Box::new(move |st| st.confirm(a)));
                     }
@@ -66,7 +65,14 @@ pub fn show(ctx: &egui::Context, st: &mut State, mem_mb: Option<u64>, started_s:
                         act = Some(a);
                     }
                 }
-                Modal::Settings => settings(ui, st, &mut close),
+                Modal::Settings => ui::settings::show(ui, st, &mut close),
+                Modal::Cookies => ui::cookies::show(ui, st, &mut close),
+                Modal::Import => ui::import::show(ui, st, &mut close),
+                Modal::Unsaved(key) => {
+                    if let Some(a) = unsaved(ui, st, *key, &mut close) {
+                        act = Some(a);
+                    }
+                }
                 Modal::Shortcuts => shortcuts(ui, &mut close),
                 Modal::UnderTheHood => under_the_hood(ui, mem_mb, started_s, &mut close),
             }
@@ -74,9 +80,11 @@ pub fn show(ctx: &egui::Context, st: &mut State, mem_mb: Option<u64>, started_s:
     if resp.should_close() {
         close = true;
     }
-    if close {
+    if st.modal != orig {
+        // the dialog opened another one (Settings > About > Under the hood, Data > Import)
+    } else if close {
         st.modal = None;
-    } else if st.modal.is_some() {
+    } else {
         st.modal = Some(m);
     }
     if let Some(a) = act {
@@ -187,57 +195,44 @@ fn save_as(
     None
 }
 
-fn settings(ui: &mut Ui, st: &mut State, close: &mut bool) {
-    title(ui, "Settings");
-    let s = &mut st.settings;
-    let before = s.clone();
-    egui::Grid::new("settings-grid")
-        .num_columns(2)
-        .spacing([24.0, 12.0])
-        .show(ui, |ui| {
-            ui.label("Theme");
-            ui.horizontal(|ui| {
-                for k in [ThemeKind::Dark, ThemeKind::Light, ThemeKind::Ferrous] {
-                    if ui.selectable_label(s.theme == k, k.label()).clicked() {
-                        s.theme = k;
-                        theme::apply(ui.ctx(), k);
-                    }
-                }
-            });
-            ui.end_row();
-            ui.label("Check SSL certificates");
-            let mut verify = !s.insecure;
-            if ui.checkbox(&mut verify, "").changed() {
-                s.insecure = !verify;
-            }
-            ui.end_row();
-            ui.label("Follow redirects");
-            ui.checkbox(&mut s.follow_redirects, "");
-            ui.end_row();
-            ui.label("Request timeout");
-            ui.add(
-                egui::DragValue::new(&mut s.timeout_ms)
-                    .range(1000..=3_600_000)
-                    .suffix(" ms")
-                    .speed(100),
-            );
-            ui.end_row();
-            ui.label("Response beside the request");
-            ui.checkbox(&mut s.two_pane, "");
-            ui.end_row();
-        });
-    if *s != before {
-        s.save();
-    }
+/// "Unsaved changes": Save (then close), Don't save (close now) or Cancel.
+fn unsaved(ui: &mut Ui, st: &State, key: u64, close: &mut bool) -> Option<Action> {
+    let Some(t) = st.tab(key) else {
+        *close = true;
+        return None;
+    };
+    title(ui, "Do you want to save the changes?");
+    ui.label(
+        RichText::new(format!(
+            "\"{}\" has changes that aren't saved. They are lost if you don't save them.",
+            t.name
+        ))
+        .color(p().text_weak),
+    );
     ui.add_space(10.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if ui::button(ui, "Done").clicked() {
+    let mut act: Option<Action> = None;
+    ui.horizontal(|ui| {
+        if ui::button(ui, "Don't save").clicked() {
             *close = true;
+            act = Some(Box::new(move |st: &mut State| st.close_tab_now(key)));
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui::accent_button(ui, "Save", 90.0).clicked() {
+                *close = true;
+                act = Some(Box::new(move |st: &mut State| {
+                    st.extras.close_after_save.insert(key, std::time::Instant::now());
+                    st.save(key, false);
+                }));
+            }
+            if ui::button(ui, "Cancel").clicked() {
+                *close = true;
+            }
+        });
     });
+    act
 }
 
-const SHORTCUTS: [(&str, &str); 14] = [
+const SHORTCUTS: [(&str, &str); 17] = [
     ("Ctrl+Enter", "Send"),
     ("Ctrl+S", "Save"),
     ("Ctrl+Shift+S", "Save as"),
@@ -252,10 +247,24 @@ const SHORTCUTS: [(&str, &str); 14] = [
     ("Ctrl+Alt+V", "Response beside or below"),
     ("Ctrl+,", "Settings"),
     ("Middle click on a tab", "Close it"),
+    ("Ctrl+click in the sidebar", "Open in a new tab"),
+    ("Double click on a tab", "Rename it"),
+    ("Ctrl+O", "Import"),
 ];
 
 fn shortcuts(ui: &mut Ui, close: &mut bool) {
     title(ui, "Keyboard shortcuts");
+    shortcuts_table(ui);
+    ui.add_space(10.0);
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if ui::button(ui, "Done").clicked() {
+            *close = true;
+        }
+    });
+}
+
+/// The list of keyboard shortcuts (also on the Settings > Shortcuts page).
+pub fn shortcuts_table(ui: &mut Ui) {
     egui::Grid::new("keys")
         .num_columns(2)
         .striped(true)
@@ -267,12 +276,6 @@ fn shortcuts(ui: &mut Ui, close: &mut bool) {
                 ui.end_row();
             }
         });
-    ui.add_space(10.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if ui::button(ui, "Done").clicked() {
-            *close = true;
-        }
-    });
 }
 
 fn under_the_hood(ui: &mut Ui, mem_mb: Option<u64>, started_s: Option<f32>, close: &mut bool) {

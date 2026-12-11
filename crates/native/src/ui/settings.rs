@@ -1,0 +1,552 @@
+//! Settings (Ctrl+,), laid out like Postman's: pages on the left (General, Themes, Shortcuts,
+//! Data, Certificates, Proxy, About) and the page on the right. Changes are kept at once.
+//! The send settings take effect through `prefs::SendHook` on the next request.
+use crate::persist::Settings;
+use crate::prefs::{ClientCert, ProxyMode};
+use crate::state::{Modal, State};
+use crate::theme::{self, p, ThemeKind};
+use crate::ui;
+use crate::ui::filepick::{self, FilePick, Purpose};
+use apiferry_core::{Collection, Environment, Item};
+use eframe::egui::{self, RichText, Ui};
+use serde_json::{json, Value};
+
+/// A page of the dialog.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    General,
+    Themes,
+    Shortcuts,
+    Data,
+    Certificates,
+    Proxy,
+    About,
+}
+
+const PAGES: [(Page, &str, &str); 7] = [
+    (Page::General, "settings", "General"),
+    (Page::Themes, "moon", "Themes"),
+    (Page::Shortcuts, "lightning", "Shortcuts"),
+    (Page::Data, "export", "Data"),
+    (Page::Certificates, "lock", "Certificates"),
+    (Page::Proxy, "globe", "Proxy"),
+    (Page::About, "info", "About"),
+];
+
+/// Something chosen on a page that needs the whole state; done after drawing.
+enum Act {
+    ExportAll,
+    Import,
+    UnderTheHood,
+}
+
+/// The dialog's body. Sets `close` when Done is clicked.
+pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
+    let mut act = None;
+    let page = st.extras.settings_page;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Settings").size(16.0).strong().color(p().text));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui::icon_button(ui, "close", "Close").clicked() {
+                *close = true;
+            }
+        });
+    });
+    ui.add_space(8.0);
+    let before = st.settings.clone();
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(150.0);
+            for (pg, icon, label) in PAGES {
+                let on = page == pg;
+                let r = ui.add(
+                    egui::Button::new(RichText::new(label).color(if on { p().text } else { p().text_weak }))
+                        .fill(if on { p().raised } else { egui::Color32::TRANSPARENT })
+                        .min_size(egui::vec2(150.0, 28.0)),
+                );
+                ui::icon_at(
+                    ui,
+                    icon,
+                    egui::Rect::from_center_size(egui::pos2(r.rect.min.x + 14.0, r.rect.center().y), egui::vec2(13.0, 13.0)),
+                    if on { p().accent } else { p().text_faint },
+                );
+                if r.clicked() {
+                    st.extras.settings_page = pg;
+                }
+            }
+        });
+        ui.separator();
+        ui.vertical(|ui| {
+            ui.set_width(540.0);
+            ui.set_min_height(380.0);
+            egui::ScrollArea::vertical()
+                .id_salt("settings-page")
+                .max_height(460.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| match page {
+                    Page::General => general(ui, &mut st.settings),
+                    Page::Themes => themes(ui, &mut st.settings),
+                    Page::Shortcuts => ui::modals::shortcuts_table(ui),
+                    Page::Data => act = data(ui, st.collections.len(), st.envs.len()),
+                    Page::Certificates => certificates(ui, &mut st.settings),
+                    Page::Proxy => proxy(ui, &mut st.settings),
+                    Page::About => act = about(ui),
+                });
+        });
+    });
+    if st.settings != before {
+        st.settings.save();
+    }
+    ui.add_space(8.0);
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if ui::button(ui, "Done").clicked() {
+            *close = true;
+        }
+    });
+    match act {
+        Some(Act::ExportAll) => export_all(st),
+        Some(Act::Import) => ui::import::open(st),
+        Some(Act::UnderTheHood) => st.modal = Some(Modal::UnderTheHood),
+        None => {}
+    }
+}
+
+fn heading(ui: &mut Ui, text: &str) {
+    ui.add_space(4.0);
+    ui.label(RichText::new(text).strong().color(p().text));
+    ui.add_space(4.0);
+}
+
+/// A setting: its name and a hint on the left, the control on the right.
+fn row(ui: &mut Ui, label: &str, hint: &str, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(330.0);
+            ui.label(RichText::new(label).color(p().text));
+            if !hint.is_empty() {
+                ui.add(egui::Label::new(RichText::new(hint).color(p().text_faint).small()).wrap());
+            }
+        });
+        add(ui);
+    });
+    ui.add_space(8.0);
+}
+
+fn toggle(ui: &mut Ui, label: &str, hint: &str, v: &mut bool) {
+    row(ui, label, hint, |ui| {
+        ui.checkbox(v, if *v { "On" } else { "Off" });
+    });
+}
+
+fn general(ui: &mut Ui, s: &mut Settings) {
+    heading(ui, "Request");
+    row(ui, "Request timeout", "How long to wait for a response before giving up.", |ui| {
+        ui.add(
+            egui::DragValue::new(&mut s.timeout_ms)
+                .range(1000..=3_600_000)
+                .suffix(" ms")
+                .speed(100),
+        );
+    });
+    row(
+        ui,
+        "Largest response",
+        "Bigger responses are refused, so a huge download can't fill memory.",
+        |ui| {
+            ui.add(egui::DragValue::new(&mut s.prefs.max_response_mb).range(1..=50).suffix(" MB"));
+        },
+    );
+    let mut verify = !s.insecure;
+    toggle(
+        ui,
+        "Check SSL certificates",
+        "Stop when a server's certificate isn't valid. Turn off only for test servers.",
+        &mut verify,
+    );
+    s.insecure = !verify;
+    toggle(
+        ui,
+        "Follow redirects",
+        "Go to the new address on 3xx answers (up to 10 times).",
+        &mut s.follow_redirects,
+    );
+    toggle(
+        ui,
+        "Send no-cache header",
+        "Add \"Cache-Control: no-cache\" so servers and proxies answer fresh.",
+        &mut s.prefs.send_no_cache,
+    );
+    toggle(
+        ui,
+        "Send a request token header",
+        "Add a random \"Apiferry-Token\" header to each request.",
+        &mut s.prefs.send_token,
+    );
+    toggle(
+        ui,
+        "Trim keys and values in request body",
+        "Remove spaces around form-data and x-www-form-urlencoded keys and values.",
+        &mut s.prefs.trim_keys,
+    );
+    heading(ui, "Layout");
+    toggle(
+        ui,
+        "Response beside the request",
+        "Two panes side by side instead of one above the other (Ctrl+Alt+V).",
+        &mut s.two_pane,
+    );
+}
+
+fn themes(ui: &mut Ui, s: &mut Settings) {
+    heading(ui, "Theme");
+    ui.horizontal(|ui| {
+        for (k, pal) in [
+            (ThemeKind::Dark, &theme::DARK),
+            (ThemeKind::Light, &theme::LIGHT),
+            (ThemeKind::Ferrous, &theme::FERROUS),
+        ] {
+            let (rect, r) = ui.allocate_exact_size(egui::vec2(160.0, 110.0), egui::Sense::click());
+            let painter = ui.painter();
+            painter.rect_filled(rect, egui::CornerRadius::same(theme::RADIUS), pal.bg);
+            let side = egui::Rect::from_min_size(rect.min, egui::vec2(40.0, rect.height()));
+            painter.rect_filled(side.shrink(4.0), egui::CornerRadius::same(3), pal.panel);
+            let bar = egui::Rect::from_min_size(rect.min + egui::vec2(48.0, 10.0), egui::vec2(100.0, 12.0));
+            ui::paint_gradient(painter, bar, egui::CornerRadius::same(3), false);
+            for i in 0..3 {
+                let line = egui::Rect::from_min_size(
+                    rect.min + egui::vec2(48.0, 32.0 + i as f32 * 14.0),
+                    egui::vec2(90.0 - i as f32 * 18.0, 6.0),
+                );
+                painter.rect_filled(line, egui::CornerRadius::same(2), pal.text_faint);
+            }
+            painter.text(
+                rect.left_bottom() + egui::vec2(48.0, -14.0),
+                egui::Align2::LEFT_CENTER,
+                k.label(),
+                theme::body(12.0),
+                pal.text,
+            );
+            let on = s.theme == k;
+            ui::outline(
+                ui,
+                rect,
+                if on {
+                    p().accent
+                } else if r.hovered() {
+                    p().border_strong
+                } else {
+                    p().border
+                },
+            );
+            if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
+                s.theme = k;
+                theme::apply(ui.ctx(), k);
+            }
+            ui.add_space(8.0);
+        }
+    });
+    ui.add_space(8.0);
+    ui.label(
+        RichText::new("Dark and Light use Apiferry's cyan and violet. Ferrous is a rust-iron and steel look.")
+            .color(p().text_faint)
+            .small(),
+    );
+}
+
+fn data(ui: &mut Ui, collections: usize, envs: usize) -> Option<Act> {
+    let mut act = None;
+    heading(ui, "Export data");
+    ui.label(
+        RichText::new(format!(
+            "Save every collection ({collections}) and environment ({envs}) of this workspace in one file, in the Postman data format other tools can read."
+        ))
+        .color(p().text_weak),
+    );
+    ui.add_space(6.0);
+    if ui::button(ui, "Export all data").clicked() {
+        act = Some(Act::ExportAll);
+    }
+    ui.add_space(12.0);
+    heading(ui, "Import data");
+    ui.label(
+        RichText::new(
+            "Bring in collections and environments from a file, a link or pasted text: Postman, OpenAPI, Insomnia, HAR, cURL and more.",
+        )
+        .color(p().text_weak),
+    );
+    ui.add_space(6.0);
+    if ui::button(ui, "Import...").clicked() {
+        act = Some(Act::Import);
+    }
+    act
+}
+
+/// Read a PEM file for a certificate setting. Err: a message to show.
+fn read_pem(path: &std::path::Path) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("Couldn't read the file: {e}"))?;
+    if meta.len() > 1_000_000 {
+        return Err("That file is too big to be a certificate.".into());
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Couldn't read the file: {e}"))?;
+    if !text.contains("-----BEGIN") {
+        return Err("That file isn't a PEM certificate or key (it should contain -----BEGIN).".into());
+    }
+    Ok(text)
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// A "Select file" button that reads a PEM file into `pem` (and its name into `name`).
+fn pem_picker(ui: &mut Ui, id: &str, pem: &mut String, name: &mut String) {
+    let fid = egui::Id::unique(("settings-pem", id));
+    let err_id = fid.with("err");
+    if let Some(path) = filepick::take(ui.ctx(), fid) {
+        match read_pem(&path) {
+            Ok(t) => {
+                *pem = t;
+                *name = file_name(&path);
+                ui.data_mut(|d| d.remove::<String>(err_id));
+            }
+            Err(e) => {
+                ui.data_mut(|d| d.insert_temp(err_id, e));
+            }
+        }
+    }
+    ui.horizontal(|ui| {
+        let label = if pem.is_empty() { "Select file" } else { "Replace" };
+        if ui::button(ui, label).clicked() {
+            filepick::open(
+                ui.ctx(),
+                FilePick::open_file(Purpose::Field(fid), "Select a PEM file", &["pem", "crt", "cer", "key"]),
+            );
+        }
+        if !pem.is_empty() {
+            ui.label(RichText::new(if name.is_empty() { "(set)" } else { name.as_str() }).color(p().text_weak));
+        }
+    });
+    if let Some(e) = ui.data(|d| d.get_temp::<String>(err_id)) {
+        ui.label(RichText::new(e).color(p().err).small());
+    }
+}
+
+fn certificates(ui: &mut Ui, s: &mut Settings) {
+    let pr = &mut s.prefs;
+    heading(ui, "CA certificates");
+    ui.label(
+        RichText::new("Trust servers signed by your own certificate authority (a PEM file with one or more certificates).")
+            .color(p().text_weak),
+    );
+    ui.add_space(4.0);
+    ui.checkbox(&mut pr.ca_on, "Use these CA certificates");
+    if pr.ca_on {
+        pem_picker(ui, "ca", &mut pr.ca_pem, &mut pr.ca_file);
+    }
+    ui.add_space(12.0);
+    heading(ui, "Client certificates");
+    ui.label(RichText::new("Sent to servers that ask who you are (mutual TLS). One per host; the port is optional.").color(p().text_weak));
+    ui.add_space(4.0);
+    let mut remove = None;
+    for (i, c) in pr.certs.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(&c.host).font(theme::mono(12.5)).color(p().text));
+            ui.label(
+                RichText::new(format!("{}  ·  {}", c.cert_file, c.key_file))
+                    .color(p().text_faint)
+                    .small(),
+            );
+            if ui::icon_button(ui, "trash", "Remove").clicked() {
+                remove = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remove {
+        pr.certs.remove(i);
+    }
+    let id = egui::Id::unique("settings-new-cert");
+    let mut c: ClientCert = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
+    egui::Frame::new()
+        .stroke(egui::Stroke::new(1.0, p().border))
+        .corner_radius(theme::RADIUS)
+        .inner_margin(10)
+        .show(ui, |ui| {
+            ui.label(RichText::new("Add a certificate").color(p().text_weak).small());
+            ui.add(
+                egui::TextEdit::singleline(&mut c.host)
+                    .hint_text("Host, for example api.example.test:8443")
+                    .desired_width(320.0),
+            );
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Certificate").color(p().text_weak));
+                pem_picker(ui, "cert", &mut c.cert, &mut c.cert_file);
+            });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Private key").color(p().text_weak));
+                pem_picker(ui, "key", &mut c.key, &mut c.key_file);
+            });
+            let ready = !c.host.trim().is_empty() && !c.cert.is_empty() && !c.key.is_empty();
+            if ui.add_enabled(ready, egui::Button::new("Add")).clicked() {
+                c.host = c.host.trim().to_string();
+                pr.certs.retain(|x| !x.host.eq_ignore_ascii_case(&c.host));
+                pr.certs.push(std::mem::take(&mut c));
+            }
+        });
+    if c == ClientCert::default() {
+        ui.data_mut(|d| d.remove::<ClientCert>(id));
+    } else {
+        ui.data_mut(|d| {
+            d.insert_temp(id, c);
+        });
+    }
+}
+
+fn proxy(ui: &mut Ui, s: &mut Settings) {
+    let pr = &mut s.prefs;
+    heading(ui, "Proxy");
+    ui.label(RichText::new("Where HTTP requests go out. WebSocket, gRPC and MQTT connect directly.").color(p().text_weak));
+    ui.add_space(6.0);
+    ui.radio_value(
+        &mut pr.proxy,
+        ProxyMode::System,
+        "Use the system proxy (HTTP_PROXY, HTTPS_PROXY, NO_PROXY)",
+    );
+    ui.radio_value(&mut pr.proxy, ProxyMode::Off, "No proxy");
+    ui.radio_value(&mut pr.proxy, ProxyMode::Custom, "Use this proxy:");
+    if pr.proxy != ProxyMode::Custom {
+        return;
+    }
+    ui.add_space(6.0);
+    egui::Grid::new("proxy-grid").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+        ui.label(RichText::new("Address").color(p().text_weak));
+        ui.add(
+            egui::TextEdit::singleline(&mut pr.proxy_url)
+                .hint_text("http://proxy.example.test:3128")
+                .desired_width(320.0),
+        );
+        ui.end_row();
+        ui.label(RichText::new("Username").color(p().text_weak));
+        ui.add(
+            egui::TextEdit::singleline(&mut pr.proxy_user)
+                .hint_text("optional")
+                .desired_width(320.0),
+        );
+        ui.end_row();
+        ui.label(RichText::new("Password").color(p().text_weak));
+        ui.add(egui::TextEdit::singleline(&mut pr.proxy_pass).password(true).desired_width(320.0));
+        ui.end_row();
+        ui.label(RichText::new("Skip the proxy for").color(p().text_weak));
+        ui.add(
+            egui::TextEdit::singleline(&mut pr.no_proxy)
+                .hint_text("localhost, 127.0.0.1, .corp.example.test")
+                .desired_width(320.0),
+        );
+        ui.end_row();
+    });
+}
+
+fn about(ui: &mut Ui) -> Option<Act> {
+    let mut act = None;
+    heading(ui, "Apiferry");
+    egui::Grid::new("about-grid").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
+        ui.label(RichText::new("Version").color(p().text_weak));
+        ui.label(RichText::new(env!("CARGO_PKG_VERSION")).font(theme::mono(12.5)));
+        ui.end_row();
+        ui.label(RichText::new("Licence").color(p().text_weak));
+        ui.label("MIT, free and open source");
+        ui.end_row();
+        ui.label(RichText::new("Built with").color(p().text_weak));
+        ui.label("Rust, egui, tokio, reqwest, rustls, QuickJS");
+        ui.end_row();
+    });
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        if ui::button(ui, "Under the hood").clicked() {
+            act = Some(Act::UnderTheHood);
+        }
+        ui.hyperlink_to("Source code", "https://github.com/saikatnjm/apiferry");
+        ui.label(RichText::new("·").color(p().text_faint));
+        ui.hyperlink_to("Buy me a coffee", "https://buymeacoffee.com/njmsaikat");
+    });
+    act
+}
+
+/// Every collection and environment, in Postman's "Export data" format (`import_dump` reads it).
+pub fn dump(collections: &[Collection], items: &[Item], envs: &[Environment]) -> Value {
+    use apiferry_core::import::postman::{export_collection, export_environment};
+    json!({
+        "version": 1,
+        "collections": collections.iter().map(|c| export_collection(c, items)).collect::<Vec<_>>(),
+        "environments": envs.iter().map(export_environment).collect::<Vec<_>>(),
+    })
+}
+
+fn export_all(st: &mut State) {
+    let v = dump(&st.collections, &st.items, &st.envs);
+    let name = format!(
+        "{}.apiferry_data.json",
+        st.workspace()
+            .map(|w| crate::persist::safe(&w.name))
+            .unwrap_or_else(|| "workspace".into())
+    );
+    match serde_json::to_string_pretty(&v) {
+        Ok(text) => match crate::state::write_download(&name, text.as_bytes()) {
+            Ok(path) => st.toast(format!("Exported to {path}")),
+            Err(e) => st.error(format!("Couldn't save the file: {e}")),
+        },
+        Err(e) => st.error(format!("Couldn't export: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use apiferry_core::{ItemData, RequestData, KV};
+
+    #[test]
+    fn the_dump_imports_back() {
+        let col = Collection {
+            id: "c1".into(),
+            workspace_id: "w".into(),
+            name: "Shop".into(),
+            description: String::new(),
+            auth: apiferry_core::Auth::None,
+            variables: vec![KV::new("base", "http://h.test")],
+            pre_request_script: String::new(),
+            test_script: String::new(),
+            rev: 1,
+            updated_by: String::new(),
+            updated_at: 0,
+        };
+        let item = Item {
+            id: "i1".into(),
+            collection_id: "c1".into(),
+            parent_id: None,
+            name: "List".into(),
+            sort: 1.0,
+            data: ItemData::Request(RequestData {
+                url: "{{base}}/items".into(),
+                ..Default::default()
+            }),
+            rev: 1,
+            updated_by: String::new(),
+            updated_at: 0,
+        };
+        let env = Environment {
+            id: "e1".into(),
+            workspace_id: "w".into(),
+            name: "Local".into(),
+            variables: vec![KV::new("token", "t")],
+            rev: 1,
+            updated_by: String::new(),
+            updated_at: 0,
+        };
+        let v = dump(&[col], &[item], &[env]);
+        let r = apiferry_core::import::import_value(v, None).expect("imports");
+        assert_eq!(r.collections.len(), 1);
+        assert_eq!(r.collections[0].name, "Shop");
+        assert_eq!(r.collections[0].request_count(), 1);
+        assert_eq!(r.environments[0].name, "Local");
+    }
+}

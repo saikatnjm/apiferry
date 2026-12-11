@@ -39,7 +39,7 @@ pub fn right(ui: &mut Ui, st: &mut State) {
             .frame(fill.inner_margin(egui::Margin::symmetric(4, 8)))
             .show(ui, |ui| bar(ui, st));
     }
-    if st.team.side.is_none() {
+    if ui::rightbar::panel(ui, st) || st.team.side.is_none() {
         return;
     }
     team::sync_side(st);
@@ -62,6 +62,7 @@ fn bar(ui: &mut Ui, st: &mut State) {
     let doc = st.active_tab().and_then(|t| t.item_id.clone());
     let count = doc.as_ref().and_then(|d| st.team.comment_counts.get(d)).copied().unwrap_or(0);
     ui.vertical_centered(|ui| {
+        ui::rightbar::buttons(ui, st);
         for (kind, icon, tip) in [
             (SideKind::Info, "info", "Info: where it is, who saved it last"),
             (SideKind::Comments, "comment", "Comments"),
@@ -77,6 +78,8 @@ fn bar(ui: &mut Ui, st: &mut State) {
                 badge(ui, r.rect.right_top() + vec2(-4.0, 4.0), count);
             }
             if r.clicked() {
+                st.extras.right = None;
+                st.extras.code = None;
                 team::toggle_side(st, kind, None);
             }
             ui.add_space(4.0);

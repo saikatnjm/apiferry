@@ -449,9 +449,10 @@ pub fn start(st: &mut State, key: u64, ctx: &egui::Context) {
     r.page = Page::Results;
     r.env_name = env_name;
     let (progress, cancel, ctx) = (r.progress.clone(), r.cancel.clone(), ctx.clone());
+    let hook = crate::prefs::SendHook::new(&st.settings.prefs, Some(st.extras.jar()));
     st.net.exec(
         move |rt| {
-            let send = |q: SendRequest| rt.block_on(apiferry_core::engine::send(q));
+            let send = |q: SendRequest| hook.send(rt, q);
             let wake = || ctx.request_repaint();
             run_plan(plan, &send, &cancel, &progress, &wake)
         },
@@ -462,10 +463,7 @@ pub fn start(st: &mut State, key: u64, ctx: &egui::Context) {
 /// The run ended: its Console lines, and (when kept) the variables the scripts set.
 fn finished(st: &mut State, fin: Finished, keep: Option<(Option<String>, String)>) {
     st.console.extend(fin.console);
-    if st.console.len() > 500 {
-        let cut = st.console.len() - 500;
-        st.console.drain(..cut);
-    }
+    crate::ui::console::trim(&mut st.console);
     let Some((env_id, first_item)) = keep else { return };
     let mut ch = fin.changes;
     // environment values go to the run's environment, which may not be the active one
@@ -661,6 +659,7 @@ fn absorb(o: &ScriptOutput, fin: &mut Finished, error: &mut Option<String>) {
             size: 0,
             error: None,
             script: true,
+            detail: None,
         });
     }
     merge(&mut fin.changes, &o.changes);
@@ -757,6 +756,12 @@ fn run_step(
         size: row.size,
         error: if row.status == 0 { row.error.clone() } else { None },
         script: false,
+        detail: Some(Box::new(crate::ui::console::Detail {
+            request_headers: row.request_headers.clone(),
+            request_body: String::new(),
+            response_headers: row.response_headers.clone(),
+            response_body: row.body.clone(),
+        })),
     });
     (row, next)
 }

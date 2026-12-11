@@ -107,6 +107,9 @@ pub enum TabKind {
     Globals,
     /// The Collection Runner (its state is in `Tab::runner`).
     Runner,
+    /// A collection's or folder's overview (the id of either). Its description and scripts
+    /// are edited in `draft`, its auth in `draft.auth`, a collection's variables in `env_draft`.
+    Overview(String),
 }
 
 pub struct Done {
@@ -165,6 +168,7 @@ impl Tab {
             TabKind::Request => self.draft != self.saved,
             TabKind::Environment(_) | TabKind::Globals => self.env_draft != self.env_saved,
             TabKind::Runner => false,
+            TabKind::Overview(_) => self.draft != self.saved || self.env_draft != self.env_saved,
         };
         if self.dirty {
             self.preview = false;
@@ -197,14 +201,16 @@ pub struct ConsoleLine {
     pub error: Option<String>,
     /// A line a script logged (`method` is its level, `url` its text).
     pub script: bool,
+    /// What went out and came back (kept for the newest requests only).
+    pub detail: Option<Box<crate::ui::console::Detail>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::enum_variant_names)] // every confirmation today is a delete
 pub enum ConfirmAction {
     DeleteCollection(String),
     DeleteItem(String),
     DeleteEnv(String),
-    CloseDirtyTab(u64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -232,6 +238,12 @@ pub enum Modal {
     Settings,
     UnderTheHood,
     Shortcuts,
+    /// The cookie manager (its state: `State::extras.cookies`).
+    Cookies,
+    /// The Import dialog (its state: `State::extras.import`).
+    Import,
+    /// "Unsaved changes": Save, Don't save or Cancel before closing this tab.
+    Unsaved(u64),
 }
 
 #[derive(Default)]
@@ -318,6 +330,8 @@ pub struct State {
     pub team: crate::team::Team,
     /// WebSocket, Socket.IO, MQTT, Server-Sent Events and gRPC connections, and GraphQL schemas, per tab.
     pub proto: crate::proto::Sessions,
+    /// Code snippets, cookies, import, overview, console filters (see `extras.rs`).
+    pub extras: crate::extras::Extras,
     sync: Sync,
     next_key: u64,
 }
@@ -368,6 +382,7 @@ impl State {
             notice: None,
             team: Default::default(),
             proto: Default::default(),
+            extras: Default::default(),
             sync: Sync::default(),
             next_key: 1,
         }
@@ -1226,12 +1241,7 @@ impl State {
     pub fn close_tab(&mut self, key: u64) {
         let Some(t) = self.tab(key) else { return };
         if t.dirty {
-            let name = t.name.clone();
-            self.modal = Some(Modal::Confirm {
-                title: "Close without saving?".into(),
-                body: format!("\"{name}\" has changes that aren't saved. Closing the tab loses them."),
-                action: ConfirmAction::CloseDirtyTab(key),
-            });
+            self.modal = Some(Modal::Unsaved(key));
             return;
         }
         self.close_tab_now(key);
@@ -1512,7 +1522,10 @@ impl State {
             .and_then(|it| self.collection(&it.collection_id))
             .map(|c| c.variables.clone())
             .unwrap_or_default();
+        let jar = (!t.draft.settings.no_cookie_jar).then(|| self.extras.jar());
+        let hook = crate::prefs::SendHook::new(&self.settings.prefs, jar);
         Some(ExecIn {
+            hook,
             pre: self.script_chain(item_id, &t.draft.pre_request_script, true),
             post: self.script_chain(item_id, &t.draft.test_script, false),
             draft: t.draft.clone(),
@@ -1649,6 +1662,7 @@ impl State {
                 size: 0,
                 error: None,
                 script: true,
+                detail: None,
             });
         }
         let (status, time_ms, size, error) = match &out.result {
@@ -1664,11 +1678,13 @@ impl State {
                 size,
                 error,
                 script: false,
+                detail: Some(Box::new(crate::ui::console::Detail::new(
+                    &out.sent,
+                    out.result.as_ref().ok().map(|r| &r.0),
+                ))),
             });
         }
-        if self.console.len() > 500 {
-            self.console.drain(..self.console.len() - 500);
-        }
+        crate::ui::console::trim(&mut self.console);
     }
 
     /// Keep what scripts set: environment values on this device (current values), collection
@@ -1741,6 +1757,9 @@ impl State {
         }
         if t.kind == TabKind::Globals {
             return crate::ui::envtab::save_globals(self, key);
+        }
+        if let TabKind::Overview(_) = t.kind {
+            return crate::ui::collection::save(self, key);
         }
         if !self.can_edit() {
             return self.error("You can view this workspace but not change it.");
@@ -2037,7 +2056,6 @@ impl State {
     pub fn confirm(&mut self, what: ConfirmAction) {
         self.modal = None;
         let (path, ev) = match &what {
-            ConfirmAction::CloseDirtyTab(k) => return self.close_tab_now(*k),
             ConfirmAction::DeleteCollection(id) => (
                 format!("/collections/{id}"),
                 Event::CollectionDeleted {
@@ -2459,6 +2477,8 @@ pub fn response_file_name(url: &str, r: &SendResponse) -> String {
 
 /// What a send needs, owned (it runs on another thread).
 pub struct ExecIn {
+    /// Settings, proxy, certificates and the cookie jar the send uses.
+    pub hook: crate::prefs::SendHook,
     pub req: SendRequest,
     pub draft: RequestData,
     pub auth: Auth,
@@ -2482,12 +2502,15 @@ pub struct ExecOut {
     pub logs: Vec<crate::script::ConsoleLine>,
     pub script_error: Option<String>,
     pub changes: crate::script::VarChanges,
+    /// The request as it went on the wire (for the Console).
+    pub sent: SendRequest,
 }
 
 /// Run pre-request scripts, send, run post-response scripts. Blocking: call on a worker thread.
 pub fn execute(rt: &tokio::runtime::Handle, x: ExecIn) -> ExecOut {
     use crate::script::{self, Phase, ScriptInfo, ScriptInput};
-    let send = |r: SendRequest| rt.block_on(apiferry_core::engine::send(r));
+    let hook = x.hook;
+    let send = |r: SendRequest| hook.send(rt, r);
     let info = ScriptInfo {
         request_name: x.name.clone(),
         request_id: x.id.clone(),
@@ -2503,6 +2526,7 @@ pub fn execute(rt: &tokio::runtime::Handle, x: ExecIn) -> ExecOut {
         logs: vec![],
         script_error: None,
         changes: Default::default(),
+        sent: SendRequest::default(),
     };
     let mut req = x.req;
     let (mut env, mut col, mut globals, mut local) = (x.env, x.col, x.globals, vec![]);
@@ -2515,9 +2539,11 @@ pub fn execute(rt: &tokio::runtime::Handle, x: ExecIn) -> ExecOut {
             collection_vars: col.clone(),
             globals: globals.clone(),
             info: info.clone(),
+            cookies: hook.script_jar(),
             ..Default::default()
         };
         let o = script::run(input, &send);
+        hook.apply_jar_ops(&o.jar_ops);
         out.logs.extend(o.console);
         out.script_error = o.error;
         merge_changes(&mut out.changes, o.changes);
@@ -2543,7 +2569,9 @@ pub fn execute(rt: &tokio::runtime::Handle, x: ExecIn) -> ExecOut {
         };
     }
     out.url = req.url.clone();
-    let res = send(req.clone());
+    out.sent = req.clone();
+    hook.prepare(&mut out.sent);
+    let res = hook.finish(&req.url, rt.block_on(apiferry_core::engine::send(out.sent.clone())));
     if let (Ok(resp), false) = (&res, x.post.is_empty()) {
         let input = ScriptInput {
             phase: Phase::Test,
@@ -2555,9 +2583,11 @@ pub fn execute(rt: &tokio::runtime::Handle, x: ExecIn) -> ExecOut {
             globals,
             local,
             info,
+            cookies: hook.script_jar(),
             ..Default::default()
         };
         let o = script::run(input, &send);
+        hook.apply_jar_ops(&o.jar_ops);
         out.logs.extend(o.console);
         out.tests = o.tests;
         out.visual = o.visualizer.map(|v| crate::ui::response::html_to_text(&v.html));

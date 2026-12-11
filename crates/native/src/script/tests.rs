@@ -844,3 +844,45 @@ fn memory_of_one_run() {
     );
     assert!(bytes > 0 && (bytes as usize) < MEMORY_LIMIT);
 }
+
+#[test]
+fn cookie_jar_for_allowed_domains_only() {
+    let mut i = pre(r#"
+        const jar = pm.cookies.jar();
+        jar.get("https://api.example.test/x", "sid", (e, v) => console.log("get", e, v));
+        jar.set("https://api.example.test", "theme", "dark", (e) => console.log("set", e));
+        jar.getAll("https://api.example.test", (e, all) => console.log("all", all.map(c => c.name).join(",")));
+        jar.unset("https://api.example.test", "sid");
+        jar.get("https://other.test", "a", (e) => console.log("blocked", !!e));
+    "#);
+    i.cookies = JarAccess {
+        allowed: vec!["example.test".into()],
+        cookies: vec![crate::cookiejar::Cookie {
+            domain: "example.test".into(),
+            path: "/".into(),
+            name: "sid".into(),
+            value: "abc".into(),
+            expires: None,
+            secure: false,
+            http_only: false,
+            host_only: false,
+        }],
+    };
+    let o = go(i);
+    assert!(o.error.is_none(), "{:?}", o.error);
+    assert_eq!(logs(&o), ["get null abc", "set null", "all sid,theme", "blocked true"]);
+    assert_eq!(
+        o.jar_ops,
+        vec![
+            JarOp::Set {
+                host: "api.example.test".into(),
+                name: "theme".into(),
+                value: "dark".into()
+            },
+            JarOp::Unset {
+                host: "api.example.test".into(),
+                name: "sid".into()
+            },
+        ]
+    );
+}

@@ -14,7 +14,7 @@ use crate::theme::{self, p};
 use crate::ui;
 use eframe::egui::{self, RichText, Ui};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -28,7 +28,7 @@ const MAX_RECENT: usize = 8;
 pub enum Purpose {
     /// A widget waits for it: `take(ctx, id)` hands it over.
     Field(egui::Id),
-    /// Import the file into the current workspace (Postman, OpenAPI, cURL...).
+    /// Show the file in the Import dialog (Postman, OpenAPI, cURL...).
     Import,
     /// Export a collection ("collection") or an environment ("env") to this path.
     Export {
@@ -267,7 +267,7 @@ fn deliver(ctx: &egui::Context, st: &mut State, purpose: Purpose, path: PathBuf)
             ctx.data_mut(|d| d.insert_temp(result_id(id), path));
             ctx.request_repaint();
         }
-        Purpose::Import => import(st, &path),
+        Purpose::Import => crate::ui::import::open_file(st, &path),
         Purpose::Export { kind, id } => export(st, kind, &id, path),
     }
 }
@@ -486,29 +486,6 @@ fn confirm(f: &mut FilePick) -> Option<PathBuf> {
 }
 
 // ---------- imports and exports ----------
-
-/// Import a file into the current workspace (the server reads Postman, OpenAPI, cURL...).
-fn import(st: &mut State, path: &Path) {
-    let Some(wid) = st.workspace_id.clone() else { return };
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) => return st.error(format!("Couldn't read {}: {e}", path.display())),
-    };
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    st.net.call::<Value>(
-        Method::Post,
-        &format!("/workspaces/{wid}/import"),
-        Some(json!({ "text": text })),
-        move |st, res| match res {
-            Ok(v) => {
-                let what = v.get("format").and_then(|x| x.as_str()).unwrap_or("file");
-                st.toast(format!("Imported {name} ({what})"));
-                st.load_snapshot(false);
-            }
-            Err(e) => st.error(format!("{name}: {}", e.msg)),
-        },
-    );
-}
 
 /// Export a collection or environment (Postman v2.1 JSON) to `path`.
 fn export(st: &mut State, kind: &str, id: &str, path: PathBuf) {

@@ -79,6 +79,28 @@ pub struct ScriptInput {
     pub packages: Vec<(String, String)>,
     /// 0 = DEFAULT_TIMEOUT_MS
     pub timeout_ms: u64,
+    /// pm.cookies.jar(): the cookies of the domains scripts may use (Settings > Cookies).
+    pub cookies: JarAccess,
+}
+
+/// What pm.cookies.jar() may see: the allowed domains and their cookies.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JarAccess {
+    /// Domains (and their subdomains) scripts may read and change.
+    pub allowed: Vec<String>,
+    /// The cookies of those domains.
+    pub cookies: Vec<crate::cookiejar::Cookie>,
+}
+
+/// A change pm.cookies.jar() made, applied to the cookie jar after the run.
+#[derive(Clone, Debug, PartialEq)]
+pub enum JarOp {
+    /// set(url, name, value): a cookie for the URL's host.
+    Set { host: String, name: String, value: String },
+    /// unset(url, name)
+    Unset { host: String, name: String },
+    /// clear(url): every cookie of the host.
+    Clear { host: String },
 }
 
 /// One pm.test (or legacy tests["..."]) result.
@@ -171,6 +193,8 @@ pub struct ScriptOutput {
     pub error: Option<String>,
     /// The run hit its time limit.
     pub timed_out: bool,
+    /// pm.cookies.jar() changes, in order.
+    pub jar_ops: Vec<JarOp>,
 }
 
 /// Run the scripts. `send` backs pm.sendRequest (it is called on this thread, synchronously).
@@ -500,6 +524,13 @@ fn input_json(i: &ScriptInput) -> Json {
             "iterationCount": i.info.iteration_count.max(1),
         },
         "packages": i.packages.iter().map(|(k, v)| (k.clone(), Json::String(v.clone()))).collect::<Map<_, _>>(),
+        "jar": {
+            "allowed": i.cookies.allowed,
+            "cookies": i.cookies.cookies.iter().map(|c| json!({
+                "domain": c.domain, "path": c.path, "name": c.name, "value": c.value,
+                "secure": c.secure, "httpOnly": c.http_only, "hostOnly": c.host_only,
+            })).collect::<Vec<_>>(),
+        },
     })
 }
 
@@ -596,12 +627,31 @@ fn apply(raw: &Json, input: &ScriptInput, out: &mut ScriptOutput) {
     if raw.as_object().is_some_and(|o| o.contains_key("next")) {
         out.next_request = Some(raw["next"].as_str().map(String::from));
     }
+    if let Some(ops) = raw["jar"].as_array() {
+        out.jar_ops = ops.iter().filter_map(jar_op).collect();
+    }
     if let Some(v) = raw["visual"].as_object() {
         out.visualizer = Some(Visualizer {
             template: val_str(&v["template"]),
             data: v.get("data").cloned().unwrap_or(Json::Null),
             html: val_str(&v["html"]),
         });
+    }
+}
+
+/// One pm.cookies.jar() change from the sandbox's output.
+fn jar_op(v: &Json) -> Option<JarOp> {
+    let host = val_str(&v["host"]);
+    let name = val_str(&v["name"]);
+    match v["op"].as_str()? {
+        "set" if !name.is_empty() => Some(JarOp::Set {
+            host,
+            name,
+            value: val_str(&v["value"]),
+        }),
+        "unset" => Some(JarOp::Unset { host, name }),
+        "clear" => Some(JarOp::Clear { host }),
+        _ => None,
     }
 }
 
