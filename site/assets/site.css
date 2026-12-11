@@ -631,3 +631,6 @@ html, body { overflow-x: clip; }
   .tree span:last-child { flex: 1 1 100%; padding-left: 26px; min-width: 0; }
   .reqs span { flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
 }
+/* big "0%": the % is a small unit beside the number, and nothing is clipped by the gradient text box */
+.x { padding-right: .08em; }
+.x .pc { font-size: .5em; letter-spacing: 0; margin-left: .08em; vertical-align: .55em; }
