@@ -121,6 +121,19 @@ const response = {
   check("local variables come back", r.vars.local.fromCol === "c", r.vars);
   check("setNextRequest(null) reports null", "next" in r && r.next === null, r.next);
 
+  console.log("visualizer");
+  r = await run({ phase: "test", response, code: `
+    var t = '<h1>{{title}}</h1>{{! a comment }}<table>{{#each response.items}}<tr class="{{#if @first}}first{{else}}rest{{/if}}"><td>{{@index}}</td><td>{{id}}</td><td>{{../title}}</td></tr>{{else}}<tr>none</tr>{{/each}}</table>'
+      + '{{#with response.user}}<p>{{id}}: {{#each roles}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}</p>{{/with}}<i>{{note}}</i><b>{{{note}}}</b>';
+    pm.visualizer.set(t, { title: "Items", response: pm.response.json(), note: "<x>" });` });
+  const vis = r.visual || "";
+  check("pm.visualizer.set renders the template", vis.includes("<h1>Items</h1>") && vis.includes('<tr class="first"><td>0</td><td>1</td><td>Items</td></tr><tr class="rest"><td>1</td><td>2</td>'), vis);
+  check("...with #with, #unless, @last and comments", vis.includes("<p>7: admin, dev</p>") && !vis.includes("comment"), vis);
+  check("...escapes {{x}} but not {{{x}}}", vis.includes("<i>&#60;x&#62;</i>") && vis.includes("<b><x></b>"), vis);
+  check("...and pm.getData() hands scripts the data, safely", vis.startsWith("<script>var pm={getData:") && vis.includes('"note":"\\u003cx>"'), vis.slice(0, 200));
+  r = await run({ phase: "test", response, code: `pm.visualizer.set("{{#each x}}open", {x: [1]})` });
+  check("an unclosed block is reported, not thrown", !r.visual && r.logs.some((l) => /not closed/.test(JSON.stringify(l))), r.logs);
+
   console.log(`\n${ok} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

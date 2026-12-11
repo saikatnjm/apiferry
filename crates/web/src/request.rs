@@ -11,6 +11,7 @@ use leptos::task::spawn_local;
 #[component]
 pub fn TabBody(tab: Tab) -> impl IntoView {
     match tab.kind.get_value() {
+        TabKind::Request if tab.draft.with_untracked(|d| d.method == crate::wsreq::METHOD) => view! { <crate::wsreq::WsView tab=tab /> }.into_any(),
         TabKind::Request => view! { <RequestView tab=tab /> }.into_any(),
         TabKind::Collection(id) => view! { <CollectionView id=id /> }.into_any(),
         TabKind::Environment(id) => view! { <EnvView id=id /> }.into_any(),
@@ -377,7 +378,7 @@ fn ResponseView(tab: Tab) -> impl IntoView {
     // "Preview" only applies to HTML; another response in the same tab falls back to Pretty.
     let mode = move || {
         let m = view_mode.get();
-        if m == "preview" && !is_html.get() { "pretty" } else { m }
+        if (m == "preview" && !is_html.get()) || (m == "visualize" && tab.visual.with(|v| v.is_none())) { "pretty" } else { m }
     };
     let shown_text = move || if mode() == "raw" { body_text.get() } else { pretty.with(|p| p.1.clone()).unwrap_or_else(|| body_text.get()) };
     let picker = RwSignal::new(None::<Picked>);
@@ -514,6 +515,10 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                         <Show when=move || is_html.get()>
                                             <button class:active=move || mode() == "preview" on:click=move |_| view_mode.set("preview")>"Preview"</button>
                                         </Show>
+                                        <Show when=move || tab.visual.with(|v| v.is_some())>
+                                            <button class:active=move || mode() == "visualize" on:click=move |_| view_mode.set("visualize")
+                                                title="What the post-response script drew with pm.visualizer.set()">"Visualize"</button>
+                                        </Show>
                                     </div>
                                     <span class="spacer"></span>
                                     <Show when=move || filter_open.get() && mode() == "pretty">
@@ -525,7 +530,7 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                         <button class="icon-btn" class:on=move || filter_open.get() title="Filter response (JSONPath)"
                                             on:click=move |_| { if filter_open.get_untracked() { jfilter.set(String::new()) } filter_open.update(|o| *o = !*o) }>{icon("filter")}</button>
                                     </Show>
-                                    <Show when=move || mode() != "preview">
+                                    <Show when=move || mode() != "preview" && mode() != "visualize">
                                         <button class="icon-btn" class:on=move || wrap.get() title="Wrap lines"
                                             on:click=move |_| { let w = !wrap.get_untracked(); crate::api::ls_set("af.wrap", if w { "1" } else { "0" }); wrap.set(w) }>{icon("wrap")}</button>
                                         <FindBar />
@@ -535,6 +540,8 @@ fn ResponseView(tab: Tab) -> impl IntoView {
                                 </div>
                                 {move || match mode() {
                                     "preview" => view! { <iframe class="preview" sandbox="" srcdoc=move || body_text.get()></iframe> }.into_any(),
+                                    // its own scripts run, in an opaque origin: no access to the app or its sign-in
+                                    "visualize" => view! { <iframe class="preview visual" sandbox="allow-scripts" srcdoc=move || tab.visual.get().unwrap_or_default()></iframe> }.into_any(),
                                     "raw" => view! { <pre class="resp-body raw" class:wrap=move || wrap.get()>{move || body_text.get()}</pre> }.into_any(),
                                     _ => view! {
                                         <div class="code-view" class:wrap=move || wrap.get()>
@@ -1322,6 +1329,7 @@ const PRE_SNIPPETS: &[(&str, &str)] = &[
 const POST_SNIPPETS: &[(&str, &str)] = &[
     ("Status code: Code is 200", "pm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});"),
     ("Status code: Successful POST request", "pm.test(\"Successful POST request\", function () {\n    pm.expect(pm.response.code).to.be.oneOf([201, 202]);\n});"),
+    ("Visualize response as a table", "var template = `\n<table>\n    <tr><th>Key</th><th>Value</th></tr>\n    {{#each response}}\n    <tr><td>{{@key}}</td><td>{{this}}</td></tr>\n    {{/each}}\n</table>`;\n\npm.visualizer.set(template, { response: pm.response.json() });"),
     ("Response body: Contains string", "pm.test(\"Body matches string\", function () {\n    pm.expect(pm.response.text()).to.include(\"string_you_want_to_search\");\n});"),
     ("Response body: JSON value check", "pm.test(\"Your test name\", function () {\n    var jsonData = pm.response.json();\n    pm.expect(jsonData.value).to.eql(100);\n});"),
     ("Response body: Is equal to a string", "pm.test(\"Body is correct\", function () {\n    pm.response.to.have.body(\"response_body_string\");\n});"),

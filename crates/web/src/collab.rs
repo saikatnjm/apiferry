@@ -460,6 +460,8 @@ const AUDIT_KINDS: &[(&str, &str)] = &[
     ("collection.role", "Collection roles"),
     ("share.create", "Read-only links made"),
     ("share.revoke", "Read-only links revoked"),
+    ("mock.create", "Mock servers made"),
+    ("mock.delete", "Mock servers deleted"),
     ("server.settings", "Server settings"),
     ("server.setup", "Server set up"),
 ];

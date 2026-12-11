@@ -13,9 +13,11 @@ mod fork;
 mod resync;
 mod roles;
 mod share;
+mod mock;
 mod history;
 mod mcp;
 mod ws;
+mod wsrelay;
 
 #[allow(unused_imports)]
 use axum::http::{header, HeaderValue, StatusCode, Uri};
@@ -374,6 +376,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/collections/{id}/fork", get(fork::info).post(fork::fork))
         .route("/collections/{id}/spec", get(resync::info))
         .route("/collections/{id}/share", get(share::info).post(share::create).delete(share::revoke))
+        .route("/collections/{id}/mock", get(mock::info).post(mock::create).delete(mock::remove))
         .route("/collections/{id}/resync/preview", post(resync::preview))
         .route("/collections/{id}/resync", post(resync::apply))
         .route("/collections/{id}/merge", get(fork::preview).post(fork::apply))
@@ -389,6 +392,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/invites/{id}", axum::routing::delete(api::delete_invite))
         .route("/send", post(api::send))
         .route("/ws", get(ws::handler))
+        .route("/ws-relay", get(wsrelay::handler))
         .fallback(|| async { api::ApiError::new(StatusCode::NOT_FOUND, "No such API endpoint") });
 
     Router::new()
@@ -396,6 +400,9 @@ fn router(state: Arc<AppState>) -> Router {
         // read-only collection links (no sign-in)
         .route("/share/{token}", axum::routing::get(share::public_page))
         .route("/share/{token}/postman.json", axum::routing::get(share::public_postman))
+        // mock servers (no sign-in, like Postman's public mocks)
+        .route("/mock/{token}", axum::routing::any(mock::serve_root))
+        .route("/mock/{token}/{*path}", axum::routing::any(mock::serve))
         // Model Context Protocol (streamable HTTP) for Claude and other LLM clients
         .route("/mcp", post(mcp::handle).get(mcp::get_not_allowed))
         .fallback(static_file)

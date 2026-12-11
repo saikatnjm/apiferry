@@ -8,6 +8,68 @@ self.onmessage = function (e) {
   run(input).then(function (out) { self.postMessage(JSON.stringify(out)); });
 };
 
+// ---------- Handlebars subset for pm.visualizer: {{x.y}}, {{{raw}}}, {{#each}}, {{#if}},
+// {{#unless}}, {{#with}}, {{else}}, {{this}}, {{@index}}, {{@key}}, {{@first}}, {{@last}}, ../ ----------
+function hbs(tpl, data) {
+  var re = /\{\{(\{?)([\s\S]*?)\}?\}\}/g, pos = 0, m, root = { kids: [] }, stack = [root];
+  while ((m = re.exec(tpl))) {
+    var top = stack[stack.length - 1], cur = top.inElse ? top.alt : top.kids;
+    if (m.index > pos) cur.push({ t: "text", v: tpl.slice(pos, m.index) });
+    pos = re.lastIndex;
+    var body = m[2].replace(/^~|~$/g, "").trim();
+    if (body.charAt(0) === "!") continue;
+    if (body.charAt(0) === "#") {
+      var sp = body.slice(1).split(/\s+/), node = { t: sp[0], arg: sp.slice(1).join(" "), kids: [], alt: [] };
+      cur.push(node); stack.push(node);
+    } else if (body.charAt(0) === "/") {
+      if (stack.length < 2) throw new Error("unexpected {{" + body + "}}");
+      stack.pop();
+    } else if (body === "else" && stack.length > 1) {
+      top.inElse = true;
+    } else {
+      cur.push({ t: m[1] ? "raw" : "var", v: body });
+    }
+  }
+  if (stack.length > 1) throw new Error("{{#" + stack[stack.length - 1].t + "}} is not closed");
+  if (pos < tpl.length) (stack[0].kids).push({ t: "text", v: tpl.slice(pos) });
+  function esc(x) { return String(x).replace(/[&<>"'`=]/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+  function look(path, ctx) {
+    if (path === "this" || path === ".") return ctx.v;
+    if (path.charAt(0) === "@") return ctx.meta[path.slice(1)];
+    if (/^".*"$|^'.*'$/.test(path)) return path.slice(1, -1);
+    if (/^-?\d+(\.\d+)?$/.test(path)) return Number(path);
+    while (path.indexOf("../") === 0) { ctx = ctx.up || ctx; path = path.slice(3); }
+    var parts = path.replace(/^this\./, "").split(/\.|\//), v = ctx.v;
+    for (var i = 0; i < parts.length; i++) { if (v === undefined || v === null) return undefined; v = v[parts[i].replace(/^\[|\]$/g, "")]; }
+    return v;
+  }
+  function truthy(v) { return Array.isArray(v) ? v.length > 0 : !!v; }
+  function show(v) { return v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v); }
+  function walk(list, ctx) {
+    var o = "";
+    list.forEach(function (n) {
+      if (n.t === "text") o += n.v;
+      else if (n.t === "var") o += esc(show(look(n.v, ctx)));
+      else if (n.t === "raw") o += show(look(n.v, ctx));
+      else {
+        var v = look(n.arg, ctx);
+        if (n.t === "each") {
+          var keys = v && typeof v === "object" ? Object.keys(v) : [];
+          if (!keys.length) { o += walk(n.alt, ctx); return; }
+          keys.forEach(function (k, i) {
+            o += walk(n.kids, { v: v[k], up: ctx, meta: { index: Array.isArray(v) ? i : k, key: k, first: i === 0, last: i === keys.length - 1 } });
+          });
+        } else if (n.t === "if") o += walk(truthy(v) ? n.kids : n.alt, ctx);
+        else if (n.t === "unless") o += walk(truthy(v) ? n.alt : n.kids, ctx);
+        else if (n.t === "with") o += truthy(v) ? walk(n.kids, { v: v, up: ctx, meta: ctx.meta }) : walk(n.alt, ctx);
+        else throw new Error("the {{#" + n.t + "}} helper isn't available");
+      }
+    });
+    return o;
+  }
+  return walk(root.kids, { v: data, up: null, meta: {} });
+}
+
 function run(input) {
   var out = { tests: [], logs: [], vars: { environment: {}, collection: {}, globals: {}, local: {} }, request: null, error: null };
   var pending = [];
@@ -293,7 +355,13 @@ function run(input) {
     request: request, response: res, test: test, expect: expect, sendRequest: sendRequest,
     info: { eventName: input.phase === "test" ? "test" : "prerequest", requestName: request.name, requestId: (input.info || {}).requestId || "", iteration: (input.info || {}).iteration || 0, iterationCount: (input.info || {}).iterationCount || 1 },
     cookies: { get: function (k) { var c = (res && res.headers.get("set-cookie")) || ""; var m = new RegExp("(?:^|[;,]\\s*)" + k + "=([^;]*)").exec(c); return m ? m[1] : undefined; }, has: function (k) { return pm.cookies.get(k) !== undefined; } },
-    visualizer: { set: function () { con.info("pm.visualizer isn't supported yet."); } },
+    visualizer: { set: function (tpl, data) {
+      var html;
+      try { html = hbs(String(tpl === undefined ? "" : tpl), data === undefined ? {} : data); } catch (e) { con.error("pm.visualizer.set: " + e.message); return; }
+      // pm.getData(cb) inside the template's own <script>, as in Postman
+      var json = JSON.stringify(data === undefined ? {} : data).replace(/</g, "\\u003c");
+      out.visual = "<script>var pm={getData:function(cb){cb(null," + json + ")}};<\/script>" + html;
+    } },
     execution: { skipRequest: function () { out.skip = true; }, setNextRequest: function (n) { out.next = n === null || n === undefined ? null : String(n); } },
   };
   // Legacy Postman API (older collections still use it)

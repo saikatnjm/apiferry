@@ -721,3 +721,27 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
 .merge-group ul { margin: 4px 0 0 18px; padding: 0; max-height: 150px; overflow: auto; }
 .merge-added li { color: #30a46c; }
 .merge-removed li { color: #e5484d; text-decoration: line-through; }
+
+/* WebSocket requests */
+.ws-request { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.url-bar .ws-badge { display: inline-flex; align-items: center; width: 64px; cursor: default; }
+.ws-url { flex: 1; }
+.ws-section { flex: none; }
+.ws-compose .code-area, .ws-compose textarea { min-height: 110px; }
+.ws-compose-bar { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.ws-log { flex: 1; min-height: 140px; display: flex; flex-direction: column; border-top: 1px solid var(--border); overflow: hidden; }
+.ws-log-head { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+.ws-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.ws-dot.s1 { background: var(--warn); }
+.ws-dot.s2 { background: var(--ok); }
+.ws-msgs { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
+.ws-msg { border-bottom: 1px solid var(--border); }
+.ws-row { display: grid; grid-template-columns: 18px 1fr auto auto; gap: 10px; align-items: center; padding: 5px 12px; cursor: pointer; font-family: var(--mono, monospace); font-size: 12.5px; }
+.ws-row:hover { background: var(--sel); }
+.ws-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ws-msg.sent .ws-arrow { color: var(--ok); }
+.ws-msg.recv .ws-arrow { color: #5aa7ff; }
+.ws-msg.info .ws-text { color: var(--muted); }
+.ws-msg.err .ws-arrow, .ws-msg.err .ws-text { color: var(--bad); }
+.ws-full { margin: 0; padding: 8px 12px 10px 40px; white-space: pre-wrap; word-break: break-all; font-size: 12.5px; background: var(--raise); }
+.center { text-align: center; }

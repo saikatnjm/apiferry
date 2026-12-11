@@ -80,6 +80,95 @@ def digest_server():
     return f"http://127.0.0.1:{srv.server_address[1]}"
 
 
+def ws_frame(text, mask=True, op=1):
+    data = text.encode() if isinstance(text, str) else text
+    head = bytes([0x80 | op])
+    n = len(data)
+    m = 0x80 if mask else 0
+    head += bytes([m | n]) if n < 126 else bytes([m | 126]) + struct.pack(">H", n) if n < 65536 else bytes([m | 127]) + struct.pack(">Q", n)
+    if not mask:
+        return head + data
+    key = os.urandom(4)
+    return head + key + bytes(b ^ key[i % 4] for i, b in enumerate(data))
+
+
+def ws_read(sock):
+    """One frame: (opcode, payload bytes)."""
+    def exact(n):
+        b = b""
+        while len(b) < n:
+            c = sock.recv(n - len(b))
+            if not c:
+                raise ConnectionError("closed")
+            b += c
+        return b
+    h = exact(2)
+    op, n, masked = h[0] & 15, h[1] & 127, h[1] & 128
+    if n == 126: n = struct.unpack(">H", exact(2))[0]
+    elif n == 127: n = struct.unpack(">Q", exact(8))[0]
+    key = exact(4) if masked else None
+    data = exact(n)
+    if key: data = bytes(b ^ key[i % 4] for i, b in enumerate(data))
+    return op, data
+
+
+def ws_handshake(sock, host, path, extra=""):
+    k = base64.b64encode(os.urandom(16)).decode()
+    sock.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {k}\r\nSec-WebSocket-Version: 13\r\n{extra}\r\n".encode())
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+        buf += sock.recv(1)
+    return buf.decode()
+
+
+def ws_echo_server():
+    """Echoes text frames, prefixed with the X-Who header the client connected with."""
+    import threading, hashlib
+    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(4)
+    def serve(c):
+        try:
+            req = b""
+            while b"\r\n\r\n" not in req:
+                req += c.recv(1)
+            hs = dict(l.split(": ", 1) for l in req.decode().split("\r\n")[1:] if ": " in l)
+            hs = {k.lower(): v for k, v in hs.items()}
+            acc = base64.b64encode(hashlib.sha1((hs["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+            c.sendall(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {acc}\r\nX-Echo: yes\r\n\r\n".encode())
+            while True:
+                op, data = ws_read(c)
+                if op == 8:
+                    c.sendall(ws_frame(struct.pack(">H", 1000) + b"bye", mask=False, op=8)); break
+                if op == 1:
+                    c.sendall(ws_frame(hs.get("x-who", "?") + ":" + data.decode(), mask=False))
+        except Exception:
+            pass
+        finally:
+            c.close()
+    def loop():
+        while True:
+            c, _ = srv.accept()
+            threading.Thread(target=serve, args=(c,), daemon=True).start()
+    threading.Thread(target=loop, daemon=True).start()
+    return f"ws://127.0.0.1:{srv.getsockname()[1]}/chat"
+
+
+def relay(token, url, headers=(), sends=(), want=1):
+    """Talk to /api/ws-relay: returns the JSON frames the server sent."""
+    sock = socket.create_connection(("127.0.0.1", PORT), timeout=10)
+    resp = ws_handshake(sock, f"127.0.0.1:{PORT}", "/api/ws-relay")
+    assert " 101 " in resp.split("\r\n")[0], resp
+    sock.sendall(ws_frame(json.dumps({"token": token, "url": url, "headers": list(headers), "protocols": []})))
+    out = [json.loads(ws_read(sock)[1])]
+    for m in sends:
+        sock.sendall(ws_frame(json.dumps(m)))
+    while len(out) < want:
+        op, data = ws_read(sock)
+        if op == 1:
+            out.append(json.loads(data))
+    sock.close()
+    return out
+
+
 def check(name, cond, extra=""):
     global ok, fail
     if cond:
@@ -503,6 +592,34 @@ try:
     st, html = call("GET", "/share/not-a-token", raw=True)
     check("made-up links: 404", st == 404, st)
 
+    print("mock servers")
+    st, mk = call("POST", f"/api/collections/{pets['id']}/items", {"name": "Get pet", "data": {"kind": "request", "method": "GET", "url": "{{baseUrl}}/pets/:id",
+        "examples": [{"name": "Missing", "status": 404, "body": "{\"error\":\"nope\"}"}, {"name": "Found", "status": 200, "headers": [["X-Kind", "pet"]], "body": "{\"id\":7,\"name\":\"Rex\"}"}]}}, A)
+    st, mk2 = call("POST", f"/api/collections/{pets['id']}/items", {"name": "My pet", "data": {"kind": "request", "method": "GET", "url": "https://api.example.com/pets/mine",
+        "examples": [{"name": "Mine", "status": 200, "body": "mine"}]}}, A)
+    st, r = call("POST", f"/api/collections/{pets['id']}/mock", {}, C)
+    check("viewers can't make a mock server (403)", st == 403, st)
+    st, m = call("POST", f"/api/collections/{pets['id']}/mock", {}, A)
+    mt = m.get("token", "")
+    check("an editor makes a mock server", st == 200 and len(mt) == 24, m)
+    st, r = call("GET", f"/mock/{mt}/pets/7")
+    check("the mock answers with the first 2xx example", st == 200 and r == {"id": 7, "name": "Rex"}, (st, r))
+    st, r = call("GET", f"/mock/{mt}/pets/7", headers={"x-mock-response-name": "Missing"})
+    check("x-mock-response-name picks an example", st == 404 and r == {"error": "nope"}, (st, r))
+    st, r = call("GET", f"/mock/{mt}/pets/7", headers={"x-mock-response-code": "404"})
+    check("...and so does x-mock-response-code", st == 404, (st, r))
+    st, r = call("GET", f"/mock/{mt}/pets/mine", raw=True)
+    check("a fixed path beats a :variable one", st == 200 and r == b"mine", (st, r))
+    st, r = call("POST", f"/mock/{mt}/pets/7")
+    check("no example for the method: 404 that says why", st == 404 and r.get("error", {}).get("name") == "mockRequestNotFoundError", (st, r))
+    st, r = call("GET", f"/mock/{'0' * 24}/pets/7")
+    check("an unknown mock: 404", st == 404, st)
+    st, r = call("DELETE", f"/api/collections/{pets['id']}/mock", tok=A)
+    st, r = call("GET", f"/mock/{mt}/pets/7")
+    check("a deleted mock stops answering", st == 404, st)
+    for it in (mk, mk2):
+        call("DELETE", f"/api/items/{it['id']}", tok=A)
+
     st, r = call("GET", "/api/admin/audit", tok=C)
     check("non-admins can't read the audit log (403)", st == 403, (st, r))
 
@@ -800,6 +917,19 @@ try:
     st2, r2 = rpc(8, "tools/list", tok=td["token"])
     st3, r3 = call("GET", "/api/me", tok=D)
     check("an admin's password reset ends the account's API tokens and sessions (401)", st == 200 and st2 == 401 and st3 == 401, (st, st2, st3))
+
+    print("WebSocket requests")
+    wurl = ws_echo_server()
+    fr = relay(A, wurl, [["X-Who", "ann"]], [{"t": "msg", "text": "hello"}, {"t": "close"}], want=3)
+    check("the relay connects and reports the handshake", fr[0].get("t") == "open" and fr[0].get("status") == 101 and ["x-echo", "yes"] in fr[0].get("headers", []), fr[:1])
+    check("...sends with the request's headers and passes replies back", fr[1] == {"t": "msg", "text": "ann:hello"}, fr)
+    check("...and reports the close", fr[2].get("t") == "close" and fr[2].get("code") == 1000 and fr[2].get("reason") == "bye", fr)
+    fr = relay("not-a-token", wurl)
+    check("signed-out sockets are refused", fr[0].get("t") == "error", fr)
+    fr = relay(A, "ws://127.0.0.1:1/x")
+    check("an unreachable target is an error message", fr[0].get("t") == "error" and "Could not connect" in fr[0].get("msg", ""), fr)
+    fr = relay(A, "http://x")
+    check("...and so is a non-WebSocket URL", fr[0].get("t") == "error", fr)
 
     print("sending, sessions, admin")
     st, r = call("POST", "/api/send", {"method": "GET", "url": BASE + "/api/info", "headers": [], "body": {"kind": "none"}}, A)

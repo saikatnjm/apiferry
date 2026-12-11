@@ -99,6 +99,9 @@ pub struct ScriptOut {
     /// pm.execution.setNextRequest: absent = not called, null = stop the run.
     #[serde(default, deserialize_with = "present")]
     pub next: Option<Option<String>>,
+    /// pm.visualizer.set: the rendered page.
+    #[serde(default)]
+    pub visual: Option<String>,
 }
 
 fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {

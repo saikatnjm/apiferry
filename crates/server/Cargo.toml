@@ -21,6 +21,7 @@ web = ["dep:rust-embed", "dep:mime_guess"]
 apiferry-core = { workspace = true, features = ["engine", "yaml"] }
 serde.workspace = true
 serde_json.workspace = true
+base64.workspace = true
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "signal", "net"] }
 tower-http = { version = "0.6", features = ["fs", "cors", "compression-gzip", "compression-br"] }
@@ -29,6 +30,10 @@ argon2 = "0.5"
 getrandom = "0.2"
 sha2 = "0.10"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# WebSocket requests: the server connects out (these are already in the build via axum/reqwest)
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 rust-embed = { version = "8", features = ["interpolate-folder-path"], optional = true }
 mime_guess = { version = "2", optional = true }
 

@@ -135,10 +135,15 @@ impl Runner {
                         i += 1;
                         continue;
                     };
+                    // WebSocket requests aren't run by the Runner (Postman's doesn't either)
                     let ItemData::Request(draft) = item.data.clone() else {
                         i += 1;
                         continue;
                     };
+                    if draft.method == crate::wsreq::METHOD {
+                        i += 1;
+                        continue;
+                    }
                     if delay > 0 && !(it == 0 && i == 0) {
                         sleep(delay).await;
                     }

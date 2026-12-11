@@ -61,6 +61,11 @@ pub struct Tab {
     pub preview: RwSignal<bool>,
     /// The last run of the request's test script (Test Results).
     pub tests: RwSignal<Option<Vec<crate::scripts::TestResult>>>,
+    /// pm.visualizer.set output of the last run (the Visualize view).
+    pub visual: RwSignal<Option<String>>,
+    /// WebSocket requests: the message log and 0 / 1 / 2 = closed / connecting / open.
+    pub ws_log: RwSignal<Vec<crate::wsreq::WsMsg>>,
+    pub ws_state: RwSignal<crate::wsreq::WsState>,
     /// Runner tabs only.
     pub runner: Option<crate::runner::Runner>,
     /// The response pane shows this saved example, not a live response.
@@ -204,6 +209,7 @@ pub enum Modal {
     Merge { id: String, pull: bool },
     Resync { id: String },
     Share { id: String },
+    Mock { id: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -293,6 +299,7 @@ pub struct ExecResult {
     /// None when a pre-request script skipped the request.
     pub response: Option<Result<SendResponse, String>>,
     pub tests: Option<Vec<crate::scripts::TestResult>>,
+    pub visual: Option<String>,
     pub skipped: bool,
     pub script_error: Option<String>,
     /// pm.execution.setNextRequest(name): Some(None) means stop.
@@ -1368,6 +1375,9 @@ impl Store {
             resp_section: RwSignal::new("body"),
             preview: RwSignal::new(false),
             tests: RwSignal::new(None),
+            visual: RwSignal::new(None),
+            ws_log: RwSignal::new(vec![]),
+            ws_state: RwSignal::new(0),
             runner,
             example: RwSignal::new(None),
             download: RwSignal::new(false),
@@ -1592,6 +1602,7 @@ impl Store {
     }
 
     pub fn close_tab_now(&self, key: u64) {
+        crate::wsreq::disconnect(key);
         let mut next = None;
         self.tabs.update(|ts| {
             if let Some(p) = ts.iter().position(|t| t.key == key) {
@@ -1795,6 +1806,9 @@ impl Store {
     // ---------- send / save ----------
 
     pub fn send(&self, tab: Tab) {
+        if tab.draft.with_untracked(|d| d.method == crate::wsreq::METHOD) {
+            return crate::wsreq::primary(tab);
+        }
         if tab.sending.get_untracked() {
             return;
         }
@@ -2049,6 +2063,7 @@ impl Store {
             if out.next.is_some() {
                 result.next = out.next.clone();
             }
+            result.visual = out.visual;
             result.tests = Some(out.tests);
         }
         result.response = Some(res);
@@ -2061,6 +2076,7 @@ impl Store {
         let name = tab.name.get_untracked();
         let my_send = tab.send_id.get_untracked();
         tab.tests.set(None);
+        tab.visual.set(None);
         tab.example.set(None);
         let r = self.execute(Exec { item_id: tab.item_id.get_untracked(), name: name.clone(), draft, data: BTreeMap::new(), iteration: 0, iterations: 1, quiet: false }).await;
         if tab.send_id.get_untracked() != my_send {
@@ -2086,6 +2102,7 @@ impl Store {
             Err(_) => vec![],
         };
         tab.tests.set(r.tests);
+        tab.visual.set(r.visual);
         if std::mem::take(&mut *tab.download.write()) {
             if let Ok(resp) = &res {
                 api::download_response(&api::response_file_name(&r.url, resp), resp);
@@ -2478,13 +2495,24 @@ impl Store {
     }
 
     pub fn create_env(&self) {
+        self.create_env_with("New Environment".into(), vec![]);
+    }
+
+    /// A new environment with these variables; one with variables becomes the active one.
+    pub fn create_env_with(&self, name: String, variables: Vec<KV>) {
         let Some(tid) = self.workspace_id.get_untracked() else { return };
         let s = *self;
         spawn_local(async move {
-            match api::post::<Environment>(&format!("/workspaces/{tid}/environments"), &serde_json::json!({ "name": "New Environment" })).await {
+            let select = !variables.is_empty();
+            match api::post::<Environment>(&format!("/workspaces/{tid}/environments"), &serde_json::json!({ "name": name, "variables": variables })).await {
                 Ok(e) => {
                     let id = e.id.clone();
                     s.apply(Event::EnvironmentUpserted { workspace_id: tid, environment: e });
+                    if select {
+                        s.set_env(Some(id.clone()));
+                        s.modal.set(None);
+                        s.toast("Environment created and selected");
+                    }
                     s.panel.set(Panel::Environments);
                     s.open_env_tab(&id);
                 }

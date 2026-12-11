@@ -65,6 +65,18 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [x] Test Results tab (All / Passed / Failed) and a Console (Ctrl+Alt+C)
 - [x] Collection- and folder-level scripts
 - [x] Chained requests: `pm.environment.set` from a response (common lines), click-to-capture, Capture tab
+- [x] **Visualizer**: `pm.visualizer.set(template, data)` with Handlebars templates (each / if /
+      unless / with / else, @index / @key, ../), `pm.getData()` in the page; shown as Visualize in
+      the response, in a sandboxed frame with no access to the app
+
+## v0.6 — beyond HTTP
+- [x] **WebSocket requests** (New → WebSocket): Connect, Message composer (Text / JSON, {{variables}}),
+      Params, Headers, subprotocols, a searchable message log with handshake details; saved in
+      collections like any request; the server relays the connection, as it does for HTTP
+- [x] **Mock servers** (collection menu → Mock collection): answers with the saved examples that
+      match method and path; `x-mock-response-name` / `x-mock-response-code`; one click makes an
+      environment with `baseUrl` set to the mock
+- [ ] Socket.IO, gRPC and GraphQL subscriptions
 
 ## v0.5 — team features
 - [x] Teams and workspaces like Postman: a team has many workspaces, open to the team or private
@@ -88,6 +100,7 @@ only when opened (nothing added to the workspace snapshot or startup); live upda
 existing WebSocket events. Budget: under ~80 KB more WebAssembly for all five phases.
 Result: +58 KB gzipped (823 → 881 KB; +169 KB before compression).
 Re-sync, read-only links, Digest and AWS auth: +12 KB more (881 → 893 KB gzipped).
+Visualizer, WebSocket requests, mock servers: +25 KB more (893 → 918 KB gzipped); server +0.4 MB.
 
 1. **History and activity (done).** A `versions` table filled where documents are saved. Edits by
    the same person within 10 minutes fold into one version; at most 50 versions per document.

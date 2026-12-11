@@ -2,6 +2,7 @@
 use crate::api;
 use crate::store::*;
 use crate::util::ago;
+use apiferry_core::{ItemData, KV};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -180,6 +181,100 @@ pub fn ShareDialog(id: String) -> impl IntoView {
             <button class="btn" on:click=move |_| s.modal.set(None)>"Close"</button>
             <Show when=move || can && token.with(|t| t.is_none())>
                 <button class="btn primary" disabled=move || busy.get() on:click=make>"Create link"</button>
+            </Show>
+        </div>
+    }
+}
+
+/// A mock server: answers the collection's requests with their saved examples.
+#[component]
+pub fn MockDialog(id: String) -> impl IntoView {
+    let s = store();
+    let cid = StoredValue::new(id);
+    let token = RwSignal::new(None::<String>);
+    let loaded = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    let origin = api::share_origin();
+    let url = move || token.get().map(|t| format!("{}/mock/{t}", origin.get()));
+    let can = s.can_edit_col(&cid.get_value());
+    let col = s.collection(&cid.get_value());
+    let name = col.as_ref().map(|c| c.name.clone()).unwrap_or_default();
+    let env_name = StoredValue::new(name.clone());
+    let has_base = col.as_ref().is_some_and(|c| c.variables.iter().any(|v| v.key == "baseUrl"));
+    let examples: usize = s.items.with_untracked(|items| {
+        items.iter().filter(|i| i.collection_id == cid.get_value()).map(|i| match &i.data { ItemData::Request(r) => r.examples.len(), _ => 0 }).sum()
+    });
+    {
+        let id = cid.get_value();
+        spawn_local(async move {
+            if let Ok(v) = api::get::<serde_json::Value>(&format!("/collections/{id}/mock")).await {
+                token.set(v["token"].as_str().map(String::from));
+            }
+            loaded.set(true);
+        });
+    }
+    let make = move |_| {
+        busy.set(true);
+        let id = cid.get_value();
+        spawn_local(async move {
+            match api::post::<serde_json::Value>(&format!("/collections/{id}/mock"), &serde_json::json!({})).await {
+                Ok(v) => token.set(v["token"].as_str().map(String::from)),
+                Err(e) => s.error(e.msg),
+            }
+            busy.set(false);
+        });
+    };
+    let remove = move |_| {
+        busy.set(true);
+        let id = cid.get_value();
+        spawn_local(async move {
+            match api::del(&format!("/collections/{id}/mock")).await {
+                Ok(_) => {
+                    token.set(None);
+                    s.toast("Mock server deleted");
+                }
+                Err(e) => s.error(e.msg),
+            }
+            busy.set(false);
+        });
+    };
+    view! {
+        <div class="modal-head"><h3>{format!("Mock \"{name}\"")}</h3><button class="icon-btn" on:click=move |_| s.modal.set(None)>"×"</button></div>
+        <div class="modal-body">
+            <p class="muted small">"A mock server answers each request of this collection with its saved example (method and path must match; :id and {{variables}} in the path match anything). Send the x-mock-response-name or x-mock-response-code header to pick an example. Anyone who can reach this server can call the mock, without signing in."</p>
+            {(examples == 0).then(|| view! { <p class="warn-text small">"This collection has no saved examples yet. Send a request and click Save as example."</p> })}
+            {move || match (loaded.get(), url()) {
+                (false, _) => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                (true, Some(u)) => {
+                    let (u2, u3) = (u.clone(), u.clone());
+                    view! {
+                        <div class="inline">
+                            <input readonly prop:value=u.clone() on:focus=move |ev| { let _ = event_target::<web_sys::HtmlInputElement>(&ev).select(); } />
+                            <button class="btn" on:click=move |_| { let l = u2.clone(); spawn_local(async move { if api::copy_text(l).await { s.toast("Mock URL copied") } }) }>"Copy"</button>
+                        </div>
+                        <p class="small">"To call it from your requests, set " <code>"baseUrl"</code> " to the mock URL in an environment"
+                            {if has_base { "." } else { " and use {{baseUrl}} at the start of the request URLs." }}</p>
+                        <Show when=move || can>
+                            {
+                                let u = u3.clone();
+                                view! { <button class="btn small" on:click=move |_| {
+                                    s.create_env_with(format!("{} (mock)", env_name.get_value()), vec![KV { key: "baseUrl".into(), value: u.clone(), enabled: true, ..Default::default() }]);
+                                }>"Create an environment with baseUrl = mock URL"</button> }
+                            }
+                        </Show>
+                    }.into_any()
+                }
+                (true, None) => view! { <p>"No mock server yet."</p> }.into_any(),
+            }}
+        </div>
+        <div class="modal-foot">
+            <Show when=move || can && token.with(|t| t.is_some())>
+                <button class="btn danger" disabled=move || busy.get() on:click=remove>"Delete mock server"</button>
+            </Show>
+            <span class="spacer"></span>
+            <button class="btn" on:click=move |_| s.modal.set(None)>"Close"</button>
+            <Show when=move || can && token.with(|t| t.is_none())>
+                <button class="btn primary" disabled=move || busy.get() on:click=make>"Create mock server"</button>
             </Show>
         </div>
     }

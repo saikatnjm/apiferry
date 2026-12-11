@@ -236,6 +236,7 @@ fn CollectionNode(id: String) -> impl IntoView {
         }
         if !crate::api::is_local() {
             entries.push(("Share read-only link", { let id = id.clone(); cb(move || s.modal.set(Some(Modal::Share { id: id.clone() }))) }, false));
+            entries.push(("Mock collection", { let id = id.clone(); cb(move || s.modal.set(Some(Modal::Mock { id: id.clone() }))) }, false));
         }
         entries.push(("Create a fork", { let id = id.clone(); cb(move || s.modal.set(Some(Modal::Fork { id: id.clone() }))) }, false));
         entries.push(("Run collection", { let id = id.clone(); cb(move || s.open_runner(&id, None)) }, false));

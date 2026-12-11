@@ -4,6 +4,7 @@ mod api;
 mod app;
 mod collab;
 mod specsync;
+mod wsreq;
 mod editors;
 mod icons;
 mod modals;

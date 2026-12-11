@@ -97,6 +97,9 @@ const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS spec_links(
        collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
        url TEXT NOT NULL, insecure INTEGER NOT NULL DEFAULT 0, synced_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS mocks(
+       collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+       token TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS share_links(
        collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
        token TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);

@@ -49,6 +49,7 @@ pub fn Modals() -> impl IntoView {
                             Modal::Fork { id } => view! { <crate::collab::ForkDialog id=id /> }.into_any(),
                             Modal::Resync { id } => view! { <crate::specsync::ResyncDialog id=id /> }.into_any(),
                             Modal::Share { id } => view! { <crate::specsync::ShareDialog id=id /> }.into_any(),
+                            Modal::Mock { id } => view! { <crate::specsync::MockDialog id=id /> }.into_any(),
                             Modal::Merge { id, pull } => view! { <crate::collab::MergeDialog id=id pull=pull /> }.into_any(),
                             Modal::Settings => view! { <SettingsDialog /> }.into_any(),
                             Modal::Shortcuts => view! { <ShortcutsDialog /> }.into_any(),
@@ -113,6 +114,7 @@ fn NewMenu() -> impl IntoView {
         <ModalHead title="Create New".into() />
         <div class="modal-body new-grid">
             {tile("http", "HTTP Request", "Create a basic HTTP request", Callback::new(move |_| s.new_request_tab(RequestData::default(), "Untitled Request")))}
+            {tile("ws", "WebSocket", "Connect, send and receive messages", Callback::new(move |_| s.new_request_tab(RequestData { method: crate::wsreq::METHOD.into(), body: Body::Raw { text: String::new(), lang: "text".into() }, ..RequestData::default() }, "Untitled WebSocket")))}
             {tile("collection", "Collection", "Save your requests in a collection", Callback::new(move |_| s.create_collection("New Collection")))}
             {tile("env", "Environment", "Save values you use often in variables", Callback::new(move |_| s.create_env()))}
             {tile("import", "Import", "Postman, Insomnia, Hoppscotch, OpenAPI", Callback::new(move |_| s.modal.set(Some(Modal::Import))))}
