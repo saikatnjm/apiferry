@@ -9,7 +9,7 @@
 //! They share variables; an error in one doesn't stop the next. Promises, pm.sendRequest and
 //! timers of a script finish before the next script starts, as in Postman.
 
-mod hash;
+pub(crate) mod hash;
 
 use apiferry_core::{SendBody, SendRequest, SendResponse, KV};
 use rquickjs::{function::Opt, Context, Ctx, Function, Object, Runtime, Value};

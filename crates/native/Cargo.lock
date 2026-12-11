@@ -112,14 +112,21 @@ dependencies = [
  "apiferry-core",
  "apiferry-server",
  "base64 0.22.1",
+ "bytes",
  "eframe",
  "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "reqwest",
  "rquickjs",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

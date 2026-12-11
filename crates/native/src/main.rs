@@ -21,8 +21,12 @@ mod widgets;
 mod app;
 mod local;
 mod net;
+mod oauth;
 mod persist;
+mod proto;
+mod runner;
 mod state;
+mod team;
 mod theme;
 mod ui;
 

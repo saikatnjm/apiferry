@@ -107,6 +107,12 @@ impl Net {
         }
     }
 
+    /// Queue work for the UI thread and wake the window once (for connections that stay open
+    /// and report many times; see `proto::Sink`).
+    pub fn post(&self, job: impl FnOnce(&mut State) + Send + 'static) {
+        self.push(Box::new(job));
+    }
+
     /// Point at a server (or nothing). Replies still on their way from the old one are dropped.
     pub fn set_server(&self, base: &str, token: Option<String>) {
         self.inner.epoch.fetch_add(1, Ordering::SeqCst);
@@ -116,6 +122,11 @@ impl Net {
 
     pub fn set_token(&self, token: Option<String>) {
         self.inner.conn.lock().unwrap_or_else(|e| e.into_inner()).1 = token;
+    }
+
+    /// The server's address ("http://host:port"), for links to it (share links, mock servers).
+    pub fn base(&self) -> String {
+        self.inner.conn.lock().unwrap_or_else(|e| e.into_inner()).0.clone()
     }
 
     /// Run any future on the runtime; `done` gets its output on the UI thread.

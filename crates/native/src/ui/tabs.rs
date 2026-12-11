@@ -20,6 +20,7 @@ enum Act {
     Move(u64, usize),
     Pin(u64),
     New,
+    NewKind(ui::proto::NewItem),
 }
 
 /// Draw the strip.
@@ -44,6 +45,12 @@ pub fn show(ui: &mut Ui, st: &mut State) {
                         if plus.clicked() {
                             acts.push(Act::New);
                         }
+                        let kinds = ui::icon_button(ui, "chevron-down", "New WebSocket, GraphQL, gRPC...");
+                        egui::Popup::menu(&kinds).show(|ui| {
+                            if let Some(n) = ui::proto::new_menu(ui) {
+                                acts.push(Act::NewKind(n));
+                            }
+                        });
                         // dropping past the last tab moves it to the end
                         if let Some(d) = plus.dnd_release_payload::<DragTab>() {
                             acts.push(Act::Move(d.0, st.tabs.len()));
@@ -73,6 +80,7 @@ pub fn show(ui: &mut Ui, st: &mut State) {
                 }
             }
             Act::New => st.new_request_tab(),
+            Act::NewKind(n) => ui::proto::open_new(st, n),
         }
     }
 }
@@ -124,10 +132,15 @@ fn tab(ui: &mut Ui, st: &State, i: usize, t: &crate::state::Tab, acts: &mut Vec<
             );
             x += g.size().x + 6.0;
         }
-        TabKind::Environment(_) => {
+        TabKind::Environment(_) | TabKind::Globals | TabKind::Runner => {
+            let icon = match t.kind {
+                TabKind::Runner => "runner",
+                TabKind::Globals => "globe",
+                _ => "env",
+            };
             ui::icon_at(
                 ui,
-                "env",
+                icon,
                 Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(13.0, 13.0)),
                 p().text_weak,
             );

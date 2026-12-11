@@ -88,3 +88,72 @@ pub fn show(ui: &mut Ui, st: &mut State, key: u64) {
         st.local_vars.save();
     }
 }
+
+/// Open the Globals tab (or show it): the workspace's global variables, kept on this device.
+pub fn open_globals(st: &mut State) {
+    if let Some(t) = st.tabs.iter().find(|t| t.kind == TabKind::Globals) {
+        st.active = Some(t.key);
+        return;
+    }
+    if st.workspace_id.is_none() {
+        return;
+    }
+    let vars = st.globals().to_vec();
+    let mut tab = st.new_tab(TabKind::Globals, None, "Globals".into(), Default::default(), 0);
+    tab.env_draft = vars.clone();
+    tab.env_saved = vars;
+    st.insert_tab(tab, false);
+}
+
+/// Draw the Globals tab `key`.
+pub fn globals(ui: &mut Ui, st: &mut State, key: u64) {
+    let mut save = false;
+    let current = st.globals().to_vec();
+    let Some(t) = st.tab_mut(key) else { return };
+    // scripts may have changed the globals: an unedited tab follows
+    if !t.dirty && t.env_saved != current {
+        t.env_draft = current.clone();
+        t.env_saved = current;
+    }
+    ui.horizontal(|ui| {
+        ui.set_min_height(30.0);
+        ui.label(RichText::new("Globals").color(p().text).strong().size(15.0));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui::button(ui, if t.dirty { "Save" } else { "Saved" }).clicked() {
+                save = true;
+            }
+        });
+    });
+    ui.label(
+        RichText::new(
+            "Used as {{name}} in every request of this workspace and by pm.globals in scripts. Environment and collection variables with the same name win. Kept on this device only.",
+        )
+        .color(p().text_weak),
+    );
+    ui.add_space(6.0);
+    if KvTable::new(("globals", key), &mut t.env_draft)
+        .secrets(true)
+        .placeholder_key("Variable")
+        .placeholder_value("Value")
+        .show(ui)
+        .changed()
+    {
+        t.edited();
+    }
+    if save {
+        save_globals(st, key);
+    }
+}
+
+/// Keep the Globals tab's variables for this workspace (blank rows dropped).
+pub fn save_globals(st: &mut State, key: u64) {
+    let Some(w) = st.workspace_id.clone() else { return };
+    let Some(t) = st.tab_mut(key) else { return };
+    t.env_draft.retain(|v| !v.is_blank());
+    t.env_saved = t.env_draft.clone();
+    t.edited();
+    let vars = t.env_draft.clone();
+    st.local_vars.globals.insert(w, vars);
+    st.local_vars.save();
+    st.toast("Saved");
+}

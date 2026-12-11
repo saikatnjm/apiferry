@@ -16,6 +16,7 @@ enum Act {
     Open(String),
     Modal(Modal),
     Theme(ThemeKind),
+    Team(ui::team::Act),
 }
 
 /// Draw the bar.
@@ -34,6 +35,7 @@ pub fn show(ui: &mut Ui, st: &mut State) {
             account(ui, st, &mut acts);
             ui.add_space(4.0);
             settings_menu(ui, st, &mut acts);
+            ui::team::bell(ui, st);
         });
     });
     for a in acts {
@@ -59,6 +61,7 @@ pub fn show(ui: &mut Ui, st: &mut State) {
                 st.settings.save();
                 theme::apply(ui.ctx(), k);
             }
+            Act::Team(a) => ui::team::run(st, a),
         }
     }
 }
@@ -109,6 +112,9 @@ fn workspace_switcher(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
             ) {
                 acts.push(Act::Workspace(w.id.clone()));
             }
+        }
+        if let Some(a) = ui::team::workspace_menu(ui, st) {
+            acts.push(Act::Team(a));
         }
         ui.separator();
         ui.label(
@@ -260,6 +266,9 @@ fn account(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
         }
         ui.label(RichText::new(where_label(st)).color(p().text_faint).small());
         ui.separator();
+        if let Some(a) = ui::team::account_menu(ui, st) {
+            acts.push(Act::Team(a));
+        }
         if ui::menu_item(ui, "external-link", "Buy me a coffee") {
             ui.ctx().open_url(egui::OpenUrl::new_tab("https://buymeacoffee.com/njmsaikat"));
         }

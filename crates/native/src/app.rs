@@ -95,6 +95,11 @@ impl App {
             .exact_size(theme::HEADER_H)
             .frame(bar)
             .show(ui, |ui| ui::header::show(ui, &mut self.st));
+        if self.st.notice.is_some() {
+            egui::Panel::top("notice")
+                .frame(ui::notice::frame())
+                .show(ui, |ui| ui::notice::show(ui, &mut self.st));
+        }
         let started = self.ready;
         egui::Panel::bottom("status")
             .exact_size(26.0)
@@ -131,6 +136,7 @@ impl App {
                 self.st.settings.save();
             }
         }
+        ui::team::right(ui, &mut self.st);
         egui::CentralPanel::no_frame().show(ui, |ui| {
             ui.painter().rect_filled(ui.max_rect(), 0.0, p().bg);
             ui::tabs::show(ui, &mut self.st);
@@ -156,7 +162,15 @@ impl App {
             return;
         };
         match self.st.tab(key).map(|t| t.kind.clone()) {
+            Some(TabKind::Request) if ui::proto::owns(&self.st, key) => ui::proto::show(ui, &mut self.st, key),
             Some(TabKind::Request) => self.split(ui, key),
+            Some(TabKind::Runner) => ui::runner::show(ui, &mut self.st, key),
+            Some(TabKind::Globals) => {
+                egui::ScrollArea::vertical()
+                    .id_salt(("globals", key))
+                    .auto_shrink(false)
+                    .show(ui, |ui| ui::envtab::globals(ui, &mut self.st, key));
+            }
             Some(TabKind::Environment(_)) => {
                 egui::ScrollArea::vertical()
                     .id_salt(("envtab", key))
@@ -263,6 +277,7 @@ impl eframe::App for App {
         for job in self.st.net.drain() {
             job(&mut self.st);
         }
+        self.st.proto.retain_open(&self.st.tabs); // closed tabs close their connections
         self.st.bench_step();
         let screen = self.st.screen.clone();
         match screen {
@@ -285,13 +300,15 @@ impl eframe::App for App {
                 self.ready.get_or_insert(self.start.elapsed().as_secs_f32());
             }
             Screen::Main => {
-                if self.st.modal.is_none() {
+                if self.st.modal.is_none() && self.st.team.dialog.is_none() && !ui::filepick::is_open(&ctx) {
                     self.shortcuts(&ctx);
                 }
                 self.main_layout(ui);
                 self.ready.get_or_insert(self.start.elapsed().as_secs_f32());
                 let mem = self.mem.mb();
                 ui::modals::show(&ctx, &mut self.st, mem, self.ready);
+                ui::team::dialogs(&ctx, &mut self.st);
+                ui::filepick::show(&ctx, &mut self.st);
             }
         }
         self.toasts(&ctx);

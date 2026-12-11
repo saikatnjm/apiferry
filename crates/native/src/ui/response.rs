@@ -20,8 +20,8 @@ pub struct BodyView {
     pub is_html: bool,
     /// Bytes of the status line and headers, for the size tooltip.
     pub header_bytes: u64,
-    /// Preview text of an HTML body, made the first time Preview is opened.
-    preview: OnceLock<String>,
+    /// The readable page of an HTML body, made the first time Preview is opened.
+    preview: OnceLock<ui::htmlview::Page>,
 }
 
 impl BodyView {
@@ -72,8 +72,8 @@ impl BodyView {
         }
     }
 
-    fn preview_text(&self, body: &str) -> &str {
-        self.preview.get_or_init(|| html_to_text(body))
+    fn preview_page(&self, body: &str) -> &ui::htmlview::Page {
+        self.preview.get_or_init(|| ui::htmlview::parse(body))
     }
 }
 
@@ -520,6 +520,7 @@ fn body(ui: &mut Ui, t: &mut crate::state::Tab) {
             if ui::icon_button(ui, "copy", "Copy the body").clicked() {
                 let text = match (mode, &d.view.pretty) {
                     (BodyMode::Pretty, Some(pr)) => pr.clone(),
+                    (BodyMode::Preview, _) if d.view.is_html => ui::htmlview::to_text(d.view.preview_page(&d.r.body)),
                     _ => d.r.body.clone(),
                 };
                 ui.ctx().copy_text(text);
@@ -544,7 +545,7 @@ fn body(ui: &mut Ui, t: &mut crate::state::Tab) {
         BodyMode::Raw => widgets::view_large(ui, id, &d.r.body, Lang::Text),
         BodyMode::Preview => {
             if d.view.is_html {
-                widgets::view_large(ui, id, d.view.preview_text(&d.r.body), Lang::Text);
+                ui::htmlview::show(ui, id, d.view.preview_page(&d.r.body));
             } else {
                 widgets::view_large(ui, id, d.view.pretty.as_deref().unwrap_or(&d.r.body), d.view.lang);
             }

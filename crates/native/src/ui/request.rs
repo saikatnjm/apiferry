@@ -33,8 +33,18 @@ pub fn show(ui: &mut Ui, st: &mut State, key: u64) {
     let names = vars.names();
     let crumbs = t.item_id.as_deref().map(|id| st.path_of(id)).unwrap_or_default();
     let effective_auth = st.auth_for(t.item_id.as_deref(), &apiferry_core::RequestData::default()).label();
+    // GraphQL body: the schema explorer's state, kept with the tab (see proto::graphql)
+    let graphql = matches!(t.draft.body, Body::GraphQl { .. });
     let focus_url = std::mem::take(&mut st.focus_url);
     let mut act = Actions::default();
+    if graphql {
+        crate::proto::graphql::ensure_schema(st, key);
+    }
+    let mut gql = if graphql {
+        std::mem::take(&mut st.proto.entry(key).gql)
+    } else {
+        Default::default()
+    };
     let Some(t) = st.tab_mut(key) else { return };
     title_row(ui, t, &crumbs, &mut act);
     if let Some(by) = t.conflict.clone() {
@@ -43,7 +53,11 @@ pub fn show(ui: &mut Ui, st: &mut State, key: u64) {
     ui.add_space(6.0);
     url_row(ui, t, &vars, focus_url, &mut act);
     ui.add_space(6.0);
-    sections(ui, t, &vars, &names, effective_auth);
+    sections(ui, t, &vars, &names, effective_auth, &mut gql);
+    if graphql {
+        crate::proto::graphql::after_draw(st, key, gql);
+    }
+    crate::oauth::pump(ui.ctx(), st, key);
     if act.send {
         st.send(key, act.download);
     }
@@ -249,14 +263,14 @@ const SECTIONS: [ReqSection; 6] = [
     ReqSection::Settings,
 ];
 
-fn sections(ui: &mut Ui, t: &mut Tab, vars: &Vars, names: &[String], inherited: &str) {
+fn sections(ui: &mut Ui, t: &mut Tab, vars: &Vars, names: &[String], inherited: &str, gql: &mut crate::proto::graphql::GqlState) {
     let d = &t.draft;
     let count = |v: &[KV]| v.iter().filter(|p| p.enabled && !p.key.is_empty()).count();
     let items = [
         TabItem::new("Params").count(count(&d.params)),
         TabItem::new("Authorization").dot(!matches!(d.auth, Auth::Inherit | Auth::None)),
         TabItem::new("Headers").count(count(&d.headers)),
-        TabItem::new("Body").dot(d.body != Body::None),
+        TabItem::new(if matches!(d.body, Body::GraphQl { .. }) { "Query" } else { "Body" }).dot(d.body != Body::None),
         TabItem::new("Scripts").dot(!d.pre_request_script.trim().is_empty() || !d.test_script.trim().is_empty()),
         TabItem::new("Settings").dot(!d.settings.is_default()),
     ];
@@ -297,7 +311,7 @@ fn sections(ui: &mut Ui, t: &mut Tab, vars: &Vars, names: &[String], inherited: 
                 t.edited();
             }
         }),
-        ReqSection::Body => body(ui, t, &lookup, names),
+        ReqSection::Body => body(ui, t, &lookup, names, gql),
         ReqSection::Scripts => scripts(ui, t, names),
         ReqSection::Settings => scroll(ui, &mut |ui| settings(ui, t)),
     }
@@ -413,22 +427,7 @@ fn auth(ui: &mut Ui, t: &mut Tab, inherited: &str) {
                 });
                 ui.end_row();
             }
-            Auth::OAuth2 {
-                token_url,
-                client_id,
-                client_secret,
-                scope,
-                access_token,
-                header_prefix,
-                ..
-            } => {
-                changed |= field(ui, "Access Token", access_token, false);
-                changed |= field(ui, "Header Prefix", header_prefix, false);
-                changed |= field(ui, "Access Token URL", token_url, false);
-                changed |= field(ui, "Client ID", client_id, false);
-                changed |= field(ui, "Client Secret", client_secret, true);
-                changed |= field(ui, "Scope", scope, false);
-            }
+            Auth::OAuth2 { .. } => {} // below, in its own layout
             Auth::AwsV4 {
                 access_key,
                 secret_key,
@@ -447,6 +446,10 @@ fn auth(ui: &mut Ui, t: &mut Tab, inherited: &str) {
                 ui.end_row();
             }
         });
+    if matches!(t.draft.auth, Auth::OAuth2 { .. }) {
+        let owner = crate::oauth::owner_of(t);
+        changed |= crate::oauth::editor(ui, t.key, &owner, &mut t.draft.auth);
+    }
     if changed {
         t.edited();
     }
@@ -488,7 +491,7 @@ fn empty_body(mode: &str) -> Body {
     }
 }
 
-fn body(ui: &mut Ui, t: &mut Tab, lookup: &dyn Fn(&str) -> VarState, names: &[String]) {
+fn body(ui: &mut Ui, t: &mut Tab, lookup: &dyn Fn(&str) -> VarState, names: &[String], gql: &mut crate::proto::graphql::GqlState) {
     let mut changed = false;
     let cur = t.draft.body.mode();
     ui.horizontal(|ui| {
@@ -538,21 +541,7 @@ fn body(ui: &mut Ui, t: &mut Tab, lookup: &dyn Fn(&str) -> VarState, names: &[St
         Body::FormData { fields } => changed |= form_data(ui, key, fields, lookup, names),
         Body::Binary { file_name, data } => changed |= binary(ui, key, file_name, data),
         Body::GraphQl { query, variables } => {
-            ui.label(RichText::new("Query").color(p().text_weak).small());
-            changed |= CodeEditor::new(("gql", key), query)
-                .lang(Lang::GraphQl)
-                .vars(lookup)
-                .var_names(names)
-                .height(200.0)
-                .show(ui)
-                .changed();
-            ui.label(RichText::new("GraphQL Variables").color(p().text_weak).small());
-            changed |= CodeEditor::new(("gqlvars", key), variables)
-                .lang(Lang::Json)
-                .vars(lookup)
-                .var_names(names)
-                .show(ui)
-                .changed();
+            changed |= crate::ui::proto::graphql::editor(ui, key, query, variables, gql, lookup, names);
         }
     }
     if changed {
@@ -610,47 +599,62 @@ fn form_data(ui: &mut Ui, key: u64, fields: &mut Vec<FormField>, lookup: &dyn Fn
     changed
 }
 
-/// "Add a file": a field name and a path on this computer, read now and kept with the request.
+/// "Add a file": a field name, then Select File (the file is read now and kept with the request).
 fn add_file_row(ui: &mut Ui, key: u64, fields: &mut Vec<FormField>) -> bool {
+    use crate::ui::filepick::{self, FilePick, Purpose};
     let id = egui::Id::unique(("form-file", key));
-    let (mut name, mut path) = ui.data_mut(|d| d.get_temp::<(String, String)>(id)).unwrap_or_default();
+    let (mut name, mut err) = ui.data_mut(|d| d.get_temp::<(String, String)>(id)).unwrap_or_default();
     let mut added = false;
+    if let Some(path) = filepick::take(ui.ctx(), id) {
+        match read_file(&path.to_string_lossy()) {
+            Ok((file_name, data)) => {
+                fields.push(FormField {
+                    key: name.trim().into(),
+                    value: file_name,
+                    enabled: true,
+                    kind: "file".into(),
+                    data,
+                });
+                name.clear();
+                err.clear();
+                added = true;
+            }
+            Err(e) => err = e,
+        }
+    }
     ui.horizontal(|ui| {
         ui.label(RichText::new("Add a file").color(p().text_weak).small());
-        ui.add(egui::TextEdit::singleline(&mut name).hint_text("Key").desired_width(120.0));
-        ui.add(
-            egui::TextEdit::singleline(&mut path)
-                .hint_text("Path to the file")
-                .desired_width(280.0),
-        );
-        if ui::button(ui, "Add").clicked() && !name.trim().is_empty() {
-            match read_file(&path) {
-                Ok((file_name, data)) => {
-                    fields.push(FormField {
-                        key: name.trim().into(),
-                        value: file_name,
-                        enabled: true,
-                        kind: "file".into(),
-                        data,
-                    });
-                    name.clear();
-                    path.clear();
-                    added = true;
-                }
-                Err(e) => {
-                    ui.label(RichText::new(e).color(p().err));
-                }
+        ui.add(egui::TextEdit::singleline(&mut name).hint_text("Key").desired_width(160.0));
+        if ui::button(ui, "Select File").clicked() {
+            if name.trim().is_empty() {
+                err = "Enter the key first.".into();
+            } else {
+                err.clear();
+                filepick::open(ui.ctx(), FilePick::open_file(Purpose::Field(id), "Select a file to send", &[]));
             }
         }
+        if !err.is_empty() {
+            ui.label(RichText::new(&err).color(p().err));
+        }
     });
-    ui.data_mut(|d| d.insert_temp(id, (name, path)));
+    ui.data_mut(|d| d.insert_temp(id, (name, err)));
     added
 }
+
+/// Largest file kept with a request (it is stored and synced with the request for the team).
+const MAX_FILE: u64 = 10 * 1024 * 1024;
 
 /// Read a file as (its name, its bytes in base64).
 fn read_file(path: &str) -> Result<(String, String), String> {
     use base64::Engine;
     let path = path.trim();
+    let size = std::fs::metadata(path).map_err(|e| format!("Couldn't read the file: {e}"))?.len();
+    if size > MAX_FILE {
+        return Err(format!(
+            "The file is {}; files up to 10 MB can be kept with a request.",
+            ui::human_size(size)
+        ));
+    }
     let bytes = std::fs::read(path).map_err(|e| format!("Couldn't read the file: {e}"))?;
     let name = std::path::Path::new(path)
         .file_name()
@@ -659,33 +663,36 @@ fn read_file(path: &str) -> Result<(String, String), String> {
     Ok((name, base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
+/// binary: one file, picked with Select File, sent as the whole body.
 fn binary(ui: &mut Ui, key: u64, file_name: &mut String, data: &mut String) -> bool {
-    let id = egui::Id::unique(("binary-path", key));
-    let mut path = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_default();
+    use crate::ui::filepick::{self, FilePick, Purpose};
+    let id = egui::Id::unique(("binary-file", key));
+    let mut err = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_default();
     let mut changed = false;
-    if !file_name.is_empty() {
-        ui.label(RichText::new(format!("{} ({})", file_name, ui::human_size(data.len() as u64 * 3 / 4))).color(p().text));
+    if let Some(path) = filepick::take(ui.ctx(), id) {
+        match read_file(&path.to_string_lossy()) {
+            Ok((n, d)) => {
+                *file_name = n;
+                *data = d;
+                err.clear();
+                changed = true;
+            }
+            Err(e) => err = e,
+        }
     }
     ui.horizontal(|ui| {
-        ui.add(
-            egui::TextEdit::singleline(&mut path)
-                .hint_text("Path to the file to send")
-                .desired_width(360.0),
-        );
-        if ui::button(ui, if file_name.is_empty() { "Select" } else { "Replace" }).clicked() {
-            match read_file(&path) {
-                Ok((n, d)) => {
-                    *file_name = n;
-                    *data = d;
-                    changed = true;
-                }
-                Err(e) => {
-                    ui.label(RichText::new(e).color(p().err));
-                }
-            }
+        if !file_name.is_empty() {
+            ui.label(RichText::new(format!("{} ({})", file_name, ui::human_size(data.len() as u64 * 3 / 4))).color(p().text));
+        }
+        let label = if file_name.is_empty() { "Select File" } else { "Replace" };
+        if ui::button(ui, label).clicked() {
+            filepick::open(ui.ctx(), FilePick::open_file(Purpose::Field(id), "Select the file to send", &[]));
+        }
+        if !err.is_empty() {
+            ui.label(RichText::new(&err).color(p().err));
         }
     });
-    ui.data_mut(|d| d.insert_temp(id, path));
+    ui.data_mut(|d| d.insert_temp(id, err));
     changed
 }
 
@@ -841,6 +848,7 @@ mod tests {
             visual: None,
             env_draft: vec![],
             env_saved: vec![],
+            runner: None,
         }
     }
 

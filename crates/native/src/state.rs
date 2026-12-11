@@ -103,6 +103,10 @@ pub enum BodyMode {
 pub enum TabKind {
     Request,
     Environment(String),
+    /// The workspace's global variables (kept on this device).
+    Globals,
+    /// The Collection Runner (its state is in `Tab::runner`).
+    Runner,
 }
 
 pub struct Done {
@@ -149,6 +153,8 @@ pub struct Tab {
     /// Environment tabs: the variables being edited.
     pub env_draft: Vec<KV>,
     pub env_saved: Vec<KV>,
+    /// Runner tabs: the run's settings and results (freed with the tab).
+    pub runner: Option<Box<crate::runner::Runner>>,
 }
 
 impl Tab {
@@ -157,7 +163,8 @@ impl Tab {
     pub fn edited(&mut self) {
         self.dirty = match self.kind {
             TabKind::Request => self.draft != self.saved,
-            TabKind::Environment(_) => self.env_draft != self.env_saved,
+            TabKind::Environment(_) | TabKind::Globals => self.env_draft != self.env_saved,
+            TabKind::Runner => false,
         };
         if self.dirty {
             self.preview = false;
@@ -305,6 +312,12 @@ pub struct State {
     pub focus_url: bool,
     /// Ask the search box to take focus (Ctrl+K).
     pub focus_search: bool,
+    /// A team update that just arrived (shown as a banner until dismissed).
+    pub notice: Option<Notice>,
+    /// Team features (panels, dialogs, unread counts): empty until something opens.
+    pub team: crate::team::Team,
+    /// WebSocket, Socket.IO, MQTT, Server-Sent Events and gRPC connections, and GraphQL schemas, per tab.
+    pub proto: crate::proto::Sessions,
     sync: Sync,
     next_key: u64,
 }
@@ -352,6 +365,9 @@ impl State {
             import_files: files,
             focus_url: false,
             focus_search: false,
+            notice: None,
+            team: Default::default(),
+            proto: Default::default(),
             sync: Sync::default(),
             next_key: 1,
         }
@@ -734,6 +750,7 @@ impl State {
     /// Forget everything about the current connection (sign out, switch server).
     pub fn reset(&mut self) {
         self.persist_tabs();
+        self.team = Default::default();
         self.net.set_server("", None);
         self.conn = Conn::None;
         self.me = None;
@@ -747,6 +764,7 @@ impl State {
         self.active = None;
         self.modal = None;
         self.history.clear();
+        self.notice = None;
         self.sync = Sync::default();
         self.loading = false;
     }
@@ -781,6 +799,7 @@ impl State {
         self.settings.save();
         self.active_env = self.settings.env.get(&id).cloned();
         self.workspace_id = Some(id);
+        self.notice = None;
         self.tabs.clear();
         self.active = None;
         self.collections.clear();
@@ -872,9 +891,28 @@ impl State {
             Live::AuthFailed => self.on_unauthorized(),
             Live::Closed => self.online = false,
             Live::Event(ev) => {
+                crate::team::on_event(self, &ev);
                 let ev = match *ev {
                     Event::TeamsChanged { .. } => return self.refresh_me(),
-                    Event::ServerSettings { .. } | Event::NoticePosted { .. } | Event::NoticeDeleted { .. } => return,
+                    Event::ServerSettings { notices } => {
+                        if !notices {
+                            self.notice = None;
+                        }
+                        return;
+                    }
+                    Event::NoticePosted { workspace_id, notice } => {
+                        let mine = self.me.as_ref().is_some_and(|m| m.user.id == notice.user_id);
+                        if self.workspace_id.as_deref() == Some(workspace_id.as_str()) && !mine {
+                            self.notice = Some(notice);
+                        }
+                        return;
+                    }
+                    Event::NoticeDeleted { id, .. } => {
+                        if self.notice.as_ref().is_some_and(|n| n.id == id) {
+                            self.notice = None;
+                        }
+                        return;
+                    }
                     other => other,
                 };
                 if ev.workspace_id() != self.workspace_id.as_deref() {
@@ -1080,7 +1118,12 @@ impl State {
 
     // ---------- tabs ----------
 
-    fn new_tab(&mut self, kind: TabKind, item_id: Option<String>, name: String, req: RequestData, rev: i64) -> Tab {
+    pub(crate) fn new_tab(&mut self, kind: TabKind, item_id: Option<String>, name: String, mut req: RequestData, rev: i64) -> Tab {
+        // Like Postman, the URL is the source of truth: a saved request whose Params table disagrees
+        // with its query string (e.g. edited elsewhere) opens with the table rebuilt from the URL.
+        if req.url.contains('?') {
+            req.params = apiferry_core::resolve::params_from_url(&req.url, &req.params);
+        }
         let section = if req.body != Body::None && req.params.is_empty() {
             ReqSection::Body
         } else {
@@ -1110,6 +1153,7 @@ impl State {
             visual: None,
             env_draft: vec![],
             env_saved: vec![],
+            runner: None,
         }
     }
 
@@ -1131,7 +1175,7 @@ impl State {
         self.insert_tab(tab, preview);
     }
 
-    fn insert_tab(&mut self, tab: Tab, replace_preview: bool) {
+    pub(crate) fn insert_tab(&mut self, tab: Tab, replace_preview: bool) {
         let key = tab.key;
         let pos = if replace_preview {
             self.tabs.iter().position(|t| t.preview && !t.dirty && !t.sending)
@@ -1434,6 +1478,9 @@ impl State {
     /// post-response scripts, all on a worker thread. `download`: save the body as a file.
     pub fn send(&mut self, key: u64, download: bool) {
         let Some(t) = self.tab(key) else { return };
+        if crate::proto::Kind::of(&t.draft.method).is_some() {
+            return crate::proto::primary(self, key); // connect / send a message / invoke
+        }
         if t.kind != TabKind::Request || t.sending {
             return;
         }
@@ -1626,7 +1673,7 @@ impl State {
 
     /// Keep what scripts set: environment values on this device (current values), collection
     /// variables saved for the team, globals on this device.
-    fn apply_script_changes(&mut self, item_id: Option<&str>, ch: &crate::script::VarChanges) {
+    pub(crate) fn apply_script_changes(&mut self, item_id: Option<&str>, ch: &crate::script::VarChanges) {
         if !ch.environment.is_empty() {
             if let Some(env) = self.active_env.clone() {
                 let cur = self.local_vars.current.entry(env).or_default();
@@ -1691,6 +1738,9 @@ impl State {
         let Some(t) = self.tab(key) else { return };
         if let TabKind::Environment(id) = t.kind.clone() {
             return self.save_env(key, id);
+        }
+        if t.kind == TabKind::Globals {
+            return crate::ui::envtab::save_globals(self, key);
         }
         if !self.can_edit() {
             return self.error("You can view this workspace but not change it.");
@@ -2557,6 +2607,24 @@ fn cut_body(draft: &mut RequestData) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn opening_a_tab_takes_params_from_the_url() {
+        let mut st = State::new(Net::default(), vec![]);
+        let mut req = RequestData {
+            url: "https://x.test/pets?limit=20".into(),
+            ..Default::default()
+        };
+        req.params = vec![KV {
+            key: "limit".into(),
+            value: "10".into(),
+            enabled: true,
+            ..Default::default()
+        }];
+        let t = st.new_tab(TabKind::Request, None, "List".into(), req, 0);
+        assert_eq!(t.draft.params[0].value, "20");
+        assert!(!t.dirty);
+    }
+
     use super::*;
 
     fn state() -> State {

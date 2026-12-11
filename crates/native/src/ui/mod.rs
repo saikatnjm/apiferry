@@ -1,14 +1,20 @@
 //! The screens, one file each (ports of the matching crates/web modules), and the small drawing
 //! helpers they share: accent buttons, quiet icon buttons, empty states, menus.
 pub mod envtab;
+pub mod filepick;
 pub mod header;
+pub mod htmlview;
 pub mod modals;
+pub mod notice;
+pub mod proto;
 pub mod request;
 pub mod response;
+pub mod runner;
 pub mod sidebar;
 pub mod signin;
 pub mod statusbar;
 pub mod tabs;
+pub mod team;
 
 use crate::icons;
 use crate::theme::{self, p};

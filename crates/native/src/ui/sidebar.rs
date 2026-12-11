@@ -26,13 +26,16 @@ enum Act {
     DuplicateCollection(String),
     Export(&'static str, String, String),
     Delete(ConfirmAction, String, String),
-    Run,
+    Run(String, Option<String>),
+    Import,
+    OpenGlobals,
     NewCollection,
     NewEnv,
     OpenEnv(String),
     SetEnv(Option<String>),
     OpenHistory(usize),
     ClearHistory,
+    Team(ui::team::Act),
 }
 
 /// Dragged sidebar item (its id).
@@ -48,7 +51,7 @@ pub fn rail(ui: &mut Ui, st: &mut State) {
             (Panel::Environments, "env", "Environments"),
             (Panel::History, "history", "History"),
         ] {
-            let on = st.panel == panel && !st.settings.sidebar_hidden;
+            let on = st.panel == panel && !st.settings.sidebar_hidden && st.team.left.is_none();
             let (rect, resp) = ui.allocate_exact_size(vec2(theme::RAIL_W - 6.0, 50.0), Sense::click());
             if on || resp.hovered() {
                 ui.painter().rect_filled(
@@ -79,7 +82,10 @@ pub fn rail(ui: &mut Ui, st: &mut State) {
                 color,
             );
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                if st.panel == panel {
+                if st.team.left.take().is_some() {
+                    st.panel = panel;
+                    st.settings.sidebar_hidden = false;
+                } else if st.panel == panel {
                     st.settings.sidebar_hidden = !st.settings.sidebar_hidden;
                 } else {
                     st.panel = panel;
@@ -89,10 +95,14 @@ pub fn rail(ui: &mut Ui, st: &mut State) {
             }
         }
     });
+    ui::team::rail(ui, st);
 }
 
 /// The panel: title row, filter, and the list of the chosen kind.
 pub fn panel(ui: &mut Ui, st: &mut State) {
+    if ui::team::left_panel(ui, st) {
+        return;
+    }
     let mut acts = vec![];
     title_row(ui, st, &mut acts);
     ui.add_space(4.0);
@@ -118,7 +128,21 @@ pub fn panel(ui: &mut Ui, st: &mut State) {
             }
         });
     for a in acts {
-        run(st, a);
+        match a {
+            Act::Import => ui::filepick::open(
+                ui.ctx(),
+                ui::filepick::FilePick::open_file(ui::filepick::Purpose::Import, "Import a file", &["json", "yaml", "yml", "txt"]),
+            ),
+            Act::Export(kind, id, name) => ui::filepick::open(
+                ui.ctx(),
+                ui::filepick::FilePick::save_file(
+                    ui::filepick::Purpose::Export { kind, id },
+                    "Export to a file",
+                    &ui::filepick::export_name(kind, &name),
+                ),
+            ),
+            a => run(st, a),
+        }
     }
 }
 
@@ -142,6 +166,9 @@ fn title_row(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
                 Panel::Collections => {
                     if ui::menu_item(ui, "plus", "New collection") {
                         acts.push(Act::NewCollection);
+                    }
+                    if ui::menu_item(ui, "import", "Import...") {
+                        acts.push(Act::Import);
                     }
                 }
                 Panel::Environments => {
@@ -322,7 +349,7 @@ fn collection_menu(ui: &mut Ui, acts: &mut Vec<Act>, id: &str, name: &str) {
         acts.push(Act::AddFolder(id.into(), None));
     }
     if ui::menu_item(ui, "runner", "Run collection") {
-        acts.push(Act::Run);
+        acts.push(Act::Run(id.into(), None));
     }
     ui.separator();
     if ui::menu_item(ui, "edit", "Rename") {
@@ -333,6 +360,9 @@ fn collection_menu(ui: &mut Ui, acts: &mut Vec<Act>, id: &str, name: &str) {
     }
     if ui::menu_item(ui, "export", "Export") {
         acts.push(Act::Export("collection", id.into(), name.into()));
+    }
+    if let Some(a) = ui::team::collection_menu(ui, id) {
+        acts.push(Act::Team(a));
     }
     ui.separator();
     if ui::menu_item(ui, "trash", "Delete") {
@@ -477,7 +507,7 @@ fn folder_menu(ui: &mut Ui, acts: &mut Vec<Act>, cid: &str, id: &str, name: &str
         acts.push(Act::AddFolder(cid.into(), Some(id.into())));
     }
     if ui::menu_item(ui, "runner", "Run folder") {
-        acts.push(Act::Run);
+        acts.push(Act::Run(cid.into(), Some(id.into())));
     }
     ui.separator();
     if ui::menu_item(ui, "edit", "Rename") {
@@ -517,6 +547,7 @@ fn request_menu(ui: &mut Ui, acts: &mut Vec<Act>, id: &str, name: &str) {
 }
 
 fn environments(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
+    globals_row(ui, st, acts);
     if st.envs.is_empty() {
         if ui::empty_state(
             ui,
@@ -572,6 +603,23 @@ fn environments(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
         }
         resp.context_menu(|ui| menu(ui, acts));
     }
+}
+
+/// "Globals" above the environments, as in Postman.
+fn globals_row(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
+    let open = st.active_tab().is_some_and(|t| t.kind == crate::state::TabKind::Globals);
+    let (rect, resp) = row(ui, open, false);
+    ui::icon_at(
+        ui,
+        "globe",
+        Rect::from_center_size(pos2(rect.min.x + 14.0, rect.center().y), vec2(14.0, 14.0)),
+        p().text_weak,
+    );
+    row_text(ui, rect, rect.min.x + 30.0, "Globals", p().text, false);
+    if resp.on_hover_text("Variables for every request in this workspace").clicked() {
+        acts.push(Act::OpenGlobals);
+    }
+    ui.add_space(4.0);
 }
 
 fn history(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
@@ -642,9 +690,10 @@ fn run(st: &mut State, a: Act) {
         Act::Rename(kind, id, name) => st.modal = Some(Modal::Rename { kind, id, name }),
         Act::Duplicate(id) => st.duplicate_item(&id),
         Act::DuplicateCollection(id) => st.duplicate_collection(&id),
-        Act::Export(kind, id, name) => st.export(kind, &id, &name),
         Act::Delete(action, title, body) => st.modal = Some(Modal::Confirm { title, body, action }),
-        Act::Run => st.toast("Running a whole collection comes in the next update. For now, send requests one by one."),
+        Act::Run(collection, folder) => crate::runner::open(st, &collection, folder.as_deref()),
+        Act::OpenGlobals => ui::envtab::open_globals(st),
+        Act::Import | Act::Export(..) => {} // need the window: handled in `panel`
         Act::NewCollection => {
             st.modal = Some(Modal::NewCollection {
                 name: "New Collection".into(),
@@ -655,5 +704,6 @@ fn run(st: &mut State, a: Act) {
         Act::SetEnv(e) => st.set_env(e),
         Act::OpenHistory(i) => st.open_history(i),
         Act::ClearHistory => st.clear_history(),
+        Act::Team(a) => ui::team::run(st, a),
     }
 }
