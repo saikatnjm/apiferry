@@ -293,6 +293,7 @@ fn comments(ui: &mut Ui, st: &State, side: &mut Side, todo: &mut Vec<Do>) {
                     .desired_rows(3)
                     .desired_width(f32::INFINITY),
             );
+            ui::owns_cmd_enter(ui, r.id);
             let send = r.has_focus() && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -555,6 +556,7 @@ fn team_updates(ui: &mut Ui, st: &State, f: &mut team::Feed, todo: &mut Vec<Do>)
                     .desired_rows(2)
                     .desired_width(f32::INFINITY),
             );
+            ui::owns_cmd_enter(ui, r.id);
             let send = r.has_focus() && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
             ui.add_space(4.0);
             let can = !f.busy && (!f.draft.trim().is_empty() || f.attach.is_some());

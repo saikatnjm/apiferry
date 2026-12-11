@@ -106,8 +106,7 @@ pub fn show(ui: &mut Ui, st: &mut State, key: u64) {
     let inherited = if is_col {
         "none".to_string()
     } else {
-        let parent = st.item(&id).and_then(|i| i.parent_id.clone());
-        st.auth_for(parent.as_deref(), &RequestData::default()).label().to_string()
+        st.inherited_auth(&id).label().to_string()
     };
     let names = st.vars_for(None).names();
     let mut sel: usize = ui.data(|d| d.get_temp(section_id(key))).unwrap_or(0);
@@ -352,6 +351,7 @@ pub fn save(st: &mut State, key: u64) {
         return;
     }
     let d = t.draft.clone();
+    let sent = d.clone();
     let vars: Vec<KV> = t.env_draft.iter().filter(|v| !v.is_blank()).cloned().collect();
     let rev = t.rev;
     if let Some(t) = st.tab_mut(key) {
@@ -359,13 +359,13 @@ pub fn save(st: &mut State, key: u64) {
     }
     if st.collection(&id).is_some() {
         let body = json!({
-            "description": d.description, "auth": d.auth, "variables": vars,
+            "description": d.description, "auth": d.auth, "variables": &vars,
             "pre_request_script": d.pre_request_script, "test_script": d.test_script, "base_rev": rev,
         });
         st.net
             .call::<Collection>(Method::Put, &format!("/collections/{id}"), Some(body), move |st, res| match res {
                 Ok(c) => {
-                    saved(st, key, c.rev, Some(c.variables.clone()));
+                    saved(st, key, c.rev, sent, Some((vars, c.variables.clone())));
                     st.apply(Event::CollectionUpserted {
                         workspace_id: String::new(),
                         collection: c,
@@ -386,7 +386,7 @@ pub fn save(st: &mut State, key: u64) {
             Some(json!({ "data": data, "base_rev": rev })),
             move |st, res| match res {
                 Ok(it) => {
-                    saved(st, key, it.rev, None);
+                    saved(st, key, it.rev, sent, None);
                     st.apply(Event::ItemUpserted {
                         workspace_id: String::new(),
                         item: it,
@@ -398,13 +398,18 @@ pub fn save(st: &mut State, key: u64) {
     }
 }
 
-fn saved(st: &mut State, key: u64, rev: i64, vars: Option<Vec<KV>>) {
+/// The save went through. `sent`: the draft as sent; `vars`: (as sent, as the server keeps
+/// them). Whatever was typed meanwhile stays an unsaved change.
+fn saved(st: &mut State, key: u64, rev: i64, sent: RequestData, vars: Option<(Vec<KV>, Vec<KV>)>) {
     if let Some(t) = st.tab_mut(key) {
         t.saving = false;
-        t.saved = t.draft.clone();
-        if let Some(v) = vars {
-            t.env_draft = v.clone();
-            t.env_saved = v;
+        t.saved = sent;
+        if let Some((sent, kept)) = vars {
+            let typed: Vec<KV> = t.env_draft.iter().filter(|v| !v.is_blank()).cloned().collect();
+            if typed == sent {
+                t.env_draft = kept.clone();
+            }
+            t.env_saved = kept;
         }
         t.rev = rev;
         t.preview = false;
@@ -421,5 +426,34 @@ fn failed(st: &mut State, key: u64, status: u16, msg: String) {
         st.error("Someone else saved a newer version. Copy your changes, close the tab and open it again.");
     } else {
         st.error(msg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typing_while_a_save_is_on_its_way_stays_unsaved() {
+        std::env::set_var(
+            "APIFERRY_NATIVE_CONFIG",
+            std::env::temp_dir().join(format!("apiferry-native-test-{}", std::process::id())),
+        );
+        let mut st = State::new(crate::net::Net::default(), vec![]);
+        let mut tab = st.new_tab(TabKind::Overview("c".into()), None, "C".into(), RequestData::default(), 1);
+        tab.draft.description = "sent".into();
+        tab.env_draft = vec![KV::new("a", "1")];
+        let key = tab.key;
+        st.tabs.push(tab);
+        let (sent, sent_vars) = st.tab(key).map(|t| (t.draft.clone(), t.env_draft.clone())).unwrap_or_default();
+        // the person keeps typing before the reply comes
+        if let Some(t) = st.tab_mut(key) {
+            t.draft.description = "sent, and more".into();
+            t.env_draft.push(KV::new("b", "2"));
+            t.edited();
+        }
+        saved(&mut st, key, 2, sent, Some((sent_vars.clone(), sent_vars)));
+        let t = st.tab(key).map(|t| (t.dirty, t.draft.description.clone(), t.env_draft.len()));
+        assert_eq!(t, Some((true, "sent, and more".to_string(), 2)));
     }
 }

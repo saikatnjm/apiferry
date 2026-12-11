@@ -7,6 +7,7 @@
 //! ([`start_local`]), so it works with no server at all and keeps its data on the PC.
 mod api;
 mod audit;
+mod chat;
 mod comments;
 mod db;
 mod fork;
@@ -384,6 +385,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/workspaces/{wid}/notices/read", post(api::read_notices))
         .route("/notices/unread", get(api::unread_notices))
         .route("/notices/{id}", axum::routing::delete(api::delete_notice))
+        .route("/workspaces/{wid}/chat", axum::routing::any(chat::workspace))
+        .route("/chat/{*path}", axum::routing::any(chat::chat))
         .route("/collections/{id}", put(api::update_collection).delete(api::delete_collection))
         .route("/collections/{id}/duplicate", post(api::duplicate_collection))
         .route("/collections/{id}/export", get(api::export_collection))

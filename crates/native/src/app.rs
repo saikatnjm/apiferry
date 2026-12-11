@@ -33,65 +33,6 @@ impl App {
         }
     }
 
-    fn shortcuts(&mut self, ctx: &egui::Context) {
-        let st = &mut self.st;
-        let cmd = Modifiers::COMMAND;
-        let hit = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, k)));
-        let active = st.active;
-        if hit(cmd, Key::Enter) {
-            if let Some(k) = active {
-                st.send(k, false);
-            }
-        }
-        if hit(cmd | Modifiers::SHIFT, Key::S) {
-            if let Some(k) = active {
-                st.ask_save_as(k);
-            }
-        }
-        if hit(cmd, Key::S) {
-            if let Some(k) = active {
-                st.save(k, false);
-            }
-        }
-        if hit(cmd, Key::T) {
-            st.new_request_tab();
-        }
-        if hit(cmd, Key::W) {
-            if let Some(k) = active {
-                st.close_tab(k);
-            }
-        }
-        if hit(cmd | Modifiers::SHIFT, Key::Tab) {
-            st.cycle_tab(-1);
-        }
-        if hit(cmd, Key::Tab) {
-            st.cycle_tab(1);
-        }
-        if hit(cmd, Key::K) {
-            st.focus_search = true;
-        }
-        if hit(cmd, Key::L) {
-            st.focus_url = true;
-        }
-        if hit(cmd, Key::Backslash) {
-            st.settings.sidebar_hidden = !st.settings.sidebar_hidden;
-            st.settings.save();
-        }
-        if hit(cmd | Modifiers::ALT, Key::C) {
-            st.console_open = !st.console_open;
-        }
-        if hit(cmd | Modifiers::ALT, Key::V) {
-            st.settings.two_pane = !st.settings.two_pane;
-            st.settings.save();
-        }
-        if hit(cmd, Key::Comma) {
-            st.modal = Some(Modal::Settings);
-        }
-        if hit(cmd, Key::O) {
-            ui::import::open(st);
-        }
-    }
-
     fn main_layout(&mut self, ui: &mut egui::Ui) {
         let bar = egui::Frame::new().fill(p().panel).inner_margin(egui::Margin::symmetric(8, 0));
         egui::Panel::top("header")
@@ -141,6 +82,9 @@ impl App {
         }
         ui::team::right(ui, &mut self.st);
         egui::CentralPanel::no_frame().show(ui, |ui| {
+            if ui::chat::center(ui, &mut self.st) {
+                return;
+            }
             ui.painter().rect_filled(ui.max_rect(), 0.0, p().bg);
             ui::tabs::show(ui, &mut self.st);
             let rect = ui.available_rect_before_wrap();
@@ -305,7 +249,7 @@ impl eframe::App for App {
             }
             Screen::Main => {
                 if self.st.modal.is_none() && self.st.team.dialog.is_none() && !ui::filepick::is_open(&ctx) {
-                    self.shortcuts(&ctx);
+                    shortcuts(&ctx, &mut self.st);
                 }
                 self.main_layout(ui);
                 self.ready.get_or_insert(self.start.elapsed().as_secs_f32());
@@ -314,6 +258,10 @@ impl eframe::App for App {
                 crate::extras::tidy(&ctx, &mut self.st);
                 ui::team::dialogs(&ctx, &mut self.st);
                 ui::filepick::show(&ctx, &mut self.st);
+                // one more frame a few seconds after the last input, never a loop
+                if let Some(wait) = self.st.autosave_tabs() {
+                    ctx.request_repaint_after(wait);
+                }
             }
         }
         self.toasts(&ctx);
@@ -324,5 +272,65 @@ impl eframe::App for App {
         self.st.save_history();
         self.st.net.stop_live();
         crate::local::remove_scratch();
+    }
+}
+
+/// The keyboard shortcuts of the main screen. They run before anything is drawn, so they win
+/// over the text boxes (as in Postman), except Ctrl+Enter in a box that posts with it itself.
+pub(crate) fn shortcuts(ctx: &egui::Context, st: &mut State) {
+    let cmd = Modifiers::COMMAND;
+    let hit = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, k)));
+    let active = st.active;
+    if !ui::cmd_enter_is_taken(ctx) && hit(cmd, Key::Enter) {
+        if let Some(k) = active {
+            st.send(k, false);
+        }
+    }
+    if hit(cmd | Modifiers::SHIFT, Key::S) {
+        if let Some(k) = active {
+            st.ask_save_as(k);
+        }
+    }
+    if hit(cmd, Key::S) {
+        if let Some(k) = active {
+            st.save(k, false);
+        }
+    }
+    if hit(cmd, Key::T) {
+        st.new_request_tab();
+    }
+    if hit(cmd, Key::W) {
+        if let Some(k) = active {
+            st.close_tab(k);
+        }
+    }
+    if hit(cmd | Modifiers::SHIFT, Key::Tab) {
+        st.cycle_tab(-1);
+    }
+    if hit(cmd, Key::Tab) {
+        st.cycle_tab(1);
+    }
+    if hit(cmd, Key::K) {
+        st.focus_search = true;
+    }
+    if hit(cmd, Key::L) {
+        st.focus_url = true;
+    }
+    if hit(cmd, Key::Backslash) {
+        st.settings.sidebar_hidden = !st.settings.sidebar_hidden;
+        st.settings.save();
+    }
+    if hit(cmd | Modifiers::ALT, Key::C) {
+        st.console_open = !st.console_open;
+    }
+    if hit(cmd | Modifiers::ALT, Key::V) {
+        st.settings.two_pane = !st.settings.two_pane;
+        st.settings.save();
+    }
+    if hit(cmd, Key::Comma) {
+        st.modal = Some(Modal::Settings);
+    }
+    if hit(cmd, Key::O) {
+        ui::import::open(st);
     }
 }

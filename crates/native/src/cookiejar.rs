@@ -202,8 +202,10 @@ pub fn parse_set_cookie(line: &str, host: &str, req_path: &str, now: u64) -> Opt
         match k.to_ascii_lowercase().as_str() {
             "domain" if !v.is_empty() => {
                 let d = v.trim_start_matches('.').to_ascii_lowercase();
-                // a site may only set cookies for itself or a parent domain
-                if !domain_matches(host, &d) {
+                // a site may only set cookies for itself or a parent domain, never for a
+                // whole top-level domain ("test", "com"), and an IP address only for itself
+                let ip = host.parse::<std::net::IpAddr>().is_ok();
+                if !domain_matches(host, &d) || (d != host && (ip || !d.contains('.'))) {
                     return None;
                 }
                 c.domain = d;
@@ -218,7 +220,11 @@ pub fn parse_set_cookie(line: &str, host: &str, req_path: &str, now: u64) -> Opt
         }
     }
     if let Some(m) = max_age {
-        c.expires = Some(if m <= 0 { 0 } else { now + m as u64 * 1000 });
+        c.expires = Some(if m <= 0 {
+            0
+        } else {
+            now.saturating_add((m as u64).saturating_mul(1000))
+        });
     }
     Some(c)
 }
@@ -287,6 +293,7 @@ pub fn parse_http_date(s: &str) -> Option<u64> {
     if y < 1601 || h > 23 || mi > 59 || se > 60 {
         return None;
     }
+    let y = y.min(9999); // later years overflow the sum below; 9999 is "forever" anyway
     let secs = days_from_civil(y, m, d) * 86_400 + h * 3600 + mi * 60 + se;
     u64::try_from(secs).ok().map(|s| s * 1000)
 }
@@ -326,6 +333,9 @@ mod tests {
         assert_eq!(parse_http_date("Wed Oct 21 07:28:00 2015"), t);
         assert_eq!(parse_http_date("not a date"), None);
         assert_eq!(http_date(0), "Thu, 01 Jan 1970 00:00:00 GMT");
+        // a far-off year means "keep it", not an overflow
+        let far = parse_http_date("Wed, 21 Oct 9999999999999999 07:28:00 GMT");
+        assert!(far.is_some_and(|f| f > t.unwrap_or(0)), "{far:?}");
     }
 
     #[test]
@@ -388,6 +398,24 @@ mod tests {
         .expect("parsed");
         let again = parse_set_cookie(&c.to_line(), "h.test", "/", NOW).expect("parsed");
         assert_eq!(c, again);
+    }
+
+    #[test]
+    fn a_huge_max_age_keeps_the_cookie() {
+        let c = parse_set_cookie("a=1; Max-Age=9223372036854775807", "h.test", "/", NOW).expect("parsed");
+        assert!(c.expires.is_some_and(|e| e > NOW), "{:?}", c.expires);
+    }
+
+    #[test]
+    fn a_cookie_cant_be_set_for_a_whole_top_level_domain_or_another_ip() {
+        // "Domain=test" would send it to every *.test site
+        assert!(parse_set_cookie("a=1; Domain=test", "h.test", "/", NOW).is_none());
+        assert!(parse_set_cookie("a=1; Domain=.com", "shop.example.com", "/", NOW).is_none());
+        // an IP address is only ever its own domain
+        assert!(parse_set_cookie("a=1; Domain=0.0.5", "10.0.0.5", "/", NOW).is_none());
+        assert!(parse_set_cookie("a=1; Domain=10.0.0.5", "10.0.0.5", "/", NOW).is_some());
+        // a single-label host may name itself
+        assert!(parse_set_cookie("a=1; Domain=localhost", "localhost", "/", NOW).is_some());
     }
 
     #[test]

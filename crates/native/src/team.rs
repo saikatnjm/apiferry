@@ -762,8 +762,11 @@ pub fn diff(old: &str, new: &str) -> Vec<(Line, String)> {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
     if a.len().saturating_mul(b.len()) > 400_000 {
-        let mut out: Vec<(Line, String)> = a.iter().filter(|l| !b.contains(l)).map(|l| (Line::Gone, l.to_string())).collect();
-        out.extend(b.iter().filter(|l| !a.contains(l)).map(|l| (Line::Added, l.to_string())));
+        // too big to line up: the lines only one side has (sets, so this stays quick too)
+        let (sa, sb): (std::collections::HashSet<&str>, std::collections::HashSet<&str>) =
+            (a.iter().copied().collect(), b.iter().copied().collect());
+        let mut out: Vec<(Line, String)> = a.iter().filter(|l| !sb.contains(*l)).map(|l| (Line::Gone, l.to_string())).collect();
+        out.extend(b.iter().filter(|l| !sa.contains(*l)).map(|l| (Line::Added, l.to_string())));
         return out;
     }
     let (n, m) = (a.len(), b.len());
@@ -2230,6 +2233,14 @@ mod tests {
         assert!(diff("same\ntext", "same\ntext").iter().all(|l| l.0 == Line::Same));
         assert_eq!(diff("", "new"), vec![(Line::Added, "new".into())]);
         assert_eq!(diff("old", ""), vec![(Line::Gone, "old".into())]);
+        // big texts (a large JSON body) take the quick way, without freezing the window
+        let old: String = (0..40_000).map(|i| format!("line {i}\n")).collect();
+        let new: String = (20_000..60_000).map(|i| format!("line {i}\n")).collect();
+        let started = std::time::Instant::now();
+        let d = diff(&old, &new);
+        assert_eq!(d.iter().filter(|l| l.0 == Line::Gone).count(), 20_000);
+        assert_eq!(d.iter().filter(|l| l.0 == Line::Added).count(), 20_000);
+        assert!(started.elapsed().as_secs() < 2, "took {:?}", started.elapsed());
     }
 
     #[test]

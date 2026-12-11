@@ -177,6 +177,9 @@ pub struct KvTable<'a> {
     bulk: bool,
     read_only: bool,
     secrets: bool,
+    /// Keys whose values stay on this device (a lock per row), matched in any case or not,
+    /// and the hint shown in such a row's empty value.
+    locks: Option<(&'a mut Vec<String>, bool, &'a str)>,
 }
 
 impl<'a> KvTable<'a> {
@@ -194,6 +197,7 @@ impl<'a> KvTable<'a> {
             bulk: true,
             read_only: false,
             secrets: false,
+            locks: None,
         }
     }
     /// Header and hint text of the key column.
@@ -242,6 +246,13 @@ impl<'a> KvTable<'a> {
         self
     }
 
+    /// A lock per row that keeps the row's value on this device ("Only on this device"):
+    /// `keys` lists the locked keys (compared ignoring case when `any_case`).
+    pub fn device_locks(mut self, keys: &'a mut Vec<String>, any_case: bool, hint: &'a str) -> Self {
+        self.locks = Some((keys, any_case, hint));
+        self
+    }
+
     /// Returns a response that reports `changed()` when any row was edited, added, removed or moved.
     pub fn show(self, ui: &mut Ui) -> Response {
         let KvTable {
@@ -256,6 +267,7 @@ impl<'a> KvTable<'a> {
             bulk,
             read_only,
             secrets,
+            mut locks,
         } = self;
         let ctx = ui.ctx().clone();
         let mut st: KvState = ui.data_mut(|d| d.remove_temp(id)).unwrap_or_default();
@@ -311,7 +323,7 @@ impl<'a> KvTable<'a> {
             let chk_w = 28.0;
             let act_w = if read_only {
                 4.0
-            } else if secrets {
+            } else if secrets || locks.is_some() {
                 56.0
             } else {
                 30.0
@@ -381,6 +393,11 @@ impl<'a> KvTable<'a> {
                 }
                 let row: &mut KV = rows.get_mut(i).unwrap_or(&mut phantom);
                 let dim = !row.enabled;
+                let locked = locks.as_ref().is_some_and(|(k, any, _)| {
+                    !row.key.is_empty()
+                        && k.iter()
+                            .any(|x| if *any { x.eq_ignore_ascii_case(&row.key) } else { *x == row.key })
+                });
 
                 // drag handle
                 if !is_ph && !read_only {
@@ -438,7 +455,10 @@ impl<'a> KvTable<'a> {
                     Rect::from_min_max(vr.min, vr.max - Vec2::new(eye_w, 0.0)),
                     &mut row.value,
                     "v",
-                    ph_value,
+                    match (&locks, locked) {
+                        (Some((_, _, h)), true) => h,
+                        _ => ph_value,
+                    },
                     true,
                     mask,
                 );
@@ -469,7 +489,7 @@ impl<'a> KvTable<'a> {
                     }
                 }
                 // row buttons
-                if !is_ph && !read_only && (hovered || row.secret && secrets) {
+                if !is_ph && !read_only && (hovered || row.secret && secrets || locked) {
                     let mut x = ar.max.x - 4.0;
                     if hovered {
                         let xr = Rect::from_center_size(Pos2::new(x - 10.0, ar.center().y), Vec2::splat(20.0));
@@ -477,6 +497,23 @@ impl<'a> KvTable<'a> {
                             delete = Some(i);
                         }
                         x -= 24.0;
+                    }
+                    if let Some((keys, any, _)) = locks.as_mut().filter(|_| !row.key.is_empty()) {
+                        let lr = Rect::from_center_size(Pos2::new(x - 10.0, ar.center().y), Vec2::splat(20.0));
+                        let tip = if locked {
+                            "Only on this device: this value is never sent to the team. Click to share it"
+                        } else {
+                            "Keep this value only on this device"
+                        };
+                        if icon_button(ui, lr, rid.with("dev"), Ic::Lock(locked), tip).clicked() {
+                            if locked {
+                                let k = row.key.clone();
+                                keys.retain(|x| if *any { !x.eq_ignore_ascii_case(&k) } else { *x != k });
+                            } else {
+                                keys.push(row.key.clone());
+                            }
+                            changed = true;
+                        }
                     }
                     if secrets {
                         let lr = Rect::from_center_size(Pos2::new(x - 10.0, ar.center().y), Vec2::splat(20.0));

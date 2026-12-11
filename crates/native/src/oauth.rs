@@ -844,11 +844,19 @@ pub fn loopback(url: &str) -> Result<Option<(u16, String)>, String> {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
-    let (host, port) = match host_port.rsplit_once(':') {
-        Some((h, p)) if !h.ends_with(']') || host_port.starts_with('[') => {
-            (h, p.parse::<u16>().map_err(|_| "The callback URL's port isn't a number.")?)
-        }
-        _ => (host_port, 80),
+    // "[::1]:5005": the colons inside the brackets aren't the port's
+    let port_at = match host_port.rfind(']') {
+        Some(b) => host_port[b..].find(':').map(|i| b + i),
+        None => host_port.rfind(':'),
+    };
+    let (host, port) = match port_at {
+        Some(i) => (
+            &host_port[..i],
+            host_port[i + 1..]
+                .parse::<u16>()
+                .map_err(|_| "The callback URL's port isn't a number.")?,
+        ),
+        None => (host_port, 80),
     };
     if !matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
         return Err(format!(
@@ -859,13 +867,22 @@ pub fn loopback(url: &str) -> Result<Option<(u16, String)>, String> {
     Ok(Some((port, if path.is_empty() { "/".into() } else { path.to_string() })))
 }
 
+/// The address to listen on for a callback URL: ::1 when it names it, else 127.0.0.1.
+fn listen_ip(callback: &str) -> std::net::IpAddr {
+    if callback.trim().starts_with("http://[::1]") {
+        std::net::Ipv6Addr::LOCALHOST.into()
+    } else {
+        std::net::Ipv4Addr::LOCALHOST.into()
+    }
+}
+
 /// Bind the loopback server: (listener, redirect URL to send, path to expect).
 fn listen(callback: &str) -> Result<(std::net::TcpListener, String, String), String> {
     let (port, path, redirect) = match loopback(callback)? {
         Some((port, path)) => (port, path, Some(callback.trim().to_string())),
         None => (0, DEFAULT_PATH.to_string(), None),
     };
-    let l = std::net::TcpListener::bind(("127.0.0.1", port))
+    let l = std::net::TcpListener::bind((listen_ip(callback), port))
         .map_err(|e| format!("Couldn't listen on port {port} for the answer: {e}. Is another app using it?"))?;
     let port = l.local_addr().map_err(|e| e.to_string())?.port();
     l.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -1051,6 +1068,12 @@ mod tests {
         assert!(loopback("https://oauth.example.com/cb").is_err());
         assert!(loopback("http://example.com:5005/cb").is_err());
         assert!(loopback("http://127.0.0.1:abc/").is_err());
+        // IPv6: the colons inside the brackets aren't a port, and it listens on ::1
+        assert_eq!(loopback("http://[::1]/cb"), Ok(Some((80, "/cb".into()))));
+        assert_eq!(loopback("http://[::1]:5005/cb"), Ok(Some((5005, "/cb".into()))));
+        assert!(listen_ip("http://[::1]:5005/cb").is_ipv6());
+        assert!(listen_ip("http://localhost:5005/cb").is_ipv4());
+        assert!(listen_ip("").is_ipv4());
     }
 
     #[test]

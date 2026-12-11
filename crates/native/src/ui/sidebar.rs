@@ -58,7 +58,7 @@ pub fn rail(ui: &mut Ui, st: &mut State) {
             (Panel::Environments, "env", "Environments"),
             (Panel::History, "history", "History"),
         ] {
-            let on = st.panel == panel && !st.settings.sidebar_hidden && st.team.left.is_none();
+            let on = st.panel == panel && !st.settings.sidebar_hidden && st.team.left.is_none() && !st.chat.open;
             let (rect, resp) = ui.allocate_exact_size(vec2(theme::RAIL_W - 6.0, 50.0), Sense::click());
             if on || resp.hovered() {
                 ui.painter().rect_filled(
@@ -89,7 +89,7 @@ pub fn rail(ui: &mut Ui, st: &mut State) {
                 color,
             );
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                if st.team.left.take().is_some() {
+                if st.team.left.take().is_some() | std::mem::take(&mut st.chat.open) {
                     st.panel = panel;
                     st.settings.sidebar_hidden = false;
                 } else if st.panel == panel {
@@ -103,11 +103,12 @@ pub fn rail(ui: &mut Ui, st: &mut State) {
         }
     });
     ui::team::rail(ui, st);
+    ui::chat::rail(ui, st);
 }
 
 /// The panel: title row, filter, and the list of the chosen kind.
 pub fn panel(ui: &mut Ui, st: &mut State) {
-    if ui::team::left_panel(ui, st) {
+    if ui::team::left_panel(ui, st) || ui::chat::left_panel(ui, st) {
         return;
     }
     let mut acts = vec![];

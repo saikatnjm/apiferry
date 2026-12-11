@@ -72,6 +72,10 @@ async fn run(socket: WebSocket, st: Arc<AppState>) {
                         } else { None }
                     }
                     Event::ServerSettings { .. } => Some(msg.json.clone()),
+                    // a direct message: only its two people
+                    Event::Chat { workspace_id, to, .. } if !to.is_empty() => {
+                        (to.contains(&user.id) && mine.contains(workspace_id)).then(|| msg.json.clone())
+                    }
                     other => other.workspace_id().is_some_and(|w| mine.contains(w)).then(|| msg.json.clone()),
                 };
                 if let Some(frame) = frame {

@@ -1,5 +1,6 @@
 //! The screens, one file each (ports of the matching crates/web modules), and the small drawing
 //! helpers they share: accent buttons, quiet icon buttons, empty states, menus.
+pub mod chat;
 pub mod collection;
 pub mod console;
 pub mod cookies;
@@ -13,6 +14,7 @@ pub mod import;
 pub mod markdown;
 pub mod modals;
 pub mod notice;
+pub mod private;
 pub mod proto;
 pub mod request;
 pub mod response;
@@ -219,4 +221,20 @@ pub fn day_label(at_ms: u64, now_ms: u64) -> String {
         1 => "Yesterday".into(),
         n => format!("{n} days ago"),
     }
+}
+
+/// Call after showing a text box that posts with Ctrl+Enter itself (comments, notices): while it
+/// has focus, the app's Ctrl+Enter (Send) leaves the key to it.
+pub fn owns_cmd_enter(ui: &Ui, id: egui::Id) {
+    ui.data_mut(|d| d.insert_temp(cmd_enter_key(), id));
+}
+
+/// The focused text box handles Ctrl+Enter itself (see [`owns_cmd_enter`]).
+pub fn cmd_enter_is_taken(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<egui::Id>(cmd_enter_key()))
+        .is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+}
+
+fn cmd_enter_key() -> egui::Id {
+    egui::Id::unique("apiferry-cmd-enter-owner")
 }

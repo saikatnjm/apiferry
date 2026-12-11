@@ -235,6 +235,9 @@ pub struct ReqSettings {
     pub grpc_method: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grpc_proto: String,
+    /// Parts whose values stay on each person's own computer ("Only on this device").
+    #[serde(default, skip_serializing_if = "crate::private::Private::is_empty")]
+    pub private: crate::private::Private,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -555,7 +558,65 @@ pub enum Event {
     /// A comment was added, edited or deleted on a document.
     CommentsChanged { workspace_id: String, doc_id: String, count: i64 },
     /// Someone's role on one collection changed: that person reloads their own.
-    CollectionRolesChanged { workspace_id: String, user_id: String },
+    CollectionRolesChanged { workspace_id: String, user_id: String },    /// Team chat: a channel made or changed (`channel`), a message posted or edited
+    /// (`message`), or a message deleted (`deleted`). `to`: only these people (a direct message).
+    Chat {
+        workspace_id: String,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        to: Vec<String>,
+        channel_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        channel: Option<ChatChannel>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<ChatMessage>,
+        deleted: i64,
+    },
+}
+
+/// A chat channel of a workspace, or a direct message between two of its people.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatChannel {
+    pub id: String,
+    pub workspace_id: String,
+    /// Empty for a direct message.
+    pub name: String,
+    /// A direct message: the two people's ids.
+    pub members: Vec<String>,
+    pub archived: bool,
+    /// The newest message's id, and the reader's read marker and counts.
+    pub last_id: i64,
+    pub last_read: i64,
+    pub unread: i64,
+    pub mentions: i64,
+}
+
+/// A request, folder, collection or environment attached to a chat message.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatCard {
+    /// request | folder | collection | environment
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+    pub method: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatMessage {
+    pub id: i64,
+    pub channel_id: String,
+    pub user_id: String,
+    pub user_name: String,
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card: Option<ChatCard>,
+    /// Ids of the people picked with `@`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mentions: Vec<String>,
+    pub at: i64,
+    pub edited_at: i64,
 }
 
 impl Event {
@@ -573,7 +634,8 @@ impl Event {
             | Event::NoticeDeleted { workspace_id, .. }
             | Event::Restored { workspace_id, .. }
             | Event::CommentsChanged { workspace_id, .. }
-            | Event::CollectionRolesChanged { workspace_id, .. } => Some(workspace_id),
+            | Event::CollectionRolesChanged { workspace_id, .. }
+            | Event::Chat { workspace_id, .. } => Some(workspace_id),
             Event::TeamsChanged { .. } | Event::ServerSettings { .. } => None,
         }
     }

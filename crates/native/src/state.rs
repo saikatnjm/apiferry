@@ -256,6 +256,10 @@ struct Sync {
     tombstones: HashSet<String>,
     /// The workspace whose saved tabs were restored (until then nothing overwrites them).
     tabs_restored: Option<String>,
+    /// When `autosave_tabs` last looked, and a hash of what it wrote (None after any other
+    /// write, so the next look writes again).
+    autosaved_at: Option<Instant>,
+    autosaved: std::cell::Cell<Option<u64>>,
 }
 
 #[derive(Default)]
@@ -328,6 +332,10 @@ pub struct State {
     pub notice: Option<Notice>,
     /// Team features (panels, dialogs, unread counts): empty until something opens.
     pub team: crate::team::Team,
+    /// Team chat: unread counts, and the view once Chat is opened.
+    pub chat: crate::chat::Chat,
+    /// Values kept "Only on this device" (read once a request keeps something back).
+    pub device: crate::localdata::DeviceValues,
     /// WebSocket, Socket.IO, MQTT, Server-Sent Events and gRPC connections, and GraphQL schemas, per tab.
     pub proto: crate::proto::Sessions,
     /// Code snippets, cookies, import, overview, console filters (see `extras.rs`).
@@ -381,6 +389,8 @@ impl State {
             focus_search: false,
             notice: None,
             team: Default::default(),
+            chat: Default::default(),
+            device: Default::default(),
             proto: Default::default(),
             extras: Default::default(),
             sync: Sync::default(),
@@ -842,6 +852,7 @@ impl State {
                         st.collections = snap.collections;
                         st.collections.sort_by_key(|c| c.name.to_lowercase());
                         st.items = snap.items;
+                        st.device.overlay(&st.conn.key(), &mut st.items);
                         st.envs = snap.environments;
                         st.envs.sort_by_key(|e| e.name.to_lowercase());
                         st.reindex();
@@ -907,6 +918,7 @@ impl State {
             Live::Closed => self.online = false,
             Live::Event(ev) => {
                 crate::team::on_event(self, &ev);
+                crate::chat::on_event(self, &ev);
                 let ev = match *ev {
                     Event::TeamsChanged { .. } => return self.refresh_me(),
                     Event::ServerSettings { notices } => {
@@ -1022,8 +1034,13 @@ impl State {
                             t.env_saved = e2.variables.clone();
                             t.rev = e2.rev;
                         } else {
+                            // someone else's change under our edits: keep the version they
+                            // started from, so saving says so instead of overwriting theirs
+                            let theirs = e2.variables != t.env_saved && e2.variables != t.env_draft;
                             t.env_saved = e2.variables.clone();
-                            t.rev = e2.rev;
+                            if !theirs {
+                                t.rev = e2.rev;
+                            }
                             t.edited();
                         }
                     }
@@ -1048,7 +1065,8 @@ impl State {
     }
 
     /// New or newer items: store them and refresh the tabs that show them.
-    fn upsert_items(&mut self, items: Vec<Item>) {
+    fn upsert_items(&mut self, mut items: Vec<Item>) {
+        self.device.overlay(&self.conn.key(), &mut items);
         let mut fresh = vec![];
         for item in items {
             if self.sync.tombstones.contains(&item.id)
@@ -1292,11 +1310,46 @@ impl State {
         Some(format!("tabs-{}-{}.json", persist::safe(&self.conn.key()), persist::safe(w)))
     }
 
+    /// Every few seconds while the app is in use: keep unsaved edits on disk too, so a crash
+    /// or a killed app doesn't lose them. Writes only when something changed. Returns how long
+    /// until the next look is due (None: it just looked).
+    pub fn autosave_tabs(&mut self) -> Option<Duration> {
+        const EVERY: Duration = Duration::from_secs(3);
+        if let Some(at) = self.sync.autosaved_at {
+            let since = at.elapsed();
+            if since < EVERY {
+                return Some(EVERY - since);
+            }
+        }
+        self.sync.autosaved_at = Some(Instant::now());
+        let (file, list) = self.saved_tabs()?;
+        let text = serde_json::to_string(&list).unwrap_or_default();
+        let hash = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            text.hash(&mut h);
+            h.finish()
+        };
+        if self.sync.autosaved.get() != Some(hash) {
+            persist::save(&file, &list);
+            self.sync.autosaved.set(Some(hash));
+        }
+        None
+    }
+
     /// Keep the open tabs (and unsaved edits) on this device, per workspace.
     pub fn persist_tabs(&self) {
-        let Some(file) = self.tabs_file() else { return };
+        if let Some((file, list)) = self.saved_tabs() {
+            persist::save(&file, &list);
+            self.sync.autosaved.set(None);
+        }
+    }
+
+    /// The open tabs as kept on this device, and the file (None: not kept now).
+    fn saved_tabs(&self) -> Option<(String, Vec<SavedTab>)> {
+        let file = self.tabs_file()?;
         if self.sync.tabs_restored != self.workspace_id || self.conn == Conn::Scratch {
-            return;
+            return None;
         }
         let list: Vec<SavedTab> = self
             .tabs
@@ -1309,11 +1362,13 @@ impl State {
                 },
                 name: t.name.clone(),
                 draft: (t.kind == TabKind::Request && (t.dirty || t.item_id.is_none())).then(|| t.draft.clone()),
+                env_draft: (matches!(t.kind, TabKind::Environment(_)) && t.dirty).then(|| t.env_draft.clone()),
+                rev: t.rev,
                 active: self.active == Some(t.key),
                 preview: t.preview,
             })
             .collect();
-        persist::save(&file, &list);
+        Some((file, list))
     }
 
     fn restore_tabs(&mut self) {
@@ -1326,8 +1381,9 @@ impl State {
             let tab = if let Some(env) = &s.env {
                 let Some(e) = self.env(env).cloned() else { continue };
                 let mut t = self.new_tab(TabKind::Environment(e.id.clone()), None, e.name, RequestData::default(), e.rev);
-                t.env_draft = e.variables.clone();
+                t.env_draft = s.env_draft.clone().unwrap_or_else(|| e.variables.clone());
                 t.env_saved = e.variables;
+                t.edited();
                 t
             } else {
                 let found = s.item.as_ref().and_then(|id| self.item(id).cloned());
@@ -1338,6 +1394,10 @@ impl State {
                         if let Some(d) = draft {
                             t.draft = d;
                             t.edited();
+                            // someone saved a newer version since these edits began
+                            if t.dirty && s.rev > 0 && it.rev > s.rev {
+                                t.conflict = Some(it.updated_by);
+                            }
                         }
                         t.preview = s.preview && !t.dirty;
                         t
@@ -1423,6 +1483,15 @@ impl State {
             },
             None => effective_auth([&draft.auth]),
         }
+    }
+
+    /// What a collection's or folder's "Inherit auth from parent" means (its overview tab).
+    pub fn inherited_auth(&self, id: &str) -> Auth {
+        if self.collection(id).is_some() {
+            return Auth::None;
+        }
+        // the folder itself with its own auth left out: its parents, then the collection
+        self.auth_for(Some(id), &RequestData::default())
     }
 
     /// Store captured values: as current values of the active environment (this device only),
@@ -1770,8 +1839,10 @@ impl State {
         if t.saving {
             return;
         }
-        let body = json!({ "data": ItemData::Request(t.draft.clone()), "base_rev": t.rev, "force": force });
-        let draft = t.draft.clone();
+        let (rev, draft) = (t.rev, t.draft.clone());
+        // values kept "Only on this device" stay here; the server gets them empty
+        let shared = self.device.keep(&self.conn.key(), &id, &draft);
+        let body = json!({ "data": ItemData::Request(shared), "base_rev": rev, "force": force });
         if let Some(t) = self.tab_mut(key) {
             t.saving = true;
         }
@@ -1795,10 +1866,12 @@ impl State {
                     }
                     Err(e) if e.status == 409 => {
                         // we missed their version: take it in, then let the person choose
-                        let cur = e
+                        let mut cur = e
                             .body
                             .get("current")
                             .and_then(|c| apiferry_core::de::from_json::<Item>(&c.to_string()).ok());
+                        st.device
+                            .overlay(&st.conn.key(), cur.as_mut().map(std::slice::from_mut).unwrap_or_default());
                         if let Some(cur) = &cur {
                             if let Some(&i) = st.item_ix.get(&cur.id) {
                                 st.items[i] = cur.clone();
@@ -1874,7 +1947,8 @@ impl State {
             return;
         }
         let draft = t.draft.clone();
-        let body = json!({ "parent_id": parent, "name": name, "data": ItemData::Request(draft.clone()) });
+        let (shared, _) = draft.split_private();
+        let body = json!({ "parent_id": parent, "name": name, "data": ItemData::Request(shared) });
         if let Some(t) = self.tab_mut(key) {
             t.saving = true;
         }
@@ -1888,6 +1962,7 @@ impl State {
                 }
                 match res {
                     Ok(item) => {
+                        st.device.keep(&st.conn.key(), &item.id, &draft);
                         if let Some(t) = st.tab_mut(key) {
                             t.item_id = Some(item.id.clone());
                             t.name = item.name.clone();
@@ -2363,6 +2438,12 @@ struct SavedTab {
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     draft: Option<RequestData>,
+    /// An environment tab's unsaved variables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    env_draft: Option<Vec<KV>>,
+    /// The saved version `draft` started from (0: not known).
+    #[serde(default)]
+    rev: i64,
     #[serde(default)]
     active: bool,
     #[serde(default)]
@@ -2455,7 +2536,17 @@ pub fn response_file_name(url: &str, r: &SendResponse) -> String {
         .next()
         .filter(|s| s.contains('.') && s.len() < 120)
         .map(String::from);
-    let name = from_cd.or(from_url).unwrap_or_else(|| {
+    // a name every system accepts: no folders, no characters Windows refuses (':' would even
+    // write to a hidden stream), no trailing dots or spaces, never empty
+    let clean = |n: String| {
+        let n: String = n
+            .chars()
+            .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+            .collect();
+        let n = n.trim_start().trim_end_matches(['.', ' ']);
+        (!n.is_empty()).then(|| n.to_string())
+    };
+    from_cd.and_then(clean).or_else(|| from_url.and_then(clean)).unwrap_or_else(|| {
         let ct = header("content-type").to_lowercase();
         let ext = if ct.contains("json") {
             "json"
@@ -2469,8 +2560,7 @@ pub fn response_file_name(url: &str, r: &SendResponse) -> String {
             "bin"
         };
         format!("response.{ext}")
-    });
-    name.replace(['/', '\\'], "_")
+    })
 }
 
 // ---------- one send, on a worker thread ----------
@@ -2807,6 +2897,160 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_overview_shows_the_auth_it_inherits() {
+        let mut st = state();
+        st.collections[0].auth = Auth::Bearer { token: "col".into() };
+        let folder = |id: &str, parent: Option<&str>, auth: Auth| Item {
+            data: ItemData::Folder(FolderData {
+                auth,
+                ..Default::default()
+            }),
+            ..req_item(id, parent, 1, "")
+        };
+        st.apply(Event::ItemUpserted {
+            workspace_id: "w".into(),
+            item: folder("top", None, Auth::Inherit),
+        });
+        st.apply(Event::ItemUpserted {
+            workspace_id: "w".into(),
+            item: folder(
+                "mid",
+                Some("top"),
+                Auth::Basic {
+                    username: "u".into(),
+                    password: "p".into(),
+                },
+            ),
+        });
+        st.apply(Event::ItemUpserted {
+            workspace_id: "w".into(),
+            item: folder("low", Some("mid"), Auth::Inherit),
+        });
+        // a top-level folder inherits the collection's auth, a nested one its parent folder's
+        assert_eq!(st.inherited_auth("top"), Auth::Bearer { token: "col".into() });
+        assert!(matches!(st.inherited_auth("low"), Auth::Basic { .. }));
+        // the folder's own auth doesn't count
+        assert_eq!(st.inherited_auth("mid"), Auth::Bearer { token: "col".into() });
+        assert_eq!(st.inherited_auth("c"), Auth::None);
+    }
+
+    #[test]
+    fn unsaved_edits_reach_the_disk_without_closing_anything() {
+        // a crash or a killed app (no on_exit) must not lose what was typed
+        let setup = || {
+            let mut st = state();
+            upsert(&mut st, req_item("a", None, 1, "http://h.test/a"));
+            st.envs.push(Environment {
+                id: "e".into(),
+                workspace_id: "w".into(),
+                name: "Dev".into(),
+                variables: vec![KV::new("host", "h.test")],
+                rev: 1,
+                updated_by: String::new(),
+                updated_at: 0,
+            });
+            st.workspace_id = Some("w-autosave".into());
+            st.sync.tabs_restored = st.workspace_id.clone();
+            st
+        };
+        let mut st = setup();
+        st.open_item("a", false);
+        st.open_env_tab("e");
+        for t in st.tabs.iter_mut() {
+            match t.kind {
+                TabKind::Request => t.draft.url.push_str("/typed"),
+                _ => t.env_draft[0].value = "typed.test".into(),
+            }
+            t.edited();
+        }
+        assert!(st.autosave_tabs().is_none(), "the first look is due at once");
+        assert!(st.autosave_tabs().is_some(), "then it waits a while");
+        let mut again = setup();
+        again.restore_tabs();
+        let req = again
+            .tabs
+            .iter()
+            .find(|t| t.kind == TabKind::Request)
+            .map(|t| (t.draft.url.clone(), t.dirty));
+        assert_eq!(req, Some(("http://h.test/a/typed".to_string(), true)));
+        let env = again
+            .tabs
+            .iter()
+            .find(|t| matches!(t.kind, TabKind::Environment(_)))
+            .map(|t| (t.env_draft[0].value.clone(), t.dirty));
+        assert_eq!(env, Some(("typed.test".to_string(), true)));
+    }
+
+    #[test]
+    fn a_restored_draft_of_a_request_changed_meanwhile_is_a_conflict() {
+        // saving it as is would quietly overwrite the teammate's newer version
+        let setup = |rev: i64| {
+            let mut st = state();
+            upsert(&mut st, req_item("a", None, rev, &format!("http://h.test/v{rev}")));
+            st.workspace_id = Some("w-restore-conflict".into());
+            st.sync.tabs_restored = st.workspace_id.clone();
+            st
+        };
+        let mut st = setup(1);
+        st.open_item("a", false);
+        if let Some(t) = st.tabs.first_mut() {
+            t.draft.url = "http://h.test/mine".into();
+            t.edited();
+        }
+        st.persist_tabs();
+        let mut later = setup(2);
+        later.restore_tabs();
+        let t = later.tabs.first().map(|t| (t.draft.url.clone(), t.conflict.clone(), t.rev));
+        assert_eq!(t, Some(("http://h.test/mine".into(), Some("Ana".into()), 2)));
+        // unchanged on the server: no conflict
+        let mut same = setup(1);
+        same.restore_tabs();
+        assert_eq!(same.tabs.first().map(|t| t.conflict.clone()), Some(None));
+    }
+
+    #[test]
+    fn a_teammates_change_under_unsaved_environment_edits_isnt_overwritten() {
+        let mut st = state();
+        let env = |rev: i64, value: &str| Environment {
+            id: "e".into(),
+            workspace_id: "w".into(),
+            name: "Dev".into(),
+            variables: vec![KV::new("host", value)],
+            rev,
+            updated_by: "Ana".into(),
+            updated_at: 0,
+        };
+        st.envs.push(env(1, "a.test"));
+        st.open_env_tab("e");
+        let key = st.active.unwrap_or_default();
+        if let Some(t) = st.tab_mut(key) {
+            t.env_draft[0].value = "mine.test".into();
+            t.edited();
+        }
+        st.apply(Event::EnvironmentUpserted {
+            workspace_id: "w".into(),
+            environment: env(2, "theirs.test"),
+        });
+        // the save still names version 1, so the server refuses it instead of losing theirs
+        let t = st.tab(key).map(|t| (t.rev, t.dirty, t.env_draft[0].value.clone()));
+        assert_eq!(t, Some((1, true, "mine.test".to_string())));
+        // the echo of our own save (same values) moves the version on
+        if let Some(t) = st.tab_mut(key) {
+            t.env_draft[0].value = "theirs.test".into();
+            t.env_draft.push(KV::new("more", "1"));
+            t.edited();
+        }
+        st.apply(Event::EnvironmentUpserted {
+            workspace_id: "w".into(),
+            environment: Environment {
+                variables: vec![KV::new("host", "theirs.test"), KV::new("more", "1")],
+                ..env(3, "")
+            },
+        });
+        assert_eq!(st.tab(key).map(|t| (t.rev, t.dirty)), Some((3, false)));
+    }
+
+    #[test]
     fn tabs_move_and_cycle() {
         let mut st = state();
         for id in ["a", "b", "c"] {
@@ -2844,5 +3088,26 @@ mod tests {
     fn server_addresses_get_a_scheme() {
         assert_eq!(normalize_url(" 10.0.0.2:8080/ "), "http://10.0.0.2:8080");
         assert_eq!(host_of("https://api.x.dev/a"), "api.x.dev");
+    }
+
+    #[test]
+    fn response_file_names_are_safe_on_every_system() {
+        let named = |cd: &str| {
+            let r = SendResponse {
+                headers: vec![
+                    ("Content-Disposition".into(), format!("attachment; filename={cd}")),
+                    ("Content-Type".into(), "application/json".into()),
+                ],
+                ..Default::default()
+            };
+            response_file_name("http://h.test/x", &r)
+        };
+        assert_eq!(named("\"report.json\""), "report.json");
+        // empty, dots only, or characters Windows refuses (a ':' even writes a hidden stream)
+        assert_eq!(named("\"\""), "response.json");
+        assert_eq!(named("\"..\""), "response.json");
+        assert_eq!(named("\"a:b?*.json\""), "a_b__.json");
+        assert_eq!(named("\"../../evil.sh\""), ".._.._evil.sh");
+        assert_eq!(named("\"name. \""), "name");
     }
 }

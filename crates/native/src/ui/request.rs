@@ -22,6 +22,7 @@ struct Actions {
     take_theirs: bool,
     force_save: bool,
     cookies: bool,
+    share_chat: bool,
 }
 
 /// The request half of a request tab.
@@ -38,6 +39,7 @@ pub fn show(ui: &mut Ui, st: &mut State, key: u64) {
     let graphql = matches!(t.draft.body, Body::GraphQl { .. });
     let focus_url = std::mem::take(&mut st.focus_url);
     let mut act = Actions::default();
+    ui::private::prepare(ui, st);
     if graphql {
         crate::proto::graphql::ensure_schema(st, key);
     }
@@ -77,6 +79,12 @@ pub fn show(ui: &mut Ui, st: &mut State, key: u64) {
     if act.cookies {
         ui::cookies::open(st);
     }
+    ui::private::finish(ui, st);
+    if act.share_chat {
+        if let Some(id) = st.tab(key).and_then(|t| t.item_id.clone()) {
+            crate::chat::share_item(st, &id);
+        }
+    }
 }
 
 fn title_row(ui: &mut Ui, t: &mut Tab, crumbs: &[String], act: &mut Actions) {
@@ -102,6 +110,9 @@ fn title_row(ui: &mut Ui, t: &mut Tab, crumbs: &[String], act: &mut Actions) {
             egui::Popup::menu(&more).show(|ui| {
                 if ui::menu_item(ui, "save", "Save As...") {
                     act.save_as = true;
+                }
+                if t.item_id.is_some() && ui::menu_item(ui, "comment", "Share in chat") {
+                    act.share_chat = true;
                 }
             });
             let label = if t.saving { "Saving..." } else { "Save" };
@@ -190,7 +201,8 @@ fn url_row(ui: &mut Ui, t: &mut Tab, vars: &Vars, focus: bool, act: &mut Actions
         if edit.changed() {
             set_url(t, url);
         }
-        if edit.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.command) {
+        // a single-line box gives up focus on Enter, so it has just lost it
+        if (edit.has_focus() || edit.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.command) {
             act.send = true;
         }
         ui.add_space(8.0);
@@ -318,28 +330,44 @@ fn sections(
     match t.section {
         ReqSection::Params => scroll(ui, &mut |ui| {
             ui.label(RichText::new("Query Params").color(p().text_weak).small());
-            if KvTable::new(("params", key), &mut t.draft.params)
+            ui::private::note(ui, t);
+            let hint = ui::private::row_hint(t, ui);
+            let mut locks = std::mem::take(&mut t.draft.settings.private.params);
+            let changed = KvTable::new(("params", key), &mut t.draft.params)
                 .vars(&lookup)
                 .var_names(names)
+                .device_locks(&mut locks, false, hint)
                 .show(ui)
-                .changed()
-            {
+                .changed();
+            t.draft.settings.private.params = locks;
+            if changed {
                 t.draft.url = url_with_params(&t.draft.url, &t.draft.params);
-                t.edited();
+                ui::private::touched(ui, t);
             }
         }),
-        ReqSection::Auth => scroll(ui, &mut |ui| auth(ui, t, inherited)),
+        ReqSection::Auth => scroll(ui, &mut |ui| {
+            ui::private::part(ui, t, ui::private::Part::Auth);
+            auth(ui, t, inherited)
+        }),
         ReqSection::Headers => scroll(ui, &mut |ui| {
-            if KvTable::new(("headers", key), &mut t.draft.headers)
+            ui::private::note(ui, t);
+            let hint = ui::private::row_hint(t, ui);
+            let mut locks = std::mem::take(&mut t.draft.settings.private.headers);
+            let changed = KvTable::new(("headers", key), &mut t.draft.headers)
                 .vars(&lookup)
                 .var_names(names)
+                .device_locks(&mut locks, true, hint)
                 .show(ui)
-                .changed()
-            {
-                t.edited();
+                .changed();
+            t.draft.settings.private.headers = locks;
+            if changed {
+                ui::private::touched(ui, t);
             }
         }),
-        ReqSection::Body => body(ui, t, &lookup, names, gql),
+        ReqSection::Body => {
+            ui::private::part(ui, t, ui::private::Part::Body);
+            body(ui, t, &lookup, names, gql)
+        }
         ReqSection::Scripts => scripts(ui, t, names),
         ReqSection::Settings => scroll(ui, &mut |ui| settings(ui, t)),
     }

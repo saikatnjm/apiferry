@@ -201,3 +201,82 @@ fn unsaved_dialog_draws() {
     modal(&mut st, Modal::Unsaved(key));
     assert!(st.tab(key).is_some(), "the tab stays until the user picks");
 }
+
+/// One frame with these input events on a 1280x800 screen.
+fn frame_with(ctx: &Context, st: &mut State, events: Vec<egui::Event>, mut f: impl FnMut(&mut Ui, &mut State)) {
+    let input = RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))),
+        events,
+        ..Default::default()
+    };
+    ctx.run_ui(input, |ui| f(ui, st)).drop_without_applying_deltas();
+}
+
+fn key(k: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key: k,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+fn toasted(st: &State, text: &str) -> bool {
+    st.toasts.iter().any(|t| t.text.contains(text))
+}
+
+#[test]
+fn enter_in_the_url_bar_sends() {
+    let mut st = state();
+    st.open_item("r", false);
+    let k = st.active.unwrap_or_default();
+    if let Some(t) = st.tab_mut(k) {
+        t.draft.url.clear(); // sending then only says "Enter a URL first." (no network)
+    }
+    let ctx = Context::default();
+    st.focus_url = true;
+    let draw = |ui: &mut Ui, st: &mut State| ui::request::show(ui, st, k);
+    frame_with(&ctx, &mut st, vec![], draw);
+    frame_with(&ctx, &mut st, vec![], draw);
+    frame_with(&ctx, &mut st, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], draw);
+    assert!(toasted(&st, "Enter a URL first"), "Enter in the URL bar didn't send");
+}
+
+#[test]
+fn ctrl_enter_in_a_text_box_that_posts_is_left_to_it() {
+    let mut st = state();
+    st.open_item("r", false);
+    let k = st.active.unwrap_or_default();
+    if let Some(t) = st.tab_mut(k) {
+        t.draft.url.clear();
+    }
+    let ctx = Context::default();
+    let mut text = String::from("hello");
+    let mut posted = false;
+    let mut draw = |ui: &mut Ui, st: &mut State, claim: bool, posted: &mut bool| {
+        crate::app::shortcuts(ui.ctx(), st);
+        let id = egui::Id::unique("composer");
+        let r = ui.add(egui::TextEdit::multiline(&mut text).id(id));
+        r.request_focus();
+        if claim {
+            ui::owns_cmd_enter(ui, r.id);
+        }
+        let ctrl_enter =
+            |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, modifiers, .. } if modifiers.command);
+        if ui.input(|i| i.events.iter().any(ctrl_enter)) {
+            *posted = true;
+        }
+    };
+    let ctrl_enter = || vec![key(egui::Key::Enter, egui::Modifiers::COMMAND)];
+    frame_with(&ctx, &mut st, vec![], |ui, st| draw(ui, st, true, &mut posted));
+    frame_with(&ctx, &mut st, ctrl_enter(), |ui, st| draw(ui, st, true, &mut posted));
+    assert!(posted, "the text box should get its Ctrl+Enter");
+    assert!(!toasted(&st, "Enter a URL first"), "Ctrl+Enter in a text box also sent the request");
+    // anywhere else, Ctrl+Enter still sends
+    let ctx = Context::default();
+    posted = false;
+    frame_with(&ctx, &mut st, vec![], |ui, st| draw(ui, st, false, &mut posted));
+    frame_with(&ctx, &mut st, ctrl_enter(), |ui, st| draw(ui, st, false, &mut posted));
+    assert!(toasted(&st, "Enter a URL first"));
+}

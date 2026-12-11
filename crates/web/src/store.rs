@@ -1313,6 +1313,8 @@ impl Store {
             Event::ServerSettings { notices } => self.on_server_settings(notices),
             Event::NoticePosted { workspace_id, notice } => self.on_notice(workspace_id, notice),
             Event::NoticeDeleted { workspace_id, id } => self.on_notice_deleted(&workspace_id, id),
+            // team chat lives in the desktop app
+            Event::Chat { .. } => {}
             Event::CollectionRolesChanged { user_id, .. } => {
                 if self.me.with_untracked(|m| m.as_ref().is_some_and(|m| m.user.id == user_id)) {
                     self.load_col_roles();

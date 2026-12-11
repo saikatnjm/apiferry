@@ -156,6 +156,7 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
         teams_to_workspaces(&mut c)?;
     }
     c.execute_batch(SCHEMA)?;
+    c.execute_batch(crate::chat::SCHEMA)?;
     if !has_column(&c, "users", "must_change")? {
         c.execute_batch("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0;")?;
     }

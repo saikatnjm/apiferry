@@ -19,10 +19,12 @@ mod script;
 mod widgets;
 
 mod app;
+mod chat;
 mod codegen;
 mod cookiejar;
 mod extras;
 mod local;
+mod localdata;
 mod net;
 mod oauth;
 mod persist;
