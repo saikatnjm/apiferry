@@ -79,6 +79,10 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [x] **Socket.IO requests** (New → Socket.IO, v3/v4 servers): namespace from the URL path, handshake
       path in Settings, emit events with a name and JSON / text argument, Ack, every received event
       logged with its name; the protocol is spoken in the app over the same relay (no library)
+- [x] **GraphQL schema and autocomplete**: the schema is fetched by an introspection query sent
+      like the request (its headers, auth and variables), on first focus of the query editor or
+      with Refresh schema; fields, arguments and `__typename` are suggested where the caret is
+      (aliases, fragments, `... on Type` understood); Ctrl+Space shows all; no GraphQL library
 - [ ] gRPC and GraphQL subscriptions
 
 ## v0.5 — team features
@@ -111,6 +115,10 @@ Budget now measured in Brotli, as sent. Second pass: reactive attributes and `<S
 (`util::rx`, `util::When`), one shared `<For>` (`util::each`) and one shared sort (`util::sort_with`):
 617 → 593 KB Brotli (868 → 826 KB gzipped). Source paths in panic messages are remapped, so the
 shipped file no longer contains the build machine's home folder.
+Third pass (2026-12-11): JSON is always read through a `serde_json::Value` (`de::from_json`), and the
+tagged enums (Auth, Body, ItemData, Event) are read by hand (`core/src/de.rs`), so each type has
+one reader instead of a text one plus serde's buffered "Content" one: 597 → 561 KB Brotli.
+Socket.IO requests +4 KB, GraphQL autocomplete +8 KB: 569 KB Brotli (791 KB gzipped).
 
 1. **History and activity (done).** A `versions` table filled where documents are saved. Edits by
    the same person within 10 minutes fold into one version; at most 50 versions per document.
@@ -155,4 +163,4 @@ stays the same across restarts, is kept in `setup-code.txt` and shown by
 | Server RAM idle | < 20 MB | 9 MB |
 | Save → teammate sees it (p95) | < 10 ms | 3.3 ms |
 | Open 5,000-request workspace | < 150 ms | 64 ms |
-| Web UI download (WebAssembly, Brotli, as the server sends it) | < 600 KB | 460 KB gzip at v0.1; now 597 KB (833 KB gzip) |
+| Web UI download (WebAssembly, Brotli, as the server sends it) | < 600 KB | 460 KB gzip at v0.1; now 569 KB (791 KB gzip) |

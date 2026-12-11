@@ -36,7 +36,8 @@ pub enum ApiKeyIn {
     Query,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+/// Read by hand in de.rs (same JSON shape).
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Auth {
     /// Use the auth of the parent folder / collection.
@@ -130,7 +131,8 @@ fn text_kind() -> String {
     "text".into()
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+/// Read by hand in de.rs (same JSON shape).
 #[serde(tag = "mode", rename_all = "lowercase")]
 pub enum Body {
     #[default]
@@ -275,7 +277,8 @@ pub struct FolderData {
     pub test_script: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+/// Read by hand in de.rs (same JSON shape).
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ItemData {
     Folder(FolderData),
@@ -502,7 +505,8 @@ pub struct Version {
 }
 
 /// Real-time change pushed to every connected member of a workspace.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+/// Read by hand in de.rs (same JSON shape).
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
     CollectionUpserted { workspace_id: String, collection: Collection },

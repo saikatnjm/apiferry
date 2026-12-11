@@ -240,7 +240,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
                             }.into_any(),
                             "body" => view! {
                                 <BodyEditor body=Signal::derive(move || draft.with(|d| d.body.clone()))
-                                    on_change=Callback::new(move |b| draft.update(|d| d.body = b)) readonly=readonly() />
+                                    on_change=Callback::new(move |b| draft.update(|d| d.body = b)) readonly=readonly() tab=tab />
                             }.into_any(),
                             "settings" => view! { <RequestSettings draft=draft readonly=readonly() /> }.into_any(),
                             "capture" => view! {

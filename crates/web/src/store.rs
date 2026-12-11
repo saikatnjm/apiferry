@@ -513,7 +513,7 @@ impl Store {
                     .collect()
             })
         });
-        let settings: Settings = ls_get("af.settings").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let settings: Settings = ls_get("af.settings").and_then(|s| apiferry_core::de::from_json(&s).ok()).unwrap_or_default();
         // History is per user (loaded on sign-in): a shared PC must not show the last person's calls.
         api::ls_del("af.history");
         let history: Vec<HistoryEntry> = vec![];
@@ -579,7 +579,7 @@ impl Store {
     /// the server or the team. They win over the shared initial values.
     pub fn current_values(&self, env_id: &str) -> BTreeMap<String, String> {
         self.cur_rev.track();
-        ls_get(&format!("af.cur.{env_id}")).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        ls_get(&format!("af.cur.{env_id}")).and_then(|t| apiferry_core::de::from_json(&t).ok()).unwrap_or_default()
     }
 
     pub fn set_current_values(&self, env_id: &str, m: &BTreeMap<String, String>) {
@@ -643,7 +643,7 @@ impl Store {
     /// Globals (pm.globals): kept in this browser, per workspace.
     pub fn globals(&self) -> Vec<KV> {
         let Some(w) = self.workspace_id.get_untracked() else { return vec![] };
-        ls_get(&format!("af.globals.{w}")).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        ls_get(&format!("af.globals.{w}")).and_then(|t| apiferry_core::de::from_json(&t).ok()).unwrap_or_default()
     }
 
     pub fn set_globals(&self, list: &[KV]) {
@@ -824,7 +824,7 @@ impl Store {
 
     pub fn signed_in(&self, me: Me) {
         let key = format!("af.history.{}", me.user.id);
-        self.history.set(ls_get(&key).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default());
+        self.history.set(ls_get(&key).and_then(|s| apiferry_core::de::from_json(&s).ok()).unwrap_or_default());
         // "af.team" is the key from before teams had several workspaces; ids are unchanged.
         let saved = ls_get("af.team");
         let first = me.workspaces.iter().find(|w| Some(&w.id) == saved.as_ref()).or_else(|| me.workspaces.first()).map(|w| w.id.clone());
@@ -1682,7 +1682,7 @@ impl Store {
             rev: i64,
             active: bool,
         }
-        let list: Vec<Saved> = ls_get(&format!("af.tabs.{tid}")).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let list: Vec<Saved> = ls_get(&format!("af.tabs.{tid}")).and_then(|s| apiferry_core::de::from_json(&s).ok()).unwrap_or_default();
         let mut tabs = vec![];
         let mut active = None;
         for s in list {

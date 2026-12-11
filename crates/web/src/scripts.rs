@@ -143,7 +143,7 @@ pub async fn run(r: ScriptRun<'_>) -> ScriptOut {
     match af_script(&input).await {
         Ok(v) => {
             let text = v.as_string().unwrap_or_default();
-            serde_json::from_str(&text).unwrap_or_else(|e| ScriptOut { error: Some(format!("Script result unreadable: {e}")), ..Default::default() })
+            apiferry_core::de::from_json(&text).unwrap_or_else(|e| ScriptOut { error: Some(format!("Script result unreadable: {e}")), ..Default::default() })
         }
         Err(e) => ScriptOut { error: Some(e.as_string().unwrap_or_else(|| "Scripts can't run here.".into())), ..Default::default() },
     }

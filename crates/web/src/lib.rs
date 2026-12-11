@@ -6,6 +6,7 @@ mod collab;
 mod specsync;
 mod wsreq;
 mod editors;
+mod graphql;
 mod icons;
 mod modals;
 mod request;

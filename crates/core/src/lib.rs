@@ -9,6 +9,8 @@ pub mod snippet;
 pub mod datafile;
 pub mod jsonpath;
 pub mod socketio;
+pub mod de;
+pub mod graphql;
 
 pub use model::*;
 #[cfg(feature = "engine")]

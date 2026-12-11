@@ -222,25 +222,9 @@ pub fn CodeArea(
     #[prop(optional)] readonly: bool,
 ) -> impl IntoView {
     let on_key = move |ev: leptos::ev::KeyboardEvent| {
-        if ev.key() != "Tab" || readonly || ev.ctrl_key() || ev.meta_key() {
-            return;
+        if !readonly {
+            tab_indent(&ev, on_change)
         }
-        ev.prevent_default();
-        let Some(ta) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlTextAreaElement>().ok()) else { return };
-        let v = ta.value();
-        let start = ta.selection_start().ok().flatten().unwrap_or(0) as usize;
-        let end = ta.selection_end().ok().flatten().unwrap_or(0) as usize;
-        // selection offsets are UTF-16 units
-        let units: Vec<u16> = v.encode_utf16().collect();
-        let (start, end) = (start.min(units.len()), end.min(units.len()));
-        let mut out: Vec<u16> = units[..start].to_vec();
-        out.extend("  ".encode_utf16());
-        out.extend_from_slice(&units[end..]);
-        let next = String::from_utf16_lossy(&out);
-        ta.set_value(&next);
-        let caret = (start + 2) as u32;
-        let _ = ta.set_selection_range(caret, caret);
-        on_change.run(next);
     };
     view! {
         <textarea class="code" spellcheck="false" placeholder=placeholder readonly=readonly
@@ -250,8 +234,31 @@ pub fn CodeArea(
     }
 }
 
+/// Tab in a code box types two spaces instead of leaving the box.
+pub fn tab_indent(ev: &leptos::ev::KeyboardEvent, on_change: Callback<String>) {
+    if ev.key() != "Tab" || ev.ctrl_key() || ev.meta_key() {
+        return;
+    }
+    ev.prevent_default();
+    let Some(ta) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlTextAreaElement>().ok()) else { return };
+    let v = ta.value();
+    let start = ta.selection_start().ok().flatten().unwrap_or(0) as usize;
+    let end = ta.selection_end().ok().flatten().unwrap_or(0) as usize;
+    // selection offsets are UTF-16 units
+    let units: Vec<u16> = v.encode_utf16().collect();
+    let (start, end) = (start.min(units.len()), end.min(units.len()));
+    let mut out: Vec<u16> = units[..start].to_vec();
+    out.extend("  ".encode_utf16());
+    out.extend_from_slice(&units[end..]);
+    let next = String::from_utf16_lossy(&out);
+    ta.set_value(&next);
+    let caret = (start + 2) as u32;
+    let _ = ta.set_selection_range(caret, caret);
+    on_change.run(next);
+}
+
 #[component]
-pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #[prop(optional)] readonly: bool) -> impl IntoView {
+pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #[prop(optional)] readonly: bool, tab: crate::store::Tab) -> impl IntoView {
     // A memo, so typing inside a field does not rebuild (and unfocus) the mode's editor.
     let mode_m = Memo::new(move |_| body.with(|b| b.mode()));
     let mode = move || mode_m.get();
@@ -349,8 +356,7 @@ pub fn BodyEditor(#[prop(into)] body: Signal<Body>, on_change: Callback<Body>, #
                 _ => view! {
                     <div class="graphql">
                         <div class="gq-col">
-                            <div class="sub-label">"QUERY"</div>
-                            <CodeArea readonly=readonly
+                            <crate::graphql::GqlQuery tab=tab readonly=readonly
                                 value=Signal::derive(move || if let Body::GraphQl { query, .. } = body.get() { query } else { String::new() })
                                 on_change=Callback::new(move |q: String| if let Body::GraphQl { variables, .. } = body.get_untracked() { on_change.run(Body::GraphQl { query: q, variables }) }) />
                         </div>

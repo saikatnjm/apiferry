@@ -110,7 +110,7 @@ async fn finish<T: DeserializeOwned>(r: Result<gloo_net::http::Response, gloo_ne
     let status = r.status();
     let text = r.text().await.unwrap_or_default();
     if (200..300).contains(&status) {
-        serde_json::from_str(if text.trim().is_empty() { "null" } else { &text }).map_err(|e| ApiErr { status, msg: format!("Unexpected response: {e}"), body: Value::Null })
+        apiferry_core::de::from_json(if text.trim().is_empty() { "null" } else { &text }).map_err(|e| ApiErr { status, msg: format!("Unexpected response: {e}"), body: Value::Null })
     } else {
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let msg = body.get("error").and_then(|e| e.as_str()).map(|s| s.to_string()).unwrap_or_else(|| format!("Server error {status}"));
@@ -162,7 +162,7 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
         let args = js_sys::JSON::parse(&args).map_err(|_| "bad args".to_string())?;
         let out = tauri_invoke("send_request", args).await.map_err(|e| e.as_string().unwrap_or_else(|| "Request failed".into()))?;
         let s = js_sys::JSON::stringify(&out).map(String::from).unwrap_or_default();
-        return serde_json::from_str(&s).map_err(|e| e.to_string());
+        return apiferry_core::de::from_json(&s).map_err(|e| e.to_string());
     }
     // Deserialize straight into the response: no intermediate Value copy of a large body.
     #[derive(serde::Deserialize)]
@@ -358,7 +358,7 @@ pub struct Conn {
 pub const LOCAL: &str = "local";
 
 pub fn conns() -> Vec<Conn> {
-    ls_get("af.conns").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    ls_get("af.conns").and_then(|t| apiferry_core::de::from_json(&t).ok()).unwrap_or_default()
 }
 
 fn save_conns(v: &[Conn]) {

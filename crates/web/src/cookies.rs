@@ -28,7 +28,7 @@ pub struct Cookie {
 pub fn all() -> Vec<Cookie> {
     let now = crate::api::now_ms();
     ls_get(KEY)
-        .and_then(|t| serde_json::from_str::<Vec<Cookie>>(&t).ok())
+        .and_then(|t| apiferry_core::de::from_json::<Vec<Cookie>>(&t).ok())
         .unwrap_or_default()
         .into_iter()
         .filter(|c| c.expires.is_none_or(|e| e > now))
