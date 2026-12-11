@@ -21,6 +21,8 @@ pub struct VarScopes {
     pub local: BTreeMap<String, String>,
     /// pm.iterationData (the Runner's data file row)
     pub data: BTreeMap<String, String>,
+    /// pm.vault (kept in this browser only)
+    pub vault: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -67,11 +69,13 @@ pub struct VarChanges {
     pub globals: BTreeMap<String, Option<String>>,
     #[serde(default)]
     pub local: BTreeMap<String, Option<String>>,
+    #[serde(default)]
+    pub vault: BTreeMap<String, Option<String>>,
 }
 
 impl VarChanges {
     pub fn is_empty(&self) -> bool {
-        self.environment.is_empty() && self.collection.is_empty() && self.globals.is_empty()
+        self.environment.is_empty() && self.collection.is_empty() && self.globals.is_empty() && self.vault.is_empty()
     }
 }
 
@@ -121,7 +125,30 @@ pub struct ScriptRun<'a> {
     pub iterations: usize,
 }
 
+thread_local! {
+    /// pm.require packages of the open workspace, loaded when a script first needs them.
+    static PACKAGES: std::cell::RefCell<Option<(String, BTreeMap<String, String>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Forget the loaded packages (after they change).
+pub fn packages_changed() {
+    PACKAGES.with(|p| *p.borrow_mut() = None);
+}
+
+async fn packages() -> BTreeMap<String, String> {
+    use leptos::prelude::GetUntracked;
+    let Some(w) = crate::store::store().workspace_id.get_untracked() else { return BTreeMap::new() };
+    if let Some(p) = PACKAGES.with(|p| p.borrow().as_ref().filter(|x| x.0 == w).map(|x| x.1.clone())) {
+        return p;
+    }
+    let list: Vec<serde_json::Value> = crate::api::get(&format!("/workspaces/{w}/packages")).await.unwrap_or_default();
+    let map: BTreeMap<String, String> = list.iter().filter_map(|p| Some((p["name"].as_str()?.to_string(), p["code"].as_str()?.to_string()))).collect();
+    PACKAGES.with(|p| *p.borrow_mut() = Some((w, map.clone())));
+    map
+}
+
 pub async fn run(r: ScriptRun<'_>) -> ScriptOut {
+    let packages = if r.chain.iter().any(|(_, c)| c.contains("require")) { packages().await } else { BTreeMap::new() };
     let response = r.response.map(|x| ScriptResponse {
         code: x.status,
         status: &x.status_text,
@@ -138,6 +165,7 @@ pub async fn run(r: ScriptRun<'_>) -> ScriptOut {
         "request": r.request,
         "response": response,
         "info": { "requestName": r.request_name, "requestId": r.request_id, "iteration": r.iteration, "iterationCount": r.iterations },
+        "packages": packages,
     })
     .to_string();
     match af_script(&input).await {

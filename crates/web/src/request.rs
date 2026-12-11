@@ -12,6 +12,7 @@ use leptos::task::spawn_local;
 pub fn TabBody(tab: Tab) -> impl IntoView {
     match tab.kind.get_value() {
         TabKind::Request if tab.draft.with_untracked(|d| crate::wsreq::is_socket(&d.method)) => view! { <crate::wsreq::WsView tab=tab /> }.into_any(),
+        TabKind::Request if tab.draft.with_untracked(|d| d.method == crate::grpcreq::METHOD) => view! { <crate::grpcreq::GrpcView tab=tab /> }.into_any(),
         TabKind::Request => view! { <RequestView tab=tab /> }.into_any(),
         TabKind::Collection(id) => view! { <CollectionView id=id /> }.into_any(),
         TabKind::Environment(id) => view! { <EnvView id=id /> }.into_any(),
@@ -185,6 +186,7 @@ fn RequestView(tab: Tab) -> impl IntoView {
                         on:click=ev_fn(leptos::ev::click, move |_| if tab.sending.get_untracked() {
                             tab.send_id.update(|n| *n += 1);
                             tab.sending.set(false);
+                            crate::graphql::stop(tab.key);
                             s.log("info", "Request cancelled", 0);
                         } else { s.send(tab) })>
                         {move || if tab.sending.get() { "Cancel" } else { "Send" }}

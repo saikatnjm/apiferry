@@ -56,7 +56,10 @@ pub fn Modals() -> impl IntoView {
                             Modal::Shortcuts => view! { <ShortcutsDialog /> }.into_any(),
                             Modal::Code { tab } => view! { <CodeDialog tab=tab /> }.into_any(),
                             Modal::Cookies => view! { <CookiesDialog /> }.into_any(),
-                            Modal::Globals => view! { <GlobalsDialog /> }.into_any(),
+                            Modal::Globals => view! { <GlobalsDialog vault=false /> }.into_any(),
+                            Modal::Vault => view! { <GlobalsDialog vault=true /> }.into_any(),
+                            Modal::Packages => view! { <crate::tools::Packages /> }.into_any(),
+                            Modal::Monitor { id } => view! { <crate::tools::Monitor id=id /> }.into_any(),
                             Modal::Version { id } => view! { <crate::collab::VersionDialog id=id /> }.into_any(),
                             Modal::Account => view! { <AccountDialog /> }.into_any(),
                         }}
@@ -91,7 +94,7 @@ fn TempPassword(email: String, password: String) -> impl IntoView {
 }
 
 #[component]
-fn ModalHead(title: String) -> impl IntoView {
+pub(crate) fn ModalHead(title: String) -> impl IntoView {
     view! {
         <div class="modal-head">
             <h3>{title}</h3>
@@ -116,6 +119,8 @@ fn NewMenu() -> impl IntoView {
         <div class="modal-body new-grid">
             {tile("http", "HTTP Request", "Create a basic HTTP request", Callback::new(move |_| s.new_request_tab(RequestData::default(), "Untitled Request")))}
             {tile("ws", "WebSocket", "Connect, send and receive messages", Callback::new(move |_| s.new_request_tab(RequestData { method: crate::wsreq::METHOD.into(), body: Body::Raw { text: String::new(), lang: "text".into() }, ..RequestData::default() }, "Untitled WebSocket")))}
+            {tile("mqtt", "MQTT", "Publish and subscribe to a broker's topics", Callback::new(move |_| s.new_request_tab(RequestData { method: crate::wsreq::MQTT.into(), body: Body::Raw { text: String::new(), lang: "text".into() }, ..RequestData::default() }, "Untitled MQTT")))}
+            {tile("grpc", "gRPC", "Call a gRPC service's methods", Callback::new(move |_| s.new_request_tab(RequestData { method: crate::grpcreq::METHOD.into(), body: Body::Raw { text: "{}".into(), lang: "json".into() }, ..RequestData::default() }, "Untitled gRPC")))}
             {tile("ws", "Socket.IO", "Emit and listen to Socket.IO events", Callback::new(move |_| s.new_request_tab(RequestData { method: crate::wsreq::SIO.into(), body: Body::Raw { text: String::new(), lang: "text".into() }, ..RequestData::default() }, "Untitled Socket.IO")))}
             {tile("collection", "Collection", "Save your requests in a collection", Callback::new(move |_| s.create_collection("New Collection")))}
             {tile("env", "Environment", "Save values you use often in variables", Callback::new(move |_| s.create_env()))}
@@ -1046,6 +1051,9 @@ fn AccountDialog() -> impl IntoView {
                 <button class="btn primary" type="submit" disabled=rx(move || busy.get())>"Change password"</button>
             </form>
             <p class="muted small">"Changing it signs you out everywhere else."</p>
+            <When when=rx(move || !must.get() && !api::is_local())>
+                <crate::signin::TwoStep />
+            </When>
             <When when=rx(move || must.get())>
                 <button class="link" on:click=ev_fn(leptos::ev::click, move |_| s.sign_out())>"Sign out instead"</button>
             </When>
@@ -1128,6 +1136,15 @@ fn UsersDialog() -> impl IntoView {
                                                 }
                                             });
                                         })>"Reset password"</button>
+                                        <button class="btn small" title="For someone who lost the phone with their authenticator app" on:click=ev_fn(leptos::ev::click, move |_| {
+                                            let path = format!("/admin/users/{}/2fa", uid.get_value());
+                                            spawn_local(async move {
+                                                match api::del(&path).await {
+                                                    Ok(_) => s.toast("Two-step sign-in is off for them; their password alone signs in."),
+                                                    Err(e) => s.error(e.msg),
+                                                }
+                                            });
+                                        })>"Turn off two-step"</button>
                                         {(!me).then(|| view! {
                                             <button class="btn small" on:click=ev_fn(leptos::ev::click, move |_| {
                                                 let path = format!("/admin/users/{}", uid.get_value());
@@ -1253,6 +1270,7 @@ fn SettingsDialog() -> impl IntoView {
                     view! { "Connected to " <code>{api::ls_get("af.server").unwrap_or_default()}</code> ". Switch to this computer or another server from the server menu at the top." }.into_any()
                 }}</p>
             })}
+{(is_admin && !api::is_local()).then(|| view! { <crate::signin::SigninAdmin /> })}
             <ApiTokens />
             <div class="sub-label">"ACCOUNT"</div>
             <p class="muted"><button class="link" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Account)))>"Change your name or password"</button></p>
@@ -1522,14 +1540,18 @@ fn CookiesDialog() -> impl IntoView {
 /// Globals: the lowest-priority variables, for every request in this workspace. Kept in this
 /// browser (like Postman's current values), so a token here is never shared.
 #[component]
-fn GlobalsDialog() -> impl IntoView {
+fn GlobalsDialog(vault: bool) -> impl IntoView {
     let s = store();
-    let rows = RwSignal::new(s.globals());
+    let rows = RwSignal::new(if vault { s.vault() } else { s.globals() });
     view! {
-        <ModalHead title="Globals".into() />
+        <ModalHead title=(if vault { "Vault" } else { "Globals" }).into() />
         <div class="modal-body">
-            <p class="muted small">"Used as {{name}} in every request of this workspace and by pm.globals in scripts. Environment and collection variables with the same name win. Kept in this browser only."</p>
-            <KvTable rows=Signal::derive(move || rows.get()) on_change=Callback::new(move |v: Vec<KV>| { s.set_globals(&v.iter().filter(|k| !k.is_blank()).cloned().collect::<Vec<_>>()); rows.set(v) }) key_label="Variable" description=false />
+            <p class="muted small">{if vault {
+                "Secrets for your own use: {{vault:name}} in requests, pm.vault.get(\"name\") in scripts. Kept in this browser only: never saved to the server, never shared, never exported."
+            } else {
+                "Used as {{name}} in every request of this workspace and by pm.globals in scripts. Environment and collection variables with the same name win. Kept in this browser only."
+            }}</p>
+            <KvTable rows=Signal::derive(move || rows.get()) on_change=Callback::new(move |v: Vec<KV>| { let k: Vec<KV> = v.iter().filter(|k| !k.is_blank()).cloned().collect(); if vault { s.set_vault(&k) } else { s.set_globals(&k) }; rows.set(v) }) key_label=if vault { "Secret" } else { "Variable" } description=false />
         </div>
     }
 }

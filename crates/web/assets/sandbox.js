@@ -71,7 +71,7 @@ function hbs(tpl, data) {
 }
 
 function run(input) {
-  var out = { tests: [], logs: [], vars: { environment: {}, collection: {}, globals: {}, local: {} }, request: null, error: null };
+  var out = { tests: [], logs: [], vars: { environment: {}, collection: {}, globals: {}, local: {}, vault: {} }, request: null, error: null };
   var pending = [];
 
   // ---------- variables ----------
@@ -100,7 +100,15 @@ function run(input) {
   var globals = Scope("globals", v.globals, true);
   var local = Scope("local", v.local, true);
   var iterationData = Scope("data", v.data, false);
+  // pm.vault: secrets kept only on this computer (never synced); async, as in Postman
+  var vaultScope = Scope("vault", v.vault, true);
+  var vault = {
+    get: function (k) { return Promise.resolve(vaultScope.get(String(k))); },
+    set: function (k, val) { vaultScope.set(k, val); return Promise.resolve(); },
+    unset: function (k) { vaultScope.unset(String(k)); return Promise.resolve(); },
+  };
   function lookup(k) {
+    if (k.indexOf("vault:") === 0) return vaultScope.get(k.slice(6));
     var scopes = [local, iterationData, environment, collectionVariables, globals];
     for (var i = 0; i < scopes.length; i++) if (scopes[i].has(k)) return scopes[i].get(k);
     return dynamic(k);
@@ -352,7 +360,8 @@ function run(input) {
 
   var pm = {
     environment: environment, collectionVariables: collectionVariables, globals: globals, variables: variables, iterationData: iterationData,
-    request: request, response: res, test: test, expect: expect, sendRequest: sendRequest,
+    request: request, response: res, test: test, expect: expect, sendRequest: sendRequest, vault: vault,
+    require: function (n) { return req2(n); },
     info: { eventName: input.phase === "test" ? "test" : "prerequest", requestName: request.name, requestId: (input.info || {}).requestId || "", iteration: (input.info || {}).iteration || 0, iterationCount: (input.info || {}).iterationCount || 1 },
     cookies: { get: function (k) { var c = (res && res.headers.get("set-cookie")) || ""; var m = new RegExp("(?:^|[;,]\\s*)" + k + "=([^;]*)").exec(c); return m ? m[1] : undefined; }, has: function (k) { return pm.cookies.get(k) !== undefined; } },
     visualizer: { set: function (tpl, data) {
@@ -372,8 +381,21 @@ function run(input) {
     setNextRequest: pm.execution.setNextRequest,
     getResponseHeader: function (k) { return res ? res.headers.get(k) : undefined; },
   };
+  // pm.require / require: the workspace's packages (Packages in the workspace menu), each a
+  // script that fills module.exports, as in Postman's Package Library
+  var packages = input.packages || {}, loaded = {};
   function req2(name) {
-    throw new Error("require('" + name + "') isn't available in Apiferry scripts yet. Built in: pm, console, JSON, atob, btoa, URL.");
+    name = String(name);
+    var key = Object.prototype.hasOwnProperty.call(packages, name) ? name : name.replace(/^@[^/]+\//, "");
+    if (!Object.prototype.hasOwnProperty.call(packages, key)) {
+      var have = Object.keys(packages);
+      throw new Error("No package named \"" + name + "\". " + (have.length ? "This workspace has: " + have.join(", ") + "." : "Add packages under Packages in the workspace menu."));
+    }
+    if (loaded[key]) return loaded[key].exports;
+    var module = { exports: {} };
+    loaded[key] = module;
+    new Function("module", "exports", "pm", "console", "require", String(packages[key]))(module, module.exports, pm, con, req2);
+    return module.exports;
   }
 
   var started = Date.now();

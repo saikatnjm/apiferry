@@ -217,6 +217,9 @@ pub struct Register {
 pub struct Login {
     email: String,
     password: String,
+    /// The authenticator app's code, when the person turned two-step sign-in on.
+    #[serde(default)]
+    code: String,
 }
 
 pub(crate) fn new_session(state: &AppState, user: &User) -> Result<String, ApiError> {
@@ -285,6 +288,8 @@ pub async fn server_info(State(st): S, Local(local): Local) -> ApiResult<Value> 
         "setup_here": users == 0 && local,
         "signup_open": users == 0 || st.allow_signup,
         "team_url": st.team_url,
+        // single sign-on button, directory sign-in, whether passwords still work
+        "signin": crate::signin::info(&st),
     })))
 }
 
@@ -334,8 +339,41 @@ pub async fn login(State(st): S, Peer(ip): Peer, Json(b): Json<Login>) -> ApiRes
     // verify even when the user is missing, so timing does not reveal which emails exist
     let dummy = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$2GbBlG9oLPnZWkG2nqRQqxFJ3EGB5m4sY1n5aRrGXNo";
     let ok = check_password_async(b.password.clone(), found.as_ref().map(|(_, h)| h.clone()).unwrap_or_else(|| dummy.to_string())).await;
+    // the company directory, when the password isn't this server's own
+    let found = match (ok, &found) {
+        (true, _) => found.map(|(u, _)| u),
+        _ => match crate::signin::ldap_account(&st, &email, &b.password).await {
+            Ok(Some(u)) => {
+                st.audit_as(crate::audit::label(&u), &ip, "signin.directory", "");
+                Some(u)
+            }
+            Ok(None) => None,
+            Err(e) => {
+                note_login(&st, &email, false);
+                return Err(ApiError::new(StatusCode::UNAUTHORIZED, e));
+            }
+        },
+    };
+    let ok = found.is_some();
+    let sso = crate::signin::sso(&st);
+    if let Some(user) = found.as_ref().filter(|u| ok && sso.enabled && !sso.allow_password && !u.is_admin) {
+        st.audit_as(crate::audit::label(user), &ip, "signin.failed", "password sign-in is off");
+        let name = if sso.name.trim().is_empty() { "single sign-on" } else { sso.name.trim() };
+        return Err(ApiError::new(StatusCode::FORBIDDEN, format!("This server uses {name}. Use the \"Sign in with {name}\" button.")));
+    }
+    // two-step sign-in: the password was right, now the code
+    if let Some(user) = found.as_ref().filter(|u| ok && crate::signin::has_totp(&st, &u.id)) {
+        if b.code.trim().is_empty() {
+            return Err(ApiError(StatusCode::UNAUTHORIZED, json!({ "error": "Enter the 6-digit code from your authenticator app.", "need_code": true })));
+        }
+        if !crate::signin::check_totp(&st, &user.id, &b.code) {
+            note_login(&st, &email, false);
+            st.audit_as(crate::audit::label(user), &ip, "signin.failed", "wrong two-step code");
+            return Err(ApiError(StatusCode::UNAUTHORIZED, json!({ "error": "That code is not right (or was already used). Wait for the next one.", "need_code": true })));
+        }
+    }
     match found {
-        Some((user, _)) if ok => {
+        Some(user) if ok => {
             note_login(&st, &email, true);
             st.audit_as(crate::audit::label(&user), &ip, "signin", "");
             let token = new_session(&st, &user)?;
@@ -552,6 +590,23 @@ pub async fn admin_update_user(State(st): S, AuthUser(u): AuthUser, headers: axu
     if let Some(a) = b.is_admin { what.push(if a { "made server admin" } else { "server admin removed" }) }
     st.audit(&u, "user.update", format!("user:{id} ({})", what.join(", ")));
     Ok(Json(json!({ "ok": true })))
+}
+
+/// An admin turns off someone's two-step sign-in (a lost phone).
+pub async fn admin_reset_2fa(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
+    need_admin(&u)?;
+    let target = db::user_by_id(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
+    crate::signin::admin_reset_totp(&st, &id)?;
+    st.audit(&u, "account.2fa", format!("off for {}", crate::audit::label(&target)));
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub(crate) async fn hash_password_pub(pw: String) -> Result<String, ApiError> {
+    hash_password_async(pw).await
+}
+
+pub(crate) fn name_from_email_pub(email: &str) -> String {
+    name_from_email(email)
 }
 
 pub async fn admin_delete_user(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
@@ -1895,4 +1950,44 @@ pub async fn move_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Strin
     }
     st.emit(Event::ItemsUpserted { workspace_id: to_ws, items: moved.clone() });
     Ok(Json(moved))
+}
+
+// ---------------- packages (pm.require): shared script code of a workspace ----------------
+
+pub async fn list_packages(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>) -> ApiResult<Value> {
+    role(&st, &wid, &u)?;
+    let c = st.conn();
+    let mut q = c.prepare("SELECT name, code, updated_by, updated_at FROM packages WHERE workspace_id=? ORDER BY name")?;
+    let rows: Vec<Value> = q
+        .query_map([wid], |r| Ok(json!({ "name": r.get::<_, String>(0)?, "code": r.get::<_, String>(1)?, "updated_by": r.get::<_, String>(2)?, "updated_at": r.get::<_, i64>(3)? })))?
+        .collect::<Result<_, _>>()?;
+    Ok(Json(json!(rows)))
+}
+
+#[derive(Deserialize)]
+pub struct PackageBody {
+    code: String,
+}
+
+pub async fn put_package(State(st): S, AuthUser(u): AuthUser, Path((wid, name)): Path<(String, String)>, Json(b): Json<PackageBody>) -> ApiResult<Value> {
+    need_edit(&st, &wid, &u)?;
+    let name = name.trim().to_string();
+    if name.is_empty() || name.len() > 100 || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
+        return Err(ApiError::bad("A package name uses letters, digits, - _ and . (up to 100)"));
+    }
+    if b.code.len() > 512 * 1024 {
+        return Err(ApiError::bad("A package can be up to 512 KB"));
+    }
+    st.conn().execute(
+        "INSERT INTO packages(workspace_id, name, code, updated_by, updated_at) VALUES(?1,?2,?3,?4,?5)
+         ON CONFLICT(workspace_id, name) DO UPDATE SET code=excluded.code, updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+        rusqlite::params![wid, name, b.code, u.name, db::now()],
+    )?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn delete_package(State(st): S, AuthUser(u): AuthUser, Path((wid, name)): Path<(String, String)>) -> ApiResult<Value> {
+    need_edit(&st, &wid, &u)?;
+    st.conn().execute("DELETE FROM packages WHERE workspace_id=?1 AND name=?2", rusqlite::params![wid, name])?;
+    Ok(Json(json!({ "ok": true })))
 }

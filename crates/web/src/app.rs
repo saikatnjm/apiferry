@@ -78,6 +78,12 @@ fn AuthScreen() -> impl IntoView {
     let code = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let err = RwSignal::new(String::new());
+    // two-step sign-in: the password was right, the app's code is asked next
+    let otp = RwSignal::new(String::new());
+    let need_code = RwSignal::new(false);
+    // single sign-on only: the password form is behind a link (admins)
+    let show_pw = RwSignal::new(false);
+    crate::signin::pick_up(err);
     // Opened from an invite link: offer to create an account and join in one step.
     let invite = RwSignal::new(None::<serde_json::Value>);
     if let Some(t) = api::ls_get("af.invite") {
@@ -154,7 +160,7 @@ fn AuthScreen() -> impl IntoView {
                 }
                 r
             } else if m == "login" {
-                api::post::<serde_json::Value>("/auth/login", &serde_json::json!({ "email": email.get_untracked(), "password": password.get_untracked() })).await
+                api::post::<serde_json::Value>("/auth/login", &serde_json::json!({ "email": email.get_untracked(), "password": password.get_untracked(), "code": otp.get_untracked() })).await
             } else {
                 api::post::<serde_json::Value>(
                     "/auth/register",
@@ -172,11 +178,20 @@ fn AuthScreen() -> impl IntoView {
                         }
                     }
                 }
-                Err(e) => err.set(e.msg),
+                Err(e) => {
+                    if e.body.get("need_code").and_then(|x| x.as_bool()) == Some(true) {
+                        need_code.set(true);
+                    }
+                    err.set(e.msg)
+                }
             }
             busy.set(false);
         });
     };
+    let signin = move |k: &str| info.with(|i| i.as_ref().map(|i| i["signin"][k].clone()).unwrap_or_default());
+    let sso_name = move || signin("sso").as_str().map(str::to_string);
+    let ldap_on = move || signin("ldap").as_bool() == Some(true);
+    let pw_form = move || signin("password_login").as_bool() != Some(false) || show_pw.get() || mode.get() != "login";
 
     let signup_open = move || info.with(|i| i.as_ref().and_then(|i| i.get("signup_open")).and_then(|x| x.as_bool()).unwrap_or(false));
 
@@ -223,7 +238,16 @@ fn AuthScreen() -> impl IntoView {
                         </label>
                     </form>
                 })}
-                <When when=rx(move || info.with(|i| i.is_some()))>
+                <When when=rx(move || mode.get() == "login" && sso_name().is_some())>
+                    <div class="sso-choice">
+                        <a class="btn primary wide" href=crate::signin::start_url()>{move || format!("Sign in with {}", sso_name().unwrap_or_default())}</a>
+                        <When when=rx(move || !pw_form())>
+                            <button type="button" class="link small" on:click=ev_fn(leptos::ev::click, move |_| show_pw.set(true))>"Admin? Sign in with a password"</button>
+                        </When>
+                        <When when=rx(move || pw_form())><div class="or"><span>"or"</span></div></When>
+                    </div>
+                </When>
+                <When when=rx(move || info.with(|i| i.is_some()) && pw_form())>
                     <form class="auth-form" on:submit=ev_fn(leptos::ev::submit, submit)>
                         <h2>{move || match mode.get() { "setup" => "Create the admin account".to_string(), "register" => "Create your account".to_string(), "join" => format!("Join {}", invite_team()), _ => "Sign in".to_string() }}</h2>
                         <When when=rx(move || invite.with(|i| i.is_some()))>
@@ -238,11 +262,16 @@ fn AuthScreen() -> impl IntoView {
                             <label class="field"><span>"Name"</span>
                                 <input required prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) /></label>
                         </When>
-                        <label class="field"><span>"Email"</span>
-                            <input type="email" required autocomplete="username" prop:value=rx(move || email.get()) on:input=ev_fn(leptos::ev::input, move |ev| email.set(event_target_value(&ev))) /></label>
+                        <label class="field"><span>{move || if ldap_on() && mode.get() == "login" { "Email or username" } else { "Email" }}</span>
+                            <input type=rx(move || if ldap_on() && mode.get() == "login" { "text" } else { "email" }) required autocomplete="username" prop:value=rx(move || email.get()) on:input=ev_fn(leptos::ev::input, move |ev| email.set(event_target_value(&ev))) /></label>
                         <label class="field"><span>"Password"</span>
                             <input type="password" required minlength="8" autocomplete=rx(move || if mode.get() == "login" { "current-password" } else { "new-password" })
                                 prop:value=rx(move || password.get()) on:input=ev_fn(leptos::ev::input, move |ev| password.set(event_target_value(&ev))) /></label>
+                        <When when=rx(move || need_code.get() && mode.get() == "login")>
+                            <label class="field"><span>"Authentication code"</span>
+                                <input required inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6-digit code from your authenticator app"
+                                    prop:value=rx(move || otp.get()) on:input=ev_fn(leptos::ev::input, move |ev| otp.set(event_target_value(&ev))) /></label>
+                        </When>
                         // Last, and marked as a one-time code: browsers fill the first text box of a
                         // sign-in form with a saved username, which landed in this field.
                         <When when=rx(move || mode.get() == "setup" && !info.with(|i| i.as_ref().and_then(|i| i.get("setup_here")).and_then(|x| x.as_bool()).unwrap_or(false)))>
@@ -573,6 +602,7 @@ fn Header() -> impl IntoView {
                                 <div class="menu-sep"></div>
                                 <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| open(Modal::NewTeam))>"+ Create team"</button>
                                 <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| if let Some(w) = s.workspace_untracked() { open(Modal::Workspace { id: w.id }) })>"Workspace settings…"</button>
+                                <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| open(Modal::Packages))>"Packages (pm.require)…"</button>
                             }
                         }}
                     </div>
@@ -742,6 +772,7 @@ fn StatusBar() -> impl IntoView {
             </button>
             <button class="link small" title="Manage Cookies" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Cookies)))>"Cookies"</button>
             <button class="link small" title="Global variables (pm.globals)" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Globals)))>"Globals"</button>
+            <button class="link small" title="Your secrets, kept in this browser (pm.vault)" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Vault)))>"Vault"</button>
             <button class="link small" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Shortcuts)))>"Shortcuts"</button>
             <button class="icon-btn layout-btn" title="Layout" on:click=ev_fn(leptos::ev::click, move |ev: leptos::ev::MouseEvent| layout_menu(ev.client_x() as f64, ev.client_y() as f64))>{icon("layout")}</button>
             <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a>

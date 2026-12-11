@@ -169,6 +169,184 @@ def relay(token, url, headers=(), sends=(), want=1):
     return out
 
 
+IDP = {}
+
+
+def idp_server():
+    """A fake OpenID Connect provider: discovery, and a token endpoint that checks PKCE and
+    returns an ID token with the claims the test sets in IDP."""
+    import http.server, threading, hashlib, urllib.parse
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def _json(self, code, v):
+            out = json.dumps(v).encode()
+            self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.end_headers()
+            self.wfile.write(out)
+        def do_GET(self):
+            b = IDP["base"]
+            self._json(200, {"issuer": b, "authorization_endpoint": b + "/authorize", "token_endpoint": b + "/token"})
+        def do_POST(self):
+            f = dict(urllib.parse.parse_qsl(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()))
+            want = base64.urlsafe_b64encode(hashlib.sha256(f.get("code_verifier", "").encode()).digest()).rstrip(b"=").decode()
+            if f.get("code") != "good-code" or want != IDP.get("challenge") or f.get("client_secret") != "s3cret" or f.get("grant_type") != "authorization_code":
+                return self._json(400, {"error": "invalid_grant", "error_description": "bad code, secret or PKCE"})
+            enc = lambda v: base64.urlsafe_b64encode(json.dumps(v).encode()).rstrip(b"=").decode()
+            self._json(200, {"access_token": "at", "token_type": "Bearer", "id_token": enc({"alg": "RS256"}) + "." + enc(IDP["claims"]) + ".sig"})
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    IDP["base"] = f"http://127.0.0.1:{srv.server_address[1]}"
+    return IDP["base"]
+
+
+def ldap_server():
+    """A fake directory: answers a simple bind with success for one name and password."""
+    import threading
+    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(8)
+    def serve(c):
+        with c:
+            d = c.recv(4096)
+            i = d.find(b"\x02\x01\x03\x04")
+            n = d[i + 4]; dn = d[i + 5:i + 5 + n].decode()
+            j = i + 5 + n
+            pw = d[j + 2:j + 2 + d[j + 1]].decode() if d[j] == 0x80 else None
+            good = dn == "uid=dora,ou=people,dc=corp,dc=test" and pw == "dir-pass-123"
+            c.sendall(bytes([0x30, 0x0c, 0x02, 0x01, 0x01, 0x61, 0x07, 0x0a, 0x01, 0 if good else 49, 0x04, 0x00, 0x04, 0x00]))
+    def loop():
+        while True:
+            c, _ = srv.accept()
+            threading.Thread(target=serve, args=(c,), daemon=True).start()
+    threading.Thread(target=loop, daemon=True).start()
+    return f"ldap://127.0.0.1:{srv.getsockname()[1]}"
+
+
+def totp_code(secret, step):
+    import hmac, hashlib
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    h = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest()
+    o = h[19] & 15
+    return "%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7fffffff) % 1000000)
+
+
+def no_redirect(path):
+    """GET without following a redirect: (status, Location)."""
+    class NR(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k): return None
+    try:
+        r = urllib.request.build_opener(NR).open(BASE + path, timeout=30)
+        return r.status, r.headers.get("Location", "")
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("Location", "")
+
+
+GRPC_FAKE = r"""
+const http2 = require('http2');
+const frame = b => { const h = Buffer.alloc(5); h.writeUInt32BE(b.length, 1); return Buffer.concat([h, b]); };
+const unframe = b => { const out = []; let i = 0; while (i + 5 <= b.length) { const n = b.readUInt32BE(i + 1); out.push(b.subarray(i + 5, i + 5 + n)); i += 5 + n; } return out; };
+const str = (f, s) => { const b = Buffer.from(s); return Buffer.concat([Buffer.from([f << 3 | 2, b.length]), b]); };
+const firstString = m => m.length > 2 && m[0] === 0x0a ? m.subarray(2, 2 + m[1]).toString() : '';
+const item = (id, price) => Buffer.concat([str(1, id), Buffer.from([0x10, price])]);
+const srv = http2.createServer();
+srv.on('stream', (st, h) => {
+  const chunks = [];
+  st.on('data', c => chunks.push(c));
+  st.on('end', () => {
+    const msgs = unframe(Buffer.concat(chunks)), path = h[':path'];
+    const head = { ':status': 200, 'content-type': 'application/grpc', 'x-echo': h['x-token'] || '' };
+    if (path === '/shop.v1.Shop/Get') {
+      const id = firstString(msgs[0] || Buffer.alloc(0));
+      if (id === 'missing') { st.respond(Object.assign(head, { 'grpc-status': '5', 'grpc-message': 'no%20such%20item' }), { endStream: true }); return; }
+      st.respond(head, { waitForTrailers: true });
+      st.on('wantTrailers', () => st.sendTrailers({ 'grpc-status': '0', 'x-trailer': 'yes' }));
+      st.end(frame(item(id, 42)));
+    } else if (path === '/shop.v1.Shop/Watch') {
+      st.respond(head, { waitForTrailers: true });
+      st.on('wantTrailers', () => st.sendTrailers({ 'grpc-status': '0' }));
+      st.write(frame(item('a', 1))); st.write(frame(item('b', 2))); st.end(frame(item('c', 3)));
+    } else if (path === '/shop.v1.Shop/Upload') {
+      st.respond(head, { waitForTrailers: true });
+      st.on('wantTrailers', () => st.sendTrailers({ 'grpc-status': '0' }));
+      st.end(frame(str(1, 'got ' + msgs.map(firstString).join(','))));
+    } else {
+      st.respond(Object.assign(head, { 'grpc-status': '12', 'grpc-message': 'unknown method' }), { endStream: true });
+    }
+  });
+});
+srv.listen(0, '127.0.0.1', () => console.log(srv.address().port));
+"""
+
+SHOP_PROTO = """syntax = "proto3";
+package shop.v1;
+message Item { string id = 1; int64 price_cents = 2; }
+message GetItem { string id = 1; }
+service Shop {
+  rpc Get (GetItem) returns (Item);
+  rpc Watch (GetItem) returns (stream Item);
+  rpc Upload (stream Item) returns (GetItem);
+}
+"""
+
+
+def mqtt_broker():
+    """A tiny MQTT 3.1.1 broker: one client at a time is enough for the test. Accepts the user
+    "u" with password "p", answers subscriptions, and delivers what is published to subscribers
+    of the exact topic (and of "#")."""
+    import threading
+    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(4)
+    def read_packet(c):
+        h = c.recv(1)
+        if not h: return None, None
+        n, mul = 0, 1
+        while True:
+            b = c.recv(1)[0]; n += (b & 127) * mul; mul *= 128
+            if b < 128: break
+        body = b""
+        while len(body) < n: body += c.recv(n - len(body))
+        return h[0], body
+    def pkt(kind, body):
+        n, out = len(body), b""
+        while True:
+            b = n % 128; n //= 128
+            out += bytes([b | (128 if n else 0)])
+            if not n: break
+        return bytes([kind]) + out + body
+    def serve(c):
+        subs = []
+        with c:
+            h, body = read_packet(c)
+            # CONNECT: "MQTT", level, flags, keepalive, client id, user, pass
+            flags = body[7]; i = 10
+            def s():
+                nonlocal i
+                n = int.from_bytes(body[i:i + 2], "big"); v = body[i + 2:i + 2 + n].decode(); i += 2 + n; return v
+            s()
+            user = s() if flags & 0x80 else None
+            pw = s() if flags & 0x40 else None
+            c.sendall(bytes([0x20, 2, 0, 0 if (user, pw) == ("u", "p") else 4]))
+            if (user, pw) != ("u", "p"): return
+            while True:
+                h, body = read_packet(c)
+                if h is None: return
+                kind = h >> 4
+                if kind == 8:
+                    pid = body[:2]; n = int.from_bytes(body[2:4], "big"); topic = body[4:4 + n].decode(); subs.append(topic)
+                    c.sendall(pkt(0x90, pid + bytes([body[4 + n]])))
+                    if topic == "greet": c.sendall(pkt(0x31, b"\x00\x05greet" + b"hello, retained"))
+                elif kind == 3:
+                    qos = (h >> 1) & 3
+                    n = int.from_bytes(body[:2], "big"); topic = body[2:2 + n].decode(); at = 2 + n
+                    if qos: c.sendall(bytes([0x40, 2]) + body[at:at + 2]); at += 2
+                    if topic in subs or "#" in subs:
+                        c.sendall(pkt(0x30, body[:2 + n] + body[at:]))
+                elif kind == 12: c.sendall(bytes([0xd0, 0]))
+                elif kind == 14: return
+    def loop():
+        while True:
+            c, _ = srv.accept()
+            threading.Thread(target=serve, args=(c,), daemon=True).start()
+    threading.Thread(target=loop, daemon=True).start()
+    return f"mqtt://127.0.0.1:{srv.getsockname()[1]}"
+
+
 def check(name, cond, extra=""):
     global ok, fail
     if cond:
@@ -1002,6 +1180,239 @@ try:
     check("signing out ends the session (401)", st == 401, st)
     codes = [call("POST", "/api/auth/login", {"email": "nobody@test.local", "password": "wrong-pass-123"})[0] for _ in range(11)]
     check("10 failed sign-ins, then 429", codes[:10] == [401] * 10 and codes[10] == 429, codes)
+
+
+    print("sign-in methods: single sign-on, directory, two-step")
+    import urllib.parse
+    call("PUT", f"/api/admin/users/{ada}", {"password": PW_A}, A)
+    PW_F = pw()
+    st, r = call("POST", "/api/admin/users", {"email": "hal@test.local", "name": "Hal Member", "password": PW_F}, A)
+    fay = r["id"]
+    F = call("POST", "/api/auth/login", {"email": "hal@test.local", "password": PW_F})[1]["token"]
+    idp = idp_server()
+    sso_cfg = {"enabled": True, "name": "TestIdP", "issuer": idp, "client_id": "apiferry", "client_secret": "s3cret", "domains": "corp.test",
+               "auto_create": True, "allow_password": True, "public_url": BASE}
+    st, r = call("PUT", "/api/admin/signin", {"sso": sso_cfg}, A)
+    check("an admin turns single sign-on on", st == 200, (st, r))
+    st, r = call("PUT", "/api/admin/signin", {"sso": sso_cfg}, F)
+    check("...members can't (403)", st == 403, st)
+    st, info = call("GET", "/api/info")
+    check("the sign-in screen offers the button", info.get("signin", {}).get("sso") == "TestIdP" and info["signin"]["password_login"] is True, info.get("signin"))
+    st, cfg = call("GET", "/api/admin/signin", tok=A)
+    check("the client secret is never sent back; the redirect URI is shown", cfg["sso"]["client_secret"] == "********" and cfg["redirect_uri"] == BASE + "/api/sso/callback", cfg)
+    call("PUT", "/api/admin/signin", {"sso": cfg["sso"]}, A)  # saving the masked form keeps the secret
+
+    def sso_round(claims, code="good-code"):
+        st, loc = no_redirect("/api/sso/start")
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(loc).query))
+        IDP["challenge"] = q.get("code_challenge")
+        IDP["claims"] = dict({"iss": idp, "aud": "apiferry", "exp": int(time.time()) + 300, "nonce": q.get("nonce"), "email_verified": True}, **claims)
+        st2, back = no_redirect(f"/api/sso/callback?code={code}&state={q.get('state')}")
+        return st, loc, q, st2, back
+
+    st, loc, q, st2, back = sso_round({"email": "New.Person@corp.test", "name": "New Person"})
+    check("start: off to the provider with PKCE (S256), state and nonce", st in (302, 303, 307) and loc.startswith(idp + "/authorize?") and q.get("code_challenge_method") == "S256" and q.get("redirect_uri") == BASE + "/api/sso/callback" and q.get("client_id") == "apiferry", loc)
+    check("callback: back to the app with a one-time code in the fragment", back.startswith(BASE + "/#sso="), back)
+    once = back.split("#sso=")[-1]
+    st, r = call("POST", "/api/sso/exchange", {"code": once})
+    check("the code becomes a session; the account is made on first sign-in", st == 200 and r["user"]["email"] == "new.person@corp.test" and r["user"]["name"] == "New Person" and not r["user"]["is_admin"], (st, r))
+    SSO_T = r.get("token")
+    st, me = call("GET", "/api/me", tok=SSO_T)
+    check("...and works", st == 200 and me["user"]["email"] == "new.person@corp.test", st)
+    st, r = call("POST", "/api/sso/exchange", {"code": once})
+    check("a one-time code works once (401)", st == 401, st)
+    st, back2 = no_redirect(f"/api/sso/callback?code=good-code&state={q.get('state')}")
+    check("a used state is refused", "sso_error=" in back2, back2)
+    _, _, _, _, back = sso_round({"email": "someone@other.test"})
+    check("another email domain is refused", "sso_error=" in back and "other.test" in urllib.parse.unquote(back), back)
+    _, _, _, _, back = sso_round({"email": "a@corp.test", "nonce": "forged"})
+    check("a token for another sign-in (nonce) is refused", "sso_error=" in back, back)
+    _, _, _, _, back = sso_round({"email": "a@corp.test", "aud": "other-app"})
+    check("a token for another app is refused", "sso_error=" in back, back)
+    _, _, _, _, back = sso_round({"email": "a@corp.test"}, code="stolen")
+    check("a wrong code at the provider is refused", "sso_error=" in back, back)
+    _, _, _, _, back = sso_round({"email": "a@corp.test", "email_verified": False})
+    check("an unverified email is refused", "sso_error=" in back, back)
+    st, r = call("PUT", "/api/admin/signin", {"sso": dict(sso_cfg, auto_create=False)}, A)
+    _, _, _, _, back = sso_round({"email": "stranger@corp.test"})
+    check("with account making off, only people already added get in", "sso_error=" in back and "no account" in urllib.parse.unquote(back), back)
+    _, _, _, _, back = sso_round({"email": "new.person@corp.test"})
+    check("...people already added still do", "#sso=" in back, back)
+    call("PUT", "/api/admin/signin", {"sso": dict(sso_cfg, allow_password=False)}, A)
+    st, r = call("POST", "/api/auth/login", {"email": "hal@test.local", "password": PW_F})
+    check("single sign-on only: members can't use a password (403)", st == 403 and "TestIdP" in r.get("error", ""), (st, r))
+    st, r = call("POST", "/api/auth/login", {"email": "ada@test.local", "password": PW_A})
+    check("...admins still can (no lock-out)", st == 200, (st, r))
+    call("PUT", "/api/admin/signin", {"sso": dict(sso_cfg, enabled=False)}, A)
+    st, info = call("GET", "/api/info")
+    check("turned off: no button", info["signin"]["sso"] is None and info["signin"]["password_login"] is True, info["signin"])
+
+    ldap_url = ldap_server()
+    st, r = call("PUT", "/api/admin/signin", {"ldap": {"enabled": True, "url": ldap_url, "bind_dn": "uid=,ou=people", "domain": "corp.test", "auto_create": True}}, A)
+    check("directory: a bind name without {user} is refused", st == 400, (st, r))
+    st, r = call("PUT", "/api/admin/signin", {"ldap": {"enabled": True, "url": ldap_url, "bind_dn": "uid={user},ou=people,dc=corp,dc=test", "domain": "corp.test", "auto_create": True}}, A)
+    check("directory sign-in on", st == 200, (st, r))
+    st, r = call("POST", "/api/auth/login", {"email": "dora", "password": "dir-pass-123"})
+    check("a directory username and password sign in; the account is made", st == 200 and r["user"]["email"] == "dora@corp.test", (st, r))
+    st, r = call("POST", "/api/auth/login", {"email": "dora@corp.test", "password": "dir-pass-123"})
+    check("...the email works too", st == 200 and r["user"]["email"] == "dora@corp.test", (st, r))
+    st, r = call("POST", "/api/auth/login", {"email": "dora", "password": "wrong-pass-1"})
+    check("a wrong directory password is refused (401)", st == 401, (st, r))
+    st, r = call("POST", "/api/auth/login", {"email": "ada@test.local", "password": PW_A})
+    check("local passwords still work next to it", st == 200, (st, r))
+    call("PUT", "/api/admin/signin", {"ldap": {"enabled": False}}, A)
+
+    st, r = call("POST", "/api/auth/login", {"email": "hal@test.local", "password": PW_F})
+    C2 = r["token"]
+    st, r = call("POST", "/api/me/2fa/setup", tok=C2)
+    secret = r.get("secret", "")
+    check("two-step: setup gives a key for the authenticator app", st == 200 and len(secret) == 32 and r["uri"].startswith("otpauth://totp/Apiferry:"), r)
+    step = int(time.time()) // 30
+    st, r = call("POST", "/api/me/2fa/enable", {"code": "000000" if totp_code(secret, step) != "000000" else "111111"}, C2)
+    check("...a wrong first code doesn't turn it on", st == 400, (st, r))
+    st, r = call("POST", "/api/me/2fa/enable", {"code": totp_code(secret, step)}, C2)
+    check("...the app's code turns it on", st == 200 and r["enabled"] is True, (st, r))
+    st, r = call("POST", "/api/auth/login", {"email": "hal@test.local", "password": PW_F})
+    check("the password alone now asks for the code", st == 401 and r.get("need_code") is True, (st, r))
+    st, r = call("POST", "/api/auth/login", {"email": "hal@test.local", "password": PW_F, "code": totp_code(secret, step)})
+    check("a code can't be used twice", st == 401 and r.get("need_code") is True, (st, r))
+    st, r = call("POST", "/api/auth/login", {"email": "hal@test.local", "password": PW_F, "code": totp_code(secret, step + 1)})
+    check("the next code signs in", st == 200, (st, r))
+    st, r = call("POST", "/api/auth/login", {"email": "hal@test.local", "password": "wrong-pass-123", "code": totp_code(secret, step + 1)})
+    check("a code doesn't help a wrong password", st == 401 and not r.get("need_code"), (st, r))
+    st, r = call("DELETE", f"/api/admin/users/{fay}/2fa", tok=A)
+    check("an admin can turn it off for someone who lost their phone", st == 200, (st, r))
+    st, r = call("POST", "/api/auth/login", {"email": "hal@test.local", "password": PW_F})
+    check("...then the password is enough again", st == 200, (st, r))
+
+
+
+    print("packages (pm.require)")
+    st, r = call("PUT", f"/api/workspaces/{mine}/packages/utils", {"code": "module.exports = { twice: x => x * 2 }"}, A)
+    check("an editor saves a package", st == 200, (st, r))
+    st, r = call("PUT", f"/api/workspaces/{mine}/packages/bad%20name", {"code": "x"}, A)
+    check("...with a plain name only (400)", st == 400, (st, r))
+    st, r = call("GET", f"/api/workspaces/{mine}/packages", tok=A)
+    check("packages are listed with their code", st == 200 and r[0]["name"] == "utils" and "twice" in r[0]["code"], r)
+    st, r = call("GET", f"/api/workspaces/{mine}/packages", tok=F)
+    check("...only to the workspace's people (404)", st == 404, st)
+    st, r = call("DELETE", f"/api/workspaces/{mine}/packages/utils", tok=A)
+    st, r2 = call("GET", f"/api/workspaces/{mine}/packages", tok=A)
+    check("a package can be deleted", st == 200 and r2 == [], r2)
+
+    print("gRPC")
+    node = shutil.which("node")
+    if not node:
+        print("  (skipped: needs node for the test service)")
+    else:
+        gp = subprocess.Popen([node, "-e", GRPC_FAKE], stdout=subprocess.PIPE, text=True)
+        try:
+            gurl = f"127.0.0.1:{gp.stdout.readline().strip()}"
+            base_call = {"url": gurl, "protos": [SHOP_PROTO]}
+            st, r = call("POST", "/api/grpc/methods", base_call, A)
+            names = [m["name"] for m in r.get("methods", [])]
+            check("the .proto lists the methods, with their kind and an example", names == ["shop.v1.Shop/Get", "shop.v1.Shop/Watch", "shop.v1.Shop/Upload"] and r["methods"][1]["server_streaming"] and r["methods"][0]["example"] == {"id": "text"}, r)
+            st, r = call("POST", "/api/grpc/methods", {"url": gurl, "protos": ["message A { Nope n = 1; }"]}, A)
+            check("a broken .proto is explained", "Nope" in r.get("error", ""), r)
+            st, r = call("POST", "/api/grpc/call", dict(base_call, method="shop.v1.Shop/Get", message={"id": "a1"}, metadata=[["x-token", "t0k"]]), A)
+            check("unary call: JSON in, JSON out", r.get("status") == 0 and r.get("messages") == [{"id": "a1", "price_cents": "42"}], r)
+            check("...metadata sent; headers and trailers shown", ["x-echo", "t0k"] in r.get("headers", []) and ["x-trailer", "yes"] in r.get("trailers", []), r)
+            st, r = call("POST", "/api/grpc/call", dict(base_call, method="shop.v1.Shop/Get", message={"id": "missing"}), A)
+            check("an error status and its message", r.get("status") == 5 and r.get("status_name") == "NOT_FOUND" and r.get("message") == "no such item", r)
+            st, r = call("POST", "/api/grpc/call", dict(base_call, method="shop.v1.Shop/Watch", message={"id": "x"}), A)
+            check("server streaming: every message", [m["id"] for m in r.get("messages", [])] == ["a", "b", "c"] and r.get("streaming"), r)
+            st, r = call("POST", "/api/grpc/call", dict(base_call, method="shop.v1.Shop/Upload", message=[{"id": "p"}, {"id": "q"}]), A)
+            check("client streaming: a JSON array is sent as messages", r.get("messages") == [{"id": "got p,q"}], r)
+            st, r = call("POST", "/api/grpc/call", dict(base_call, method="shop.v1.Shop/Get", message={"idd": 1}), A)
+            check("a field the message doesn't have is named", "idd" in r.get("error", ""), r)
+            st, r = call("POST", "/api/grpc/call", {"url": gurl, "method": "shop.v1.Shop/Get", "message": {}}, A)
+            check("no .proto and no reflection: told to add the .proto", "reflection" in r.get("error", ""), r)
+            st, r = call("POST", "/api/grpc/call", dict(base_call, url="127.0.0.1:1", method="shop.v1.Shop/Get"), A)
+            check("a server that isn't there is reported", "connect" in r.get("error", ""), r)
+            st, r = call("POST", "/api/grpc/call", dict(base_call, method="shop.v1.Shop/Get"))
+            check("signed-out calls are refused (401)", st == 401, st)
+        finally:
+            gp.terminate()
+
+    print("MQTT")
+    broker = mqtt_broker()
+    def mqtt(sends, want, **hello):
+        sock = socket.create_connection(("127.0.0.1", PORT), timeout=10)
+        ws_handshake(sock, f"127.0.0.1:{PORT}", "/api/ws-relay")
+        sock.sendall(ws_frame(json.dumps(dict({"token": A, "url": broker, "headers": [], "protocols": []}, **hello))))
+        out = [json.loads(ws_read(sock)[1])]
+        if out[0]["t"] == "open":
+            for m in sends:
+                sock.sendall(ws_frame(json.dumps(m)))
+                time.sleep(0.1)
+            while len(out) < want:
+                op, data = ws_read(sock)
+                if op == 1: out.append(json.loads(data))
+        sock.close()
+        return out
+    r = mqtt([], 1, username="u", password="wrong")
+    check("a wrong broker password is explained", r[0]["t"] == "error" and "username or password" in r[0]["msg"], r)
+    r = mqtt([{"t": "sub", "topic": "greet", "qos": 1}, {"t": "sub", "topic": "room/1"}, {"t": "msg", "topic": "room/1", "text": "hi there", "qos": 1}, {"t": "msg", "topic": "room/+", "text": "x"}], 6, username="u", password="p", client_id="e2e")
+    kinds = [(m["t"], m.get("topic", m.get("msg", ""))) for m in r]
+    check("connect with a username and password", r[0]["t"] == "open" and ["client id", "e2e"] in r[0]["headers"], r[0])
+    check("subscribing is confirmed", ("info", "Subscribed to greet (QoS 1)") in kinds and ("info", "Subscribed to room/1 (QoS 0)") in kinds, kinds)
+    check("messages on subscribed topics arrive", any(m["t"] == "msg" and m["topic"] == "greet" and m["text"] == "hello, retained" for m in r), r)
+    check("what is published comes back to a subscriber", any(m["t"] == "msg" and m["topic"] == "room/1" and m["text"] == "hi there" for m in r), r)
+    check("publishing to a wildcard is refused", any(m["t"] == "info" and "wildcards" in m["msg"] for m in r), r)
+
+
+    print("monitors and the command-line runner")
+    mon = {"info": {"name": "Monitored", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+           "variable": [{"key": "echo", "value": echo}],
+           "item": [{"name": "Ping", "request": {"method": "POST", "url": "{{echo}}?who={{who}}", "body": {"mode": "raw", "raw": "{\"n\": 1}"}},
+                     "event": [{"listen": "test", "script": {"exec": [
+                         "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                         "pm.test('who came through', () => pm.expect(pm.response.json().path).to.include('who=' + pm.environment.get('who')));",
+                         "pm.test('package works', () => pm.expect(pm.require('math').add(2, 3)).to.equal(5));"]}}]},
+                    {"name": "Fails", "request": {"method": "GET", "url": "{{echo}}"},
+                     "event": [{"listen": "test", "script": {"exec": ["pm.test('wrong on purpose', () => pm.expect(1).to.equal(2));"]}}]}]}
+    call("POST", f"/api/workspaces/{mine}/import", {"text": json.dumps(mon)}, A)
+    call("PUT", f"/api/workspaces/{mine}/packages/math", {"code": "module.exports = { add: (a, b) => a + b }"}, A)
+    st, snap = call("GET", f"/api/workspaces/{mine}/snapshot", tok=A)
+    mcol = next(c for c in snap["collections"] if c["name"] == "Monitored")["id"]
+    st, env = call("POST", f"/api/workspaces/{mine}/environments", {"name": "Mon env", "variables": [{"key": "who", "value": "monitor", "enabled": True}]}, A)
+    st, r = call("PUT", f"/api/collections/{mcol}/monitor", {"every_min": 7, "environment_id": env.get("id", ""), "enabled": True}, A)
+    check("a monitor runs on the offered intervals only (400)", st == 400, (st, r))
+    st, r = call("PUT", f"/api/collections/{mcol}/monitor", {"every_min": 60, "environment_id": env.get("id", ""), "enabled": True}, A)
+    check("an editor sets up a monitor", st == 200 and r["every_min"] == 60 and r["enabled"] and r["last_run"] == 0, (st, r))
+    st, r = call("POST", f"/api/collections/{mcol}/monitor/run", {}, A)
+    rep = r.get("report") or {}
+    check("Run now runs it on the server and keeps the result", st == 200 and r["last_run"] > 0 and rep.get("requests") == 2, (st, str(r)[:300]))
+    if node:
+        check("...scripts ran (Node), with the environment and packages", rep.get("tests_passed") == 3 and rep.get("tests_failed") == 1 and not r["last_ok"], rep)
+    st, r = call("GET", f"/api/collections/{mcol}/monitor", tok=F)
+    check("...only the workspace's people see it (404)", st == 404, st)
+    st, r = call("DELETE", f"/api/collections/{mcol}/monitor", tok=A)
+    st, r = call("GET", f"/api/collections/{mcol}/monitor", tok=A)
+    check("a monitor can be deleted", r is None, r)
+
+    cli_dir = tempfile.mkdtemp(prefix="apiferry-cli-")
+    try:
+        cf, ef, pdir = os.path.join(cli_dir, "c.json"), os.path.join(cli_dir, "e.json"), os.path.join(cli_dir, "pkgs")
+        os.mkdir(pdir)
+        open(os.path.join(pdir, "math.js"), "w").write("module.exports = { add: (a, b) => a + b }")
+        open(cf, "w").write(json.dumps(mon))
+        open(ef, "w").write(json.dumps({"name": "E", "values": [{"key": "who", "value": "cli", "enabled": True}], "_postman_variable_scope": "environment"}))
+        rj = os.path.join(cli_dir, "out.json")
+        p = subprocess.run([BIN, "run", cf, "-e", ef, "--packages", pdir, "--reporter-json", rj], capture_output=True, text=True, timeout=60)
+        check("`apiferry-server run` runs a Postman collection", "Ping" in p.stdout and "2 requests" in p.stdout, p.stdout[-500:] + p.stderr[-300:])
+        check("...a failing test gives exit code 1", p.returncode == 1, p.returncode)
+        out = json.load(open(rj)) if os.path.exists(rj) else {}
+        if node:
+            check("...tests ran in Node with the environment and packages", out.get("tests_passed") == 3 and out.get("tests_failed") == 1 and "✓ who came through" in p.stdout, (out.get("tests_passed"), out.get("tests_failed"), p.stdout[-600:]))
+        p = subprocess.run([BIN, "run", cf, "-e", ef, "--packages", pdir, "--folder", "nope"], capture_output=True, text=True, timeout=60)
+        check("...a folder that isn't there is an error (exit 2)", p.returncode == 2 and "nope" in p.stderr, (p.returncode, p.stderr))
+        ok_col = dict(mon, item=[mon["item"][0]])
+        open(cf, "w").write(json.dumps(ok_col))
+        p = subprocess.run([BIN, "run", cf, "--env-var", "who=x", "--packages", pdir, "-n", "2", "-s"], capture_output=True, text=True, timeout=60)
+        check("...all passing: exit code 0, iterations, --env-var", p.returncode == 0 and "2 iterations" in p.stdout, (p.returncode, p.stdout[-300:]))
+    finally:
+        shutil.rmtree(cli_dir, ignore_errors=True)
 
     print("audit log")
     time.sleep(0.3)  # written in the background

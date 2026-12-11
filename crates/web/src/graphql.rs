@@ -157,3 +157,146 @@ pub fn GqlQuery(tab: Tab, #[prop(into)] value: Signal<String>, on_change: Callba
         </div>
     }
 }
+
+// ---------------------------------------------------------------- subscriptions
+
+/// A query whose operation is a subscription (after comments and blank lines).
+pub fn is_subscription(d: &RequestData) -> bool {
+    let Body::GraphQl { query, .. } = &d.body else { return false };
+    query.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).is_some_and(|l| l.starts_with("subscription"))
+}
+
+struct Sub {
+    ws: web_sys::WebSocket,
+    _cbs: (wasm_bindgen::closure::Closure<dyn FnMut()>, wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MessageEvent)>, wasm_bindgen::closure::Closure<dyn FnMut()>),
+}
+
+impl Drop for Sub {
+    fn drop(&mut self) {
+        crate::api::detach(&self.ws);
+        let _ = self.ws.close();
+    }
+}
+
+thread_local! {
+    static SUBS: RefCell<HashMap<u64, Sub>> = RefCell::new(HashMap::new());
+}
+
+/// Send a subscription over WebSocket (graphql-transport-ws, or the older graphql-ws), through
+/// the server's relay. Every event is listed in the response as it arrives; Cancel ends it.
+pub fn subscribe(tab: Tab) {
+    use wasm_bindgen::{closure::Closure, JsCast};
+    let s = store();
+    SUBS.with(|m| m.borrow_mut().remove(&tab.key));
+    let Some(token) = crate::api::token() else { return s.error("Sign in first") };
+    let draft = tab.draft.get_untracked();
+    let vars = s.vars_for(&tab);
+    let auth = s.auth_for(tab.item_id.get_untracked().as_deref(), &draft);
+    let built = resolve::build_request(&RequestData { body: Body::None, ..draft.clone() }, &auth, &vars);
+    let url = built.url.replacen("http://", "ws://", 1).replacen("https://", "wss://", 1);
+    let Body::GraphQl { query, variables } = &draft.body else { return };
+    let variables: serde_json::Value = if variables.trim().is_empty() { serde_json::json!({}) } else {
+        match serde_json::from_str(&vars.apply(variables)) {
+            Ok(v) => v,
+            Err(e) => return s.error(format!("GraphQL variables are not valid JSON: {e}")),
+        }
+    };
+    let payload = serde_json::json!({ "query": vars.apply(query), "variables": variables });
+    let Ok(ws) = web_sys::WebSocket::new(&crate::wsreq::relay_url()) else { return s.error("Could not reach the Apiferry server") };
+    tab.send_id.update(|n| *n += 1);
+    let my = tab.send_id.get_untracked();
+    tab.sending.set(true);
+    let insecure = draft.settings.ssl_verify.map(|v| !v).unwrap_or(s.settings.with_untracked(|x| x.insecure));
+    let hello = serde_json::json!({ "token": token, "url": url, "headers": built.headers, "protocols": ["graphql-transport-ws", "graphql-ws"], "insecure": insecure }).to_string();
+    let started = js_sys::Date::now();
+    let events = std::rc::Rc::new(RefCell::new(Vec::<serde_json::Value>::new()));
+    let legacy = std::rc::Rc::new(std::cell::Cell::new(false));
+    let show = move |events: &[serde_json::Value], status: &str| {
+        let body = serde_json::to_string_pretty(&events).unwrap_or_default();
+        tab.response.set(Some(RespState::Done(SendResponse {
+            status: 101,
+            status_text: status.into(),
+            headers: vec![("content-type".into(), "application/json".into())],
+            size: body.len() as u64,
+            body,
+            body_is_base64: false,
+            time_ms: (js_sys::Date::now() - started) as u64,
+            timings: None,
+        })));
+    };
+    let ws1 = ws.clone();
+    let on_open = Closure::<dyn FnMut()>::new(move || {
+        let _ = ws1.send_with_str(&hello);
+    });
+    let ws2 = ws.clone();
+    let send = move |ws: &web_sys::WebSocket, v: serde_json::Value| {
+        let _ = ws.send_with_str(&serde_json::json!({ "t": "msg", "text": v.to_string() }).to_string());
+    };
+    let on_msg = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |e: web_sys::MessageEvent| {
+        if tab.send_id.get_untracked() != my {
+            SUBS.with(|m| m.borrow_mut().remove(&tab.key));
+            return;
+        }
+        let Some(raw) = e.data().as_string() else { return };
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+        let end = |status: String| {
+            tab.sending.set(false);
+            store().log("info", format!("GraphQL subscription: {status}"), 0);
+            SUBS.with(|m| m.borrow_mut().remove(&tab.key));
+        };
+        match v["t"].as_str() {
+            Some("open") => {
+                legacy.set(v["headers"].as_array().into_iter().flatten().any(|h| h[0].as_str().is_some_and(|k| k.eq_ignore_ascii_case("sec-websocket-protocol")) && h[1] == "graphql-ws"));
+                send(&ws2, serde_json::json!({ "type": "connection_init", "payload": {} }));
+                show(&events.borrow(), "Connecting");
+            }
+            Some("msg") => {
+                let m: serde_json::Value = serde_json::from_str(v["text"].as_str().unwrap_or("")).unwrap_or_default();
+                match m["type"].as_str().unwrap_or("") {
+                    "connection_ack" => {
+                        send(&ws2, serde_json::json!({ "id": "1", "type": if legacy.get() { "start" } else { "subscribe" }, "payload": payload }));
+                        show(&events.borrow(), "Subscribed");
+                    }
+                    "ping" => send(&ws2, serde_json::json!({ "type": "pong" })),
+                    "next" | "data" => {
+                        events.borrow_mut().push(m["payload"].clone());
+                        show(&events.borrow(), &format!("Subscribed: {} events", events.borrow().len()));
+                    }
+                    "error" | "connection_error" => {
+                        events.borrow_mut().push(serde_json::json!({ "errors": m["payload"] }));
+                        show(&events.borrow(), "Error");
+                        end("error".into());
+                    }
+                    "complete" => {
+                        show(&events.borrow(), "Complete");
+                        end("complete".into());
+                    }
+                    _ => {}
+                }
+            }
+            Some("error") => {
+                tab.response.set(Some(RespState::Failed(v["msg"].as_str().unwrap_or("").to_string())));
+                end("could not connect".into());
+            }
+            Some("close") => {
+                show(&events.borrow(), &format!("Closed ({})", v["code"]));
+                end("closed by the server".into());
+            }
+            _ => {}
+        }
+    });
+    let on_close = Closure::<dyn FnMut()>::new(move || {
+        if tab.send_id.get_untracked() == my {
+            tab.sending.set(false);
+        }
+    });
+    ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
+    ws.set_onmessage(Some(on_msg.as_ref().unchecked_ref()));
+    ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+    SUBS.with(|m| m.borrow_mut().insert(tab.key, Sub { ws, _cbs: (on_open, on_msg, on_close) }));
+}
+
+/// Cancel: end the tab's subscription, if it has one.
+pub fn stop(key: u64) {
+    SUBS.with(|m| m.borrow_mut().remove(&key));
+}

@@ -27,6 +27,8 @@ fn paths(name: &str) -> &'static str {
         "pane-bottom" => r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 13h18"/>"#,
         "plus" => r#"<path d="M12 5v14M5 12h14"/>"#,
         "ws" => r#"<path d="M3 9c3-4 6-4 9 0s6 4 9 0M3 15c3-4 6-4 9 0s6 4 9 0"/>"#,
+        "grpc" => r#"<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M8 12h8M12 8v8"/>"#,
+        "mqtt" => r#"<circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>"#,
         "http" => r#"<path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/>"#,
         "updown" => r#"<path d="M8 20V4M4 8l4-4 4 4M16 4v16M12 16l4 4 4-4"/>"#,
         "env" => r#"<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/>"#,

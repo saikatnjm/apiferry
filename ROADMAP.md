@@ -34,7 +34,7 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 - [x] OpenAPI / Swagger **YAML**
 - [x] Insomnia v5 YAML, HAR files
 - [x] **Re-sync a collection from its spec link** (keeps your saved examples, adds new endpoints)
-- [ ] Apidog: import its Postman / OpenAPI export (documented how-to)
+- [x] Apidog: import its Postman / OpenAPI export (how-to: docs/from-apidog.md)
 - [x] cURL import (paste a `curl` command into the URL bar, like Postman)
 
 ## v0.3 — daily-driver parity with Postman
@@ -83,7 +83,25 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
       like the request (its headers, auth and variables), on first focus of the query editor or
       with Refresh schema; fields, arguments and `__typename` are suggested where the caret is
       (aliases, fragments, `... on Type` understood); Ctrl+Space shows all; no GraphQL library
-- [ ] gRPC and GraphQL subscriptions
+- [x] **gRPC requests** (New → gRPC): methods from server reflection or a pasted `.proto` (no
+      protobuf library: a small parser and the JSON mapping in `core/src/proto.rs`), example
+      messages, metadata, unary and all three streaming kinds, status, metadata and trailers;
+      the server makes the HTTP/2 call
+- [x] **MQTT requests** (New → MQTT, 3.1.1, mqtt:// and mqtts://): subscribe to topics on connect,
+      publish with QoS and retain, username and password; spoken by the server over the relay
+- [x] **GraphQL subscriptions**: a `subscription` query opens a WebSocket (graphql-transport-ws or
+      graphql-ws) and each event is added to the response; Cancel ends it
+- [x] Postman export keeps WebSocket, Socket.IO, MQTT and gRPC settings (an `_apiferry` field
+      Postman ignores), so they survive a round trip
+
+## v0.7 — outside the app
+- [x] **Command-line runner**: `apiferry-server run collection.json -e env.json` with Newman's
+      options (iterations, data files, folders, --bail, JSON report, exit codes); scripts run in
+      Node.js with the app's own sandbox when it is installed (docs/cli.md)
+- [x] **Monitors** (collection menu → Monitor): the server runs a collection every 5 minutes to
+      daily with an environment and keeps the last result; Run now
+- [x] **Packages** (`pm.require`): shared script code per workspace (workspace menu → Packages)
+- [x] **Vault** (`pm.vault`, `{{vault:name}}`): secrets kept in your browser only
 
 ## v0.5 — team features
 - [x] Teams and workspaces like Postman: a team has many workspaces, open to the team or private
@@ -119,6 +137,8 @@ Third pass (2026-12-11): JSON is always read through a `serde_json::Value` (`de:
 tagged enums (Auth, Body, ItemData, Event) are read by hand (`core/src/de.rs`), so each type has
 one reader instead of a text one plus serde's buffered "Content" one: 597 → 561 KB Brotli.
 Socket.IO requests +4 KB, GraphQL autocomplete +8 KB: 569 KB Brotli (791 KB gzipped).
+Sign-in methods, gRPC, MQTT, subscriptions, vault, packages and monitors +30 KB: 599 KB Brotli
+(833 KB gzipped). The budget is now full: the next feature has to pay for itself.
 
 1. **History and activity (done).** A `versions` table filled where documents are saved. Edits by
    the same person within 10 minutes fold into one version; at most 50 versions per document.
@@ -149,12 +169,14 @@ stays the same across restarts, is kept in `setup-code.txt` and shown by
    Argon2 hashing, 30-day idle session expiry, admin-created accounts.
 2. **Invite links and add-by-email (done).** A link with a role, expiry and use count, or an
    account made from an email with a temporary password the person must replace at first sign-in.
-3. **Single sign-on via OpenID Connect (v0.3).** One generic OIDC integration covers Google
+3. **Single sign-on via OpenID Connect (done).** One generic OIDC integration covers Google
    Workspace, Microsoft Entra ID / Office 365, Keycloak, Authentik, Okta. Restrict to your
    company domain (e.g. only `@company.com`). Note: Google and Microsoft require the server to be
    reachable at an HTTPS domain for the login redirect, so SSO is for servers with a domain;
    plain-LAN servers keep using email + password.
-4. **Later:** API tokens for CI, optional TOTP 2FA, LDAP for older Active Directory setups.
+4. **Done (2026-12-11):** single sign-on (OIDC, PKCE), two-step codes (TOTP, RFC 6238) and
+   LDAP / Active Directory sign-in, all in Settings → Sign-in methods (docs/sign-in.md).
+   API tokens for CI were already there.
 
 ## Performance budget (measured with `scripts/bench.py`)
 | Metric | Budget | v0.1 |
@@ -163,4 +185,4 @@ stays the same across restarts, is kept in `setup-code.txt` and shown by
 | Server RAM idle | < 20 MB | 9 MB |
 | Save → teammate sees it (p95) | < 10 ms | 3.3 ms |
 | Open 5,000-request workspace | < 150 ms | 64 ms |
-| Web UI download (WebAssembly, Brotli, as the server sends it) | < 600 KB | 460 KB gzip at v0.1; now 569 KB (791 KB gzip) |
+| Web UI download (WebAssembly, Brotli, as the server sends it) | < 600 KB | 460 KB gzip at v0.1; now 599 KB (833 KB gzip) |

@@ -17,10 +17,11 @@ use wasm_bindgen::JsCast;
 
 pub const METHOD: &str = "WS";
 pub const SIO: &str = "SIO";
+pub const MQTT: &str = "MQTT";
 
-/// A WebSocket or Socket.IO request (no HTTP send, no runner).
+/// A WebSocket, Socket.IO or MQTT request (no HTTP send, no runner).
 pub fn is_socket(method: &str) -> bool {
-    method == METHOD || method == SIO
+    method == METHOD || method == SIO || method == MQTT
 }
 const MAX_LOG: usize = 2000;
 
@@ -76,7 +77,7 @@ fn push_event(tab: Tab, dir: Dir, event: String, text: String, binary: bool) {
     });
 }
 
-fn relay_url() -> String {
+pub(crate) fn relay_url() -> String {
     crate::api::ws_url().trim_end_matches("/ws").to_string() + "/ws-relay"
 }
 
@@ -101,7 +102,10 @@ pub fn connect(tab: Tab) {
     // URL, params and headers resolved the way an HTTP request's are (no auth: as in Postman)
     let built = resolve::build_request(&RequestData { body: Body::None, ..draft.clone() }, &Auth::None, &vars);
     let is_sio = draft.method == SIO;
-    let (url, ns) = if is_sio {
+    let mqtt = draft.method == MQTT;
+    let (url, ns) = if mqtt {
+        (built.url.clone(), None)
+    } else if is_sio {
         match socketio::handshake_url(&built.url, &draft.settings.sio_path) {
             Ok((u, ns)) => (u, Some(ns)),
             Err(e) => return s.error(&e),
@@ -109,7 +113,10 @@ pub fn connect(tab: Tab) {
     } else {
         (built.url.replacen("http://", "ws://", 1).replacen("https://", "wss://", 1), None)
     };
-    if !(url.starts_with("ws://") || url.starts_with("wss://")) {
+    if mqtt && !(url.starts_with("mqtt://") || url.starts_with("mqtts://")) {
+        return s.error("An MQTT broker URL starts with mqtt:// or mqtts://");
+    }
+    if !mqtt && !(url.starts_with("ws://") || url.starts_with("wss://")) {
         return s.error("A WebSocket URL starts with ws:// or wss://");
     }
     let shown = if is_sio { built.url.clone() } else { url.clone() };
@@ -121,7 +128,11 @@ pub fn connect(tab: Tab) {
     };
     tab.ws_state.set(1);
     push(tab, Dir::Info, format!("Connecting to {shown}"), false);
-    let hello = serde_json::json!({ "token": token, "url": url, "headers": headers, "protocols": protocols, "insecure": insecure }).to_string();
+    let st = &draft.settings;
+    let hello = serde_json::json!({ "token": token, "url": url, "headers": headers, "protocols": protocols, "insecure": insecure,
+        "client_id": vars.apply(&st.mqtt_client), "username": vars.apply(&st.mqtt_user), "password": vars.apply(&st.mqtt_pass) }).to_string();
+    let subs: Vec<String> = st.mqtt_subs.lines().map(|l| vars.apply(l.trim())).filter(|l| !l.is_empty()).collect();
+    let qos = st.mqtt_qos;
     let ws2 = ws.clone();
     let on_open = Closure::<dyn FnMut()>::new(move || {
         let _ = ws2.send_with_str(&hello);
@@ -138,10 +149,19 @@ pub fn connect(tab: Tab) {
                 if ns2.is_none() {
                     tab.ws_state.set(2);
                 }
+                if mqtt {
+                    push(tab, Dir::Info, format!("Connected to {target}"), false);
+                    for t in &subs {
+                        let _ = ws3.send_with_str(&serde_json::json!({ "t": "sub", "topic": t, "qos": qos }).to_string());
+                    }
+                    return;
+                }
                 let hs: Vec<String> = v["headers"].as_array().into_iter().flatten().filter_map(|h| Some(format!("{}: {}", h[0].as_str()?, h[1].as_str()?))).collect();
                 push(tab, Dir::Info, format!("Connected to {target}\n\nHandshake details ({}):\n{}", v["status"], hs.join("\n")), false);
             }
             Some("msg") if ns2.is_some() => on_sio(tab, &ws3, &str_of("text")),
+            Some("msg") if mqtt => push_event(tab, Dir::Received, str_of("topic"), str_of("text"), false),
+            Some("info") => push(tab, Dir::Info, str_of("msg"), false),
             Some("msg") => push(tab, Dir::Received, str_of("text"), false),
             Some("bin") => push(tab, Dir::Received, str_of("b64"), true),
             Some("close") => {
@@ -242,8 +262,11 @@ pub fn send_message(tab: Tab) {
     if text.is_empty() {
         return;
     }
-    let (event, ack, json) = tab.draft.with_untracked(|d| (d.settings.sio_event.trim().to_string(), d.settings.sio_ack, matches!(&d.body, Body::Raw { lang, .. } if lang == "json")));
-    let event = if event.is_empty() { "message".to_string() } else { event };
+    let (event, ack, json, mqtt) = tab.draft.with_untracked(|d| (d.settings.sio_event.trim().to_string(), d.settings.sio_ack, matches!(&d.body, Body::Raw { lang, .. } if lang == "json"), (d.method == MQTT).then(|| (d.settings.mqtt_qos, d.settings.mqtt_retain))));
+    if mqtt.is_some() && event.is_empty() {
+        return s.error("Enter the topic to publish to");
+    }
+    let event = if event.is_empty() { "message".to_string() } else { s.vars_for(&tab).apply(&event) };
     let mut label = String::new();
     let sent = CONNS.with(|m| {
         let m = m.borrow();
@@ -268,7 +291,13 @@ pub fn send_message(tab: Tab) {
                 label = match id { Some(i) => format!("{event} (ack {i})"), None => event.clone() };
                 relay_send(&c.ws, &socketio::event(ns, id, &event, &[arg]))
             }
-            None => relay_send(&c.ws, &text),
+            None => match mqtt {
+                Some((qos, retain)) => {
+                    label = event.clone();
+                    c.ws.send_with_str(&serde_json::json!({ "t": "msg", "topic": event, "text": text, "qos": qos, "retain": retain }).to_string()).is_ok()
+                }
+                None => relay_send(&c.ws, &text),
+            },
         })
     });
     if sent == Some(true) && tab.ws_state.get_untracked() == 2 {
@@ -296,6 +325,25 @@ fn pretty(t: &str) -> String {
     }
 }
 
+/// Name, comments, changelog and Save: the head of a WebSocket, Socket.IO, MQTT or gRPC request.
+#[component]
+pub fn ReqHead(tab: Tab) -> impl IntoView {
+    let s = store();
+    let editable = Memo::new(move |_| s.can_edit_item(tab.item_id.get().as_deref()));
+    view! {
+            <div class="req-head">
+                <div class="crumbs"><span class="crumb current">{move || tab.name.get()}</span></div>
+                <div class="head-actions">
+                    {crate::collab::comments_button(s, move || tab.item_id.get())}
+                    {crate::collab::changelog_button(s, move || tab.item_id.get())}
+                    <button class="btn save" disabled=move || !editable.get() on:click=ev_fn(leptos::ev::click, move |_| s.save(tab, false))>
+                        <span class="ico">{icon("save")}</span>"Save"
+                    </button>
+                </div>
+            </div>
+    }
+}
+
 #[component]
 pub fn WsView(tab: Tab) -> impl IntoView {
     let s = store();
@@ -306,7 +354,10 @@ pub fn WsView(tab: Tab) -> impl IntoView {
     let filter = RwSignal::new(String::new());
     let open_row = RwSignal::new(None::<usize>);
     let state = tab.ws_state;
-    let sio = draft.with_untracked(|d| d.method == SIO);
+    let kind = draft.with_untracked(|d| d.method.clone());
+    let sio = kind == SIO;
+    let mqtt = kind == MQTT;
+    let named = sio || mqtt;
     let set_url = move |url: String| draft.update(|d| {
         d.params = params_from_url(&url, &d.params);
         d.url = url;
@@ -332,19 +383,10 @@ pub fn WsView(tab: Tab) -> impl IntoView {
     });
     view! {
         <div class="request ws-request">
-            <div class="req-head">
-                <div class="crumbs"><span class="crumb current">{move || tab.name.get()}</span></div>
-                <div class="head-actions">
-                    {crate::collab::comments_button(s, move || tab.item_id.get())}
-                    {crate::collab::changelog_button(s, move || tab.item_id.get())}
-                    <button class="btn save" disabled=readonly on:click=ev_fn(leptos::ev::click, move |_| s.save(tab, false))>
-                        <span class="ico">{icon("save")}</span>"Save"
-                    </button>
-                </div>
-            </div>
+            <crate::wsreq::ReqHead tab=tab />
             <div class="url-bar">
-                <span class="method m-other ws-badge" title=if sio { "Socket.IO request" } else { "WebSocket request" }>{if sio { "SIO" } else { "WS" }}</span>
-                <input class="url ws-url" spellcheck="false" placeholder=if sio { "Enter URL (http://localhost:3000/namespace)" } else { "Enter URL (ws:// or wss://)" } disabled=rx(move || state.get() != 0)
+                <span class="method m-other ws-badge" title=if mqtt { "MQTT request" } else if sio { "Socket.IO request" } else { "WebSocket request" }>{if mqtt { "MQTT" } else if sio { "SIO" } else { "WS" }}</span>
+                <input class="url ws-url" spellcheck="false" placeholder=if mqtt { "Enter broker URL (mqtt://localhost:1883 or mqtts://)" } else if sio { "Enter URL (http://localhost:3000/namespace)" } else { "Enter URL (ws:// or wss://)" } disabled=rx(move || state.get() != 0)
                     prop:value=rx(move || draft.with(|d| d.url.clone())) on:input=ev_fn(leptos::ev::input, move |ev| set_url(event_target_value(&ev))) on:keydown=ev_fn(leptos::ev::keydown, on_key) />
                 <button class="btn send" class:cancel=rx(move || state.get() != 0)
                     on:click=ev_fn(leptos::ev::click, move |_| if state.get_untracked() == 0 { connect(tab) } else { close(tab) })>
@@ -352,7 +394,8 @@ pub fn WsView(tab: Tab) -> impl IntoView {
                 </button>
             </div>
             <div class="subtabs">
-                {[("message", "Message"), ("params", "Params"), ("headers", "Headers"), ("settings", "Settings")].into_iter().filter(move |(id, _)| sio || *id != "settings").map(|(id, label)| view! {
+                {[("message", "Message"), ("topics", "Topics"), ("params", "Params"), ("headers", "Headers"), ("settings", "Settings")].into_iter()
+                    .filter(move |(id, _)| match *id { "settings" => named, "topics" => mqtt, "params" | "headers" => !mqtt, _ => true }).map(|(id, label)| view! {
                     <button class="subtab" class:active=rx(move || section.get() == id) on:click=ev_fn(leptos::ev::click, move |_| section.set(id))>{label}
                         {move || { let n = draft.with(|d| match id { "params" => d.params.iter().filter(|p| p.enabled && !p.key.is_empty()).count(), "headers" => d.headers.iter().filter(|p| p.enabled && !p.key.is_empty()).count(), _ => 0 }); (n > 0).then(|| view! { <sup class="count">{n}</sup> }) }}
                     </button>
@@ -360,6 +403,37 @@ pub fn WsView(tab: Tab) -> impl IntoView {
             </div>
             <div class="section ws-section">
                 {move || match section.get() {
+                    "topics" => view! {
+                        <div class="ws-settings">
+                            <label class="field"><span>"Subscribe to"</span>
+                                <textarea class="mqtt-subs" rows="4" spellcheck="false" placeholder="sensors/+/temperature\nalerts/#" disabled=readonly() prop:value=rx(move || draft.with(|d| d.settings.mqtt_subs.clone()))
+                                    on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); draft.update(|d| d.settings.mqtt_subs = v) })></textarea>
+                            </label>
+                            <p class="muted small">"One topic per line, subscribed to when you connect. + matches one level, # the rest."</p>
+                        </div>
+                    }.into_any(),
+                    "settings" if mqtt => {
+                        let text = move |label: &'static str, ph: &'static str, ty: &'static str, get: fn(&ReqSettings) -> String, set: fn(&mut ReqSettings, String)| view! {
+                            <label class="field"><span>{label}</span>
+                                <input type=ty placeholder=ph spellcheck="false" disabled=readonly() prop:value=rx(move || draft.with(|d| get(&d.settings)))
+                                    on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); draft.update(|d| set(&mut d.settings, v)) }) />
+                            </label>
+                        };
+                        view! {
+                            <div class="ws-settings">
+                                {text("Client ID", "apiferry-(random)", "text", |s| s.mqtt_client.clone(), |s, v| s.mqtt_client = v)}
+                                {text("Username", "", "text", |s| s.mqtt_user.clone(), |s, v| s.mqtt_user = v)}
+                                {text("Password", "", "password", |s| s.mqtt_pass.clone(), |s, v| s.mqtt_pass = v)}
+                                <label class="field"><span>"QoS"</span>
+                                    <select disabled=readonly() prop:value=rx(move || draft.with(|d| d.settings.mqtt_qos.to_string()))
+                                        on:change=ev_fn(leptos::ev::change, move |ev| { let v = event_target_value(&ev).parse().unwrap_or(0); draft.update(|d| d.settings.mqtt_qos = v) })>
+                                        <option value="0">"0: at most once"</option><option value="1">"1: at least once"</option><option value="2">"2: exactly once"</option>
+                                    </select>
+                                </label>
+                                <p class="muted small">"MQTT 3.1.1. Username and password may use {{variables}}. QoS applies to subscriptions and to what you publish."</p>
+                            </div>
+                        }.into_any()
+                    }
                     "settings" => view! {
                         <div class="ws-settings">
                             <label class="field"><span>"Handshake path"</span>
@@ -382,6 +456,14 @@ pub fn WsView(tab: Tab) -> impl IntoView {
                                     <option value="text">"Text"</option>
                                     <option value="json">"JSON"</option>
                                 </select>
+                                <When when=rx(move || mqtt)>
+                                    <input class="sio-event" placeholder="Topic" title="Topic to publish to" disabled=readonly() prop:value=rx(move || draft.with(|d| d.settings.sio_event.clone()))
+                                        on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); draft.update(|d| d.settings.sio_event = v) }) />
+                                    <label class="sio-ack small" title="The broker keeps the last retained message for new subscribers">
+                                        <input type="checkbox" disabled=readonly() prop:checked=rx(move || draft.with(|d| d.settings.mqtt_retain))
+                                            on:change=ev_fn(leptos::ev::change, move |ev| { let v = event_target_checked(&ev); draft.update(|d| d.settings.mqtt_retain = v) }) />"Retain"
+                                    </label>
+                                </When>
                                 <When when=rx(move || sio)>
                                     <input class="sio-event" placeholder="message" title="Event name" disabled=readonly() prop:value=rx(move || draft.with(|d| d.settings.sio_event.clone()))
                                         on:input=ev_fn(leptos::ev::input, move |ev| { let v = event_target_value(&ev); draft.update(|d| d.settings.sio_event = v) }) />

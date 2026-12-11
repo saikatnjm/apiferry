@@ -270,7 +270,9 @@ fn request(v: &Value) -> RequestData {
         test_script: String::new(),
         captures: vec![],
         examples: vec![],
-        settings: ReqSettings::default(),
+        // what Postman's format has no place for (WebSocket, Socket.IO, MQTT, gRPC settings),
+        // kept by Apiferry's own export
+        settings: v.get("_apiferry").and_then(|x| serde_json::from_value(x["settings"].clone()).ok()).unwrap_or_default(),
     }
 }
 
@@ -485,6 +487,9 @@ fn item_out(it: &Item, all: &[Item]) -> Value {
             if !r.description.is_empty() {
                 req["description"] = json!(r.description);
             }
+            if !r.settings.is_default() {
+                req["_apiferry"] = json!({ "settings": r.settings });
+            }
             let responses: Vec<Value> = r
                 .examples
                 .iter()
@@ -612,5 +617,19 @@ mod tests {
     fn imports_environment() {
         let r = import_any(r#"{"name":"Dev","values":[{"key":"base","value":"http://x","enabled":true}],"_postman_variable_scope":"environment"}"#).unwrap();
         assert_eq!(r.environments[0].variables[0].value, "http://x");
+    }
+
+    #[test]
+    fn socket_settings_survive() {
+        let mut settings = ReqSettings::default();
+        settings.grpc_method = "shop.v1.Shop/Get".into();
+        settings.grpc_proto = "syntax = \"proto3\";".into();
+        let req = RequestData { method: "GRPC".into(), url: "localhost:50051".into(), settings, ..Default::default() };
+        let it = Item { id: "i".into(), collection_id: "c".into(), parent_id: None, name: "G".into(), sort: 0.0, data: ItemData::Request(req.clone()), rev: 0, updated_by: String::new(), updated_at: 0 };
+        let col = json!({ "info": { "name": "C", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" }, "item": [item_out(&it, &[it.clone()])] });
+        let back = import_any(&col.to_string()).unwrap();
+        let ItemData::Request(r) = &back.collections[0].items[0].data else { panic!() };
+        assert_eq!(r.method, "GRPC");
+        assert_eq!(r.settings, req.settings);
     }
 }

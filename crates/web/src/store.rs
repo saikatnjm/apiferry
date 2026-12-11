@@ -202,6 +202,12 @@ pub enum Modal {
     Cookies,
     /// Global variables (pm.globals).
     Globals,
+    /// The vault (pm.vault): secrets kept in this browser.
+    Vault,
+    /// pm.require packages of the workspace.
+    Packages,
+    /// A collection's monitor (scheduled runs on the server).
+    Monitor { id: String },
     /// One version from a Changelog or the Activity feed: what changed, and Restore.
     Version { id: i64 },
     CollectionRoles { id: String },
@@ -644,6 +650,15 @@ impl Store {
     pub fn globals(&self) -> Vec<KV> {
         let Some(w) = self.workspace_id.get_untracked() else { return vec![] };
         ls_get(&format!("af.globals.{w}")).and_then(|t| apiferry_core::de::from_json(&t).ok()).unwrap_or_default()
+    }
+
+    /// The vault (pm.vault, {{vault:key}}): secrets kept only in this browser, never sent to the server.
+    pub fn vault(&self) -> Vec<KV> {
+        ls_get("af.vault").and_then(|t| apiferry_core::de::from_json(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn set_vault(&self, list: &[KV]) {
+        ls_set("af.vault", &serde_json::to_string(list).unwrap_or_default());
     }
 
     pub fn set_globals(&self, list: &[KV]) {
@@ -1800,6 +1815,9 @@ impl Store {
         for g in untrack(|| self.globals()).iter().filter(|g| g.enabled && !g.key.is_empty()) {
             v.set_default(&g.key, &g.value);
         }
+        for g in self.vault().iter().filter(|g| g.enabled && !g.key.is_empty()) {
+            v.set(&format!("vault:{}", g.key), &g.value);
+        }
         v
     }
 
@@ -1808,6 +1826,12 @@ impl Store {
     pub fn send(&self, tab: Tab) {
         if tab.draft.with_untracked(|d| crate::wsreq::is_socket(&d.method)) {
             return crate::wsreq::primary(tab);
+        }
+        if tab.draft.with_untracked(|d| d.method == crate::grpcreq::METHOD) {
+            return crate::grpcreq::primary(tab);
+        }
+        if !tab.sending.get_untracked() && tab.draft.with_untracked(crate::graphql::is_subscription) {
+            return crate::graphql::subscribe(tab);
         }
         if tab.sending.get_untracked() {
             return;
@@ -1824,7 +1848,7 @@ impl Store {
     }
 
     /// The auth a request is sent with: its own, or inherited from its folders and collection.
-    fn auth_for(&self, item_id: Option<&str>, draft: &RequestData) -> Auth {
+    pub(crate) fn auth_for(&self, item_id: Option<&str>, draft: &RequestData) -> Auth {
         match item_id.and_then(|id| self.item(id)) {
             Some(it) => match self.collection(&it.collection_id) {
                 Some(col) => {
@@ -1863,6 +1887,7 @@ impl Store {
             globals: kv_map(&self.globals()),
             local: local.clone(),
             data: data.clone(),
+            vault: kv_map(&self.vault()),
         }
     }
 
@@ -2179,6 +2204,11 @@ impl Store {
         use crate::scripts::merge_into;
         if ch.is_empty() {
             return;
+        }
+        if !ch.vault.is_empty() {
+            let mut g = self.vault();
+            merge_into(&mut g, &ch.vault);
+            self.set_vault(&g);
         }
         if !ch.globals.is_empty() {
             let mut g = self.globals();

@@ -534,8 +534,8 @@ page("install.html", "Install Apiferry — desktop app, browser and server",
           <p>Want it running in the background and starting by itself after a reboot? Add <code>--service</code> (needs systemd, which Ubuntu, Mint, Debian and Fedora have):</p>
           <pre class="cmd">curl -fsSL [[SITE_URL]]install.sh | sh -s -- --service</pre></li>
         <li><h3>Start it</h3><pre class="cmd">apiferry-server</pre><p>It prints a local address, a <b>team address</b> to share, and a one-time <b>setup code</b>.</p></li>
-        <li><h3>Create the admin account</h3><p>Open the address (<code>http://localhost:8080</code> on the server PC). A new server shows <b>Create the admin account</b>: enter your name, email, a password and the <b>setup code</b>. That account is the admin. With <code>--service</code> the code is in the log, not on screen:</p>
-          <pre class="cmd">journalctl --user -u apiferry | grep "Setup code"</pre>
+        <li><h3>Create the admin account</h3><p>On the server PC, open <code>http://localhost:8080</code>. A new server shows <b>Create the admin account</b>: enter your name, email and a password. That account is the admin. No setup code is needed on the server PC itself. Creating it from another computer asks for the <b>setup code</b>; to see it on the server PC, run:</p>
+          <pre class="cmd">apiferry-server --setup-code</pre>
           <p class="small">It asks you to <b>sign in</b> instead? Then this server already has accounts, for example from an earlier install, whose data is kept on update. Sign in with that admin account, or see <a href="#first-signin">First sign-in</a>.</p></li>
       </ol>'''),
          ("mac", "macOS", '''<ol class="steps">
@@ -554,7 +554,7 @@ page("install.html", "Install Apiferry — desktop app, browser and server",
          ("docker", "Docker", '''<ol class="steps">
         <li><h3>Build and run</h3><p>From a clone of the repository:</p>
           <pre class="cmd">git clone [[REPO]].git &amp;&amp; cd apiferry &amp;&amp; docker compose up -d</pre></li>
-        <li><h3>Get the setup code</h3><pre class="cmd">docker compose logs | grep "Setup code"</pre></li>
+        <li><h3>Get the setup code</h3><pre class="cmd">docker compose exec apiferry apiferry-server --setup-code</pre><p>It is also in <code>setup-code.txt</code> in the data folder until the admin account exists.</p></li>
         <li><h3>Create the admin account</h3><p>Open <code>http://&lt;server&gt;:8080</code>. Data lives in the Docker volume <code>apiferry_apiferry-data</code>.</p></li>
       </ol>''')]) + '''
     </div>
@@ -631,7 +631,7 @@ page("connect.html", "Connect to an Apiferry server — office network, internet
     ''' + head("desktop app", "2 · Connect the desktop app") + '''
     <div class="card rv"><ol class="steps">
       <li><h3>Enter the server URL</h3><p>On first start, the app asks for the <b>Server URL</b>. Paste the team address, e.g. <code>http://192.168.1.20:8080</code> or <code>https://api.yourcompany.com</code>, and click <b>Connect</b>.</p></li>
-      <li><h3>Sign in, or create the first account</h3><p>On a brand-new server you'll see <b>Create the admin account</b>. Enter the <b>setup code</b> from the server console. Otherwise, sign in with the account your admin created or the one you made from an invite link.</p></li>
+      <li><h3>Sign in, or create the first account</h3><p>On a brand-new server you'll see <b>Create the admin account</b>. On the server PC itself no code is needed; from another computer, enter the <b>setup code</b> (on the server PC: <code>apiferry-server --setup-code</code>). Otherwise, sign in with the account your admin created or the one you made from an invite link.</p></li>
       <li><h3>Work</h3><p>Requests are sent <b>from your own PC</b>, so <code>localhost</code> and internal APIs work. The status bar shows "Requests sent from this PC".</p></li>
     </ol>
     <p class="small">Switching servers: user menu → <b>Sign out</b>, then enter the new URL.</p></div>
@@ -694,7 +694,7 @@ page("connect.html", "Connect to an Apiferry server — office network, internet
     <details class="rv"><summary>It works on the server PC but not from other PCs</summary><p>Almost always the firewall, or the server PC's network set to "Public" on Windows. Also check that both PCs are on the same network (guest Wi-Fi is often isolated).</p></details>
     <details class="rv"><summary>The team address changed after a reboot</summary><p>Reserve a fixed IP for the server PC in your router, or use Tailscale or Cloudflare Tunnel, which give a name that never changes.</p></details>
     <details class="rv"><summary>My request to <code>localhost</code> fails in the browser</summary><p>In the browser, requests are sent by the server, so <code>localhost</code> is the server PC. Use the desktop app, or your PC's IP address.</p></details>
-    <details class="rv"><summary>I lost the setup code</summary><p>It's printed every time the server starts until the first account exists. Restart the server and look at its output (<code>journalctl --user -u apiferry</code> if you used <code>--service</code>, <code>docker compose logs</code> for Docker).</p></details>
+    <details class="rv"><summary>I lost the setup code</summary><p>On the server PC, run <code>apiferry-server --setup-code</code>, or open <code>setup-code.txt</code> in the server's data folder. Easier still: open Apiferry on the server PC as <code>http://localhost:8080</code>, where no code is needed. The code stays the same until the admin account exists.</p></details>
     <details class="rv"><summary>An empty server after starting it from another folder</summary><p>Older versions kept data in <code>apiferry-data</code> inside whichever folder you started from. Now there's one fixed folder per user (see the <code>data:</code> line). If <code>./apiferry-data</code> exists where you start it, that's still used. Or pass <code>--data</code> with the folder you want.</p></details>
     <details class="rv"><summary>It asks me to sign in, but I never made an account</summary><p>This server already has accounts (an earlier install or a test; updating keeps the data), so it doesn't offer <b>Create the admin account</b>. Ask whoever set it up, or, if it is yours and holds nothing you need: stop the server, move <code>apiferry.db*</code> out of its data folder, start it again and use the new setup code. <a href="install.html#first-signin">First sign-in →</a></p></details>
     <details class="rv"><summary>I forgot my password</summary><p>An admin can reset it from <b>Users (admin)</b>. Signed in already? User menu (your initial, top right) → <b>Account</b>; changing it also signs out your other devices.</p></details>

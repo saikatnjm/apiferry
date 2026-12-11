@@ -10,12 +10,17 @@ mod audit;
 mod comments;
 mod db;
 mod fork;
+mod grpc;
 mod resync;
 mod roles;
+pub mod runner;
 mod share;
 mod mock;
+mod monitors;
+mod mqtt;
 mod history;
 mod mcp;
+mod signin;
 mod ws;
 mod wsrelay;
 
@@ -252,6 +257,11 @@ async fn shutdown_signal() {
 
 /// The server as the `apiferry-server` command runs it.
 pub async fn run_cli() {
+    // `apiferry-server run collection.json`: the command-line runner (Newman's job)
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("run") {
+        std::process::exit(runner::cli(&args[1..]).await);
+    }
     let cfg = config();
     if cfg.local {
         return run_local_cli(cfg.data).await;
@@ -293,6 +303,7 @@ pub async fn run_cli() {
         notice_posts: Default::default(),
     });
     tokio::spawn(audit::writer(state.clone(), audit_rx));
+    tokio::spawn(monitors::scheduler(state.clone()));
     let setup_code = state.setup_code.lock().ok().and_then(|c| c.clone());
     let team_url = state.team_url.clone();
     let app = router(state);
@@ -332,12 +343,21 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/auth/register", post(api::register))
         .route("/auth/login", post(api::login))
         .route("/auth/logout", post(api::logout))
+        .route("/sso/exchange", post(signin::exchange))
         .route("/auth/password", post(api::change_password))
         .route("/invite/{token}", get(api::invite_info).post(api::accept_invite))
         .layer(axum::extract::DefaultBodyLimit::max(16 * 1024));
     let api = Router::new()
         .merge(auth)
         .route("/info", get(api::server_info))
+        .route("/sso/start", get(signin::start))
+        .route("/sso/callback", get(signin::callback))
+        .route("/admin/signin", get(signin::get_settings).put(signin::put_settings))
+        .route("/admin/users/{id}/2fa", axum::routing::delete(api::admin_reset_2fa))
+        .route("/me/2fa", get(signin::totp_status))
+        .route("/me/2fa/setup", post(signin::totp_setup))
+        .route("/me/2fa/enable", post(signin::totp_enable))
+        .route("/me/2fa/disable", post(signin::totp_disable))
         .route("/me", get(api::me).put(api::update_me))
         .route("/admin/users", get(api::admin_users).post(api::admin_create_user))
         .route("/admin/users/{id}", put(api::admin_update_user).delete(api::admin_delete_user))
@@ -352,6 +372,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/workspaces/{wid}/members", get(api::workspace_members).post(api::add_workspace_member))
         .route("/workspaces/{wid}/members/{uid}", put(api::set_workspace_member).delete(api::remove_workspace_member))
         .route("/workspaces/{wid}/snapshot", get(api::snapshot))
+        .route("/workspaces/{wid}/packages", get(api::list_packages))
+        .route("/workspaces/{wid}/packages/{name}", put(api::put_package).delete(api::delete_package))
         .route("/workspaces/{wid}/collections", post(api::create_collection))
         .route("/workspaces/{wid}/environments", post(api::create_env))
         .route("/workspaces/{wid}/import", post(api::import))
@@ -363,6 +385,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/collections/{id}", put(api::update_collection).delete(api::delete_collection))
         .route("/collections/{id}/duplicate", post(api::duplicate_collection))
         .route("/collections/{id}/export", get(api::export_collection))
+        .route("/collections/{id}/monitor", get(monitors::get).put(monitors::put).delete(monitors::delete))
+        .route("/collections/{id}/monitor/run", post(monitors::run))
         .route("/collections/{id}/items", post(api::create_item))
         .route("/items/{id}", put(api::update_item).delete(api::delete_item))
         .route("/items/{id}/duplicate", post(api::duplicate_item))
@@ -391,6 +415,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/teams/{tid}/invites", get(api::list_invites).post(api::create_invite))
         .route("/invites/{id}", axum::routing::delete(api::delete_invite))
         .route("/send", post(api::send))
+        .route("/grpc/methods", post(grpc::methods))
+        .route("/grpc/call", post(grpc::call))
         .route("/ws", get(ws::handler))
         .route("/ws-relay", get(wsrelay::handler))
         .fallback(|| async { api::ApiError::new(StatusCode::NOT_FOUND, "No such API endpoint") });

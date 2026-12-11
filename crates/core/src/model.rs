@@ -215,6 +215,30 @@ pub struct ReqSettings {
     /// Socket.IO requests: ask the server to acknowledge sent events.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sio_ack: bool,
+    /// MQTT requests: topics to subscribe to on connect, one per line. (The topic messages are
+    /// published to is `sio_event`.)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mqtt_subs: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mqtt_client: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mqtt_user: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mqtt_pass: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mqtt_qos: u8,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mqtt_retain: bool,
+    /// gRPC requests: "package.Service/Method" and the service definition (.proto text;
+    /// empty: ask the server through reflection).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grpc_method: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grpc_proto: String,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 impl ReqSettings {

@@ -140,7 +140,7 @@ impl Runner {
                         i += 1;
                         continue;
                     };
-                    if crate::wsreq::is_socket(&draft.method) {
+                    if crate::wsreq::is_socket(&draft.method) || draft.method == crate::grpcreq::METHOD {
                         i += 1;
                         continue;
                     }

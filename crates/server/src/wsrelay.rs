@@ -32,7 +32,7 @@ async fn say(tx: &mut futures_util::stream::SplitSink<WebSocket, AMsg>, v: Value
 
 /// TLS for wss://: the usual roots, or no check at all when SSL verification is off.
 #[allow(deprecated)] // the ring provider, as reqwest uses: no post-quantum key exchange yet
-fn tls(insecure: bool) -> Arc<rustls::ClientConfig> {
+pub(crate) fn tls(insecure: bool) -> Arc<rustls::ClientConfig> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let b = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().expect("TLS versions");
     let cfg = if insecure {
@@ -72,6 +72,9 @@ async fn run(socket: WebSocket, st: Arc<AppState>) {
         return;
     }
     let url = first["url"].as_str().unwrap_or("").trim().to_string();
+    if crate::mqtt::is_mqtt(&url) {
+        return crate::mqtt::run(&mut tx, &mut rx, &first).await;
+    }
     let mut req = match url.as_str().into_client_request() {
         Ok(r) => r,
         Err(e) => {

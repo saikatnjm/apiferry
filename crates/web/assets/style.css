@@ -619,10 +619,15 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
 .pane-switch { font-size: 15px; display: inline-flex; align-items: center; }
 ::-webkit-scrollbar-corner { background: transparent; }
 /* desktop: this computer / team servers */
-.local-choice { margin: 4px 0 14px; text-align: center; }
+.local-choice, .sso-choice { margin: 4px 0 14px; text-align: center; }
+.sso-choice .wide { display: block; width: 100%; padding: 10px; font-size: 14px; text-decoration: none; box-sizing: border-box; }
+.sso-choice .or { display: flex; align-items: center; gap: 8px; margin: 14px 0 2px; color: var(--muted, #888); font-size: 12px; }
+.otp { width: 9em; letter-spacing: 2px; }
+.otp-key { font-size: 14px; letter-spacing: 1px; user-select: all; }
+.setting .wide-in { width: 320px; max-width: 50vw; }
 .local-choice .wide { width: 100%; padding: 10px; font-size: 14px; }
 .local-choice .or { display: flex; align-items: center; gap: 8px; margin: 14px 0 2px; color: var(--muted, #888); font-size: 12px; }
-.local-choice .or::before, .local-choice .or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.local-choice .or::before, .local-choice .or::after, .sso-choice .or::before, .sso-choice .or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 .conn-btn { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .conn-menu { min-width: 260px; }
 .conn-row { display: flex; align-items: center; }
@@ -758,3 +763,9 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
 .ws-msg.err .ws-arrow, .ws-msg.err .ws-text { color: var(--bad); }
 .ws-full { margin: 0; padding: 8px 12px 10px 40px; white-space: pre-wrap; word-break: break-all; font-size: 12.5px; background: var(--raise); }
 .center { text-align: center; }
+.grpc-method { max-width: 300px; }
+.grpc-msgs { padding: 0 12px 12px; overflow: auto; }
+.mqtt-subs { width: 100%; font-family: var(--mono, monospace); }
+.pkg-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.pkg-code { height: 240px; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 6px; margin: 8px 0; overflow: hidden; }
+.monitor-log { max-height: 260px; overflow: auto; }

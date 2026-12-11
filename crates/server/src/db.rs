@@ -117,7 +117,20 @@ const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS notice_reads(
        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-       last_read INTEGER NOT NULL, PRIMARY KEY(workspace_id, user_id));";
+       last_read INTEGER NOT NULL, PRIMARY KEY(workspace_id, user_id));
+    CREATE TABLE IF NOT EXISTS totp(
+       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+       secret TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, last_step INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS packages(
+       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+       name TEXT NOT NULL, code TEXT NOT NULL, updated_by TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL,
+       PRIMARY KEY(workspace_id, name));
+    CREATE TABLE IF NOT EXISTS monitors(
+       collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+       environment_id TEXT NOT NULL DEFAULT '', every_min INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+       next_run INTEGER NOT NULL, last_run INTEGER NOT NULL DEFAULT 0, last_ok INTEGER NOT NULL DEFAULT 1,
+       last_report TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '');";
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {
     let mut c = Connection::open(path)?;
