@@ -10,6 +10,9 @@ pub struct KV {
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// Environment variables: Postman's "secret" type (values hidden on screen).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
 }
 
 fn yes() -> bool {
@@ -18,7 +21,7 @@ fn yes() -> bool {
 
 impl KV {
     pub fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
-        KV { key: key.into(), value: value.into(), enabled: true, description: String::new() }
+        KV { key: key.into(), value: value.into(), enabled: true, description: String::new(), secret: false }
     }
     pub fn is_blank(&self) -> bool {
         self.key.is_empty() && self.value.is_empty() && self.description.is_empty()
@@ -33,7 +36,8 @@ pub enum ApiKeyIn {
     Query,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+/// Read by hand in de.rs (same JSON shape).
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Auth {
     /// Use the auth of the parent folder / collection.
@@ -43,7 +47,53 @@ pub enum Auth {
     Bearer { token: String },
     Basic { username: String, password: String },
     ApiKey { key: String, value: String, #[serde(rename = "in")] location: ApiKeyIn },
-    /// An auth type this version can't send yet (OAuth 2, digest, ...): kept so nothing is lost.
+    /// OAuth 2.0: "Get New Access Token" fetches the token; requests send it as a header.
+    OAuth2 {
+        /// client_credentials | password | authorization_code (kept from imports)
+        #[serde(default)]
+        grant: String,
+        #[serde(default)]
+        token_url: String,
+        #[serde(default)]
+        client_id: String,
+        #[serde(default)]
+        client_secret: String,
+        #[serde(default)]
+        scope: String,
+        #[serde(default)]
+        username: String,
+        #[serde(default)]
+        password: String,
+        /// "header" (Basic auth) or "body"
+        #[serde(default)]
+        client_auth: String,
+        /// "Bearer" when empty
+        #[serde(default)]
+        header_prefix: String,
+        #[serde(default)]
+        access_token: String,
+    },
+    /// HTTP Digest: the engine answers the server's 401 challenge.
+    Digest {
+        #[serde(default)]
+        username: String,
+        #[serde(default)]
+        password: String,
+    },
+    /// AWS Signature Version 4, signed by the engine at send time.
+    AwsV4 {
+        #[serde(default)]
+        access_key: String,
+        #[serde(default)]
+        secret_key: String,
+        #[serde(default)]
+        session_token: String,
+        #[serde(default)]
+        region: String,
+        #[serde(default)]
+        service: String,
+    },
+    /// An auth type this version can't send yet (Hawk, NTLM, ...): kept so nothing is lost.
     Other { kind: String, raw: serde_json::Value },
 }
 
@@ -55,6 +105,9 @@ impl Auth {
             Auth::Bearer { .. } => "Bearer Token",
             Auth::Basic { .. } => "Basic Auth",
             Auth::ApiKey { .. } => "API Key",
+            Auth::OAuth2 { .. } => "OAuth 2.0",
+            Auth::Digest { .. } => "Digest Auth",
+            Auth::AwsV4 { .. } => "AWS Signature",
             Auth::Other { .. } => "Unsupported",
         }
     }
@@ -66,16 +119,20 @@ pub struct FormField {
     pub value: String,
     #[serde(default = "yes")]
     pub enabled: bool,
-    /// "text" or "file". File fields are kept from imports; v1 sends only text fields.
+    /// "text" or "file". For a file, `value` is the file name and `data` its bytes (base64),
+    /// stored with the request so every teammate sends the same file.
     #[serde(default = "text_kind")]
     pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub data: String,
 }
 
 fn text_kind() -> String {
     "text".into()
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+/// Read by hand in de.rs (same JSON shape).
 #[serde(tag = "mode", rename_all = "lowercase")]
 pub enum Body {
     #[default]
@@ -85,6 +142,13 @@ pub enum Body {
     UrlEncoded { fields: Vec<KV> },
     FormData { fields: Vec<FormField> },
     GraphQl { query: String, variables: String },
+    /// Postman's "binary": one file sent as the whole body (bytes as base64).
+    Binary {
+        #[serde(default)]
+        file_name: String,
+        #[serde(default)]
+        data: String,
+    },
 }
 
 impl Body {
@@ -95,6 +159,7 @@ impl Body {
             Body::UrlEncoded { .. } => "urlencoded",
             Body::FormData { .. } => "formdata",
             Body::GraphQl { .. } => "graphql",
+            Body::Binary { .. } => "binary",
         }
     }
 }
@@ -122,6 +187,76 @@ pub struct RequestData {
     /// variables (e.g. a login's token into {{token}}).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub captures: Vec<Capture>,
+    /// Saved responses ("Save as example"), as in Postman.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<Example>,
+    /// The request's Settings tab: None = the app's setting.
+    #[serde(default, skip_serializing_if = "ReqSettings::is_default")]
+    pub settings: ReqSettings,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReqSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssl_verify: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_redirects: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    /// Don't send or store cookie-jar cookies for this request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_cookie_jar: bool,
+    /// Socket.IO requests: the server's handshake path (empty = /socket.io).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sio_path: String,
+    /// Socket.IO requests: the event the composed message is sent as (empty = "message").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sio_event: String,
+    /// Socket.IO requests: ask the server to acknowledge sent events.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sio_ack: bool,
+    /// MQTT requests: topics to subscribe to on connect, one per line. (The topic messages are
+    /// published to is `sio_event`.)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mqtt_subs: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mqtt_client: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mqtt_user: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mqtt_pass: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mqtt_qos: u8,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mqtt_retain: bool,
+    /// gRPC requests: "package.Service/Method" and the service definition (.proto text;
+    /// empty: ask the server through reflection).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grpc_method: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grpc_proto: String,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
+impl ReqSettings {
+    pub fn is_default(&self) -> bool {
+        *self == ReqSettings::default()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Example {
+    pub name: String,
+    pub status: u16,
+    #[serde(default)]
+    pub status_text: String,
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
+    #[serde(default)]
+    pub body: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -147,6 +282,8 @@ impl Default for RequestData {
             pre_request_script: String::new(),
             test_script: String::new(),
             captures: vec![],
+            examples: vec![],
+            settings: ReqSettings::default(),
         }
     }
 }
@@ -157,9 +294,15 @@ pub struct FolderData {
     pub auth: Auth,
     #[serde(default)]
     pub description: String,
+    /// Run before / after every request in the folder (Postman's folder scripts).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pre_request_script: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub test_script: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+/// Read by hand in de.rs (same JSON shape).
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ItemData {
     Folder(FolderData),
@@ -199,6 +342,11 @@ pub struct Collection {
     pub auth: Auth,
     #[serde(default)]
     pub variables: Vec<KV>,
+    /// Run before / after every request in the collection.
+    #[serde(default)]
+    pub pre_request_script: String,
+    #[serde(default)]
+    pub test_script: String,
     pub rev: i64,
     #[serde(default)]
     pub updated_by: String,
@@ -348,8 +496,41 @@ pub struct Snapshot {
     pub environments: Vec<Environment>,
 }
 
+/// A comment on a request, folder or collection.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Comment {
+    pub id: i64,
+    pub doc_id: String,
+    pub user_id: String,
+    pub user_name: String,
+    pub body: String,
+    pub at: i64,
+    #[serde(default)]
+    pub edited_at: i64,
+}
+
+/// One entry in a document's history and the workspace activity feed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Version {
+    pub id: i64,
+    pub workspace_id: String,
+    /// collection | folder | request | environment
+    pub kind: String,
+    pub doc_id: String,
+    pub name: String,
+    /// create | update | delete | restore
+    pub action: String,
+    pub rev: i64,
+    pub by: String,
+    pub at: i64,
+    /// The document as it was (only when one version is asked for).
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub data: serde_json::Value,
+}
+
 /// Real-time change pushed to every connected member of a workspace.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+/// Read by hand in de.rs (same JSON shape).
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
     CollectionUpserted { workspace_id: String, collection: Collection },
@@ -369,6 +550,12 @@ pub enum Event {
     NoticeDeleted { workspace_id: String, id: i64 },
     /// An admin changed a server-wide switch; sent to everyone.
     ServerSettings { notices: bool },
+    /// Deleted documents came back (restore): clients stop ignoring these ids.
+    Restored { workspace_id: String, ids: Vec<String> },
+    /// A comment was added, edited or deleted on a document.
+    CommentsChanged { workspace_id: String, doc_id: String, count: i64 },
+    /// Someone's role on one collection changed: that person reloads their own.
+    CollectionRolesChanged { workspace_id: String, user_id: String },
 }
 
 impl Event {
@@ -383,7 +570,10 @@ impl Event {
             | Event::EnvironmentDeleted { workspace_id, .. }
             | Event::CollectionImported { workspace_id, .. }
             | Event::NoticePosted { workspace_id, .. }
-            | Event::NoticeDeleted { workspace_id, .. } => Some(workspace_id),
+            | Event::NoticeDeleted { workspace_id, .. }
+            | Event::Restored { workspace_id, .. }
+            | Event::CommentsChanged { workspace_id, .. }
+            | Event::CollectionRolesChanged { workspace_id, .. } => Some(workspace_id),
             Event::TeamsChanged { .. } | Event::ServerSettings { .. } => None,
         }
     }
@@ -400,6 +590,75 @@ pub struct SendRequest {
     pub insecure: bool,
     #[serde(default = "default_timeout")]
     pub timeout_ms: u64,
+    #[serde(default = "yes")]
+    pub follow_redirects: bool,
+    /// Files: form-data file parts (with `body` Multipart), or the whole body (field None).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<SendFile>,
+    /// Proxy and certificates (Settings): sent only when set.
+    #[serde(default, skip_serializing_if = "NetConfig::is_default")]
+    pub net: NetConfig,
+    /// Signing the engine does when sending (Digest, AWS), with variables already resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign: Option<Sign>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Sign {
+    Digest { username: String, password: String },
+    Aws { access_key: String, secret_key: String, session_token: String, region: String, service: String },
+}
+
+/// Proxy and certificates, as in Postman's Settings > Proxy and Certificates.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NetConfig {
+    /// "" = the system proxy (HTTP_PROXY / HTTPS_PROXY), "none" = direct, else a proxy URL
+    /// such as http://user:pass@proxy.local:3128
+    pub proxy: String,
+    /// Hosts that skip the custom proxy, comma separated (e.g. localhost,.corp.local)
+    pub no_proxy: String,
+    /// Client certificate and its private key (PEM) for this request's host.
+    pub client_cert: String,
+    pub client_key: String,
+    /// Extra trusted CA certificates (PEM), for servers signed by an in-house CA.
+    pub ca_pem: String,
+}
+
+impl NetConfig {
+    pub fn is_default(&self) -> bool {
+        *self == NetConfig::default()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SendFile {
+    /// The form field name; None sends the file as the whole body.
+    pub field: Option<String>,
+    pub file_name: String,
+    /// base64
+    pub data: String,
+}
+
+/// A content type from a file name, for file uploads.
+pub fn mime_for(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "json" => "application/json",
+        "txt" | "log" => "text/plain",
+        "csv" => "text/csv",
+        "xml" => "application/xml",
+        "html" | "htm" => "text/html",
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "zip" => "application/zip",
+        _ => "application/octet-stream",
+    }
 }
 
 fn default_timeout() -> u64 {
@@ -426,4 +685,17 @@ pub struct SendResponse {
     pub body_is_base64: bool,
     pub size: u64,
     pub time_ms: u64,
+    /// Where the time went (the desktop app and the server measure it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timings: Option<Timings>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Timings {
+    /// Looking up the host name (0 for an IP address).
+    pub dns_ms: u64,
+    /// From sending to the first byte of the response: connecting, TLS and the server's work.
+    pub wait_ms: u64,
+    /// Receiving the body.
+    pub download_ms: u64,
 }

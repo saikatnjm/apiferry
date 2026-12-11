@@ -4,7 +4,7 @@ use base64::Engine;
 use std::collections::HashMap;
 
 /// Variable scopes, highest priority first (environment beats collection, as in Postman).
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Vars {
     map: HashMap<String, String>,
 }
@@ -28,6 +28,32 @@ impl Vars {
             return Some(v.clone());
         }
         dynamic_var(key)
+    }
+
+    /// Set a value (a script's `pm.*.set`, which wins over what was there).
+    pub fn set(&mut self, key: &str, value: &str) {
+        self.map.insert(key.to_string(), value.to_string());
+    }
+
+    /// Add a value only where no other scope has one (globals: the lowest scope).
+    pub fn set_default(&mut self, key: &str, value: &str) {
+        self.map.entry(key.to_string()).or_insert_with(|| value.to_string());
+    }
+
+    pub fn remove(&mut self, key: &str) {
+        self.map.remove(key);
+    }
+
+    /// Every variable name with a value (not the dynamic `$…` ones), sorted.
+    pub fn names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.map.keys().cloned().collect();
+        v.sort();
+        v
+    }
+
+    /// The stored value, without generating dynamic ones (for hover hints).
+    pub fn peek(&self, key: &str) -> Option<&str> {
+        self.map.get(key).map(|s| s.as_str())
     }
 
     pub fn has(&self, key: &str) -> bool {
@@ -366,10 +392,35 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         .map(|h| (vars.apply(h.key.trim()), vars.apply(&h.value)))
         .collect();
 
+    let mut sign = None;
     match auth {
         Auth::Bearer { token } => {
             if !has_header(&headers, "authorization") {
                 headers.push(("Authorization".into(), format!("Bearer {}", vars.apply(token))));
+            }
+        }
+        Auth::OAuth2 { access_token, header_prefix, .. } => {
+            let t = vars.apply(access_token);
+            if !t.is_empty() && !has_header(&headers, "authorization") {
+                let p = if header_prefix.trim().is_empty() { "Bearer".to_string() } else { vars.apply(header_prefix.trim()) };
+                headers.push(("Authorization".into(), format!("{p} {t}")));
+            }
+        }
+        Auth::Digest { username, password } => {
+            if !has_header(&headers, "authorization") {
+                sign = Some(Sign::Digest { username: vars.apply(username), password: vars.apply(password) });
+            }
+        }
+        Auth::AwsV4 { access_key, secret_key, session_token, region, service } => {
+            if !has_header(&headers, "authorization") {
+                let or = |v: String, d: &str| if v.trim().is_empty() { d.to_string() } else { v.trim().to_string() };
+                sign = Some(Sign::Aws {
+                    access_key: vars.apply(access_key).trim().into(),
+                    secret_key: vars.apply(secret_key).trim().into(),
+                    session_token: vars.apply(session_token).trim().into(),
+                    region: or(vars.apply(region), "us-east-1"),
+                    service: or(vars.apply(service), "execute-api"),
+                });
             }
         }
         Auth::Basic { username, password } => {
@@ -402,6 +453,7 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         _ => {}
     }
 
+    let mut files: Vec<SendFile> = Vec::new();
     let body = match &req.body {
         Body::None => SendBody::None,
         Body::Raw { text, lang } => {
@@ -427,6 +479,9 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         Body::FormData { fields } => {
             // the boundary is set by the HTTP client; a hand-written header would break it
             headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
+            for f in fields.iter().filter(|f| f.enabled && !f.key.is_empty() && f.kind == "file" && !f.data.is_empty()) {
+                files.push(SendFile { field: Some(vars.apply(&f.key)), file_name: f.value.clone(), data: f.data.clone() });
+            }
             SendBody::Multipart(
             fields
                 .iter()
@@ -434,6 +489,15 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
                 .map(|f| (vars.apply(&f.key), vars.apply(&f.value)))
                 .collect(),
             )
+        }
+        Body::Binary { file_name, data } => {
+            if !data.is_empty() {
+                if !has_header(&headers, "content-type") {
+                    headers.push(("Content-Type".into(), mime_for(file_name).into()));
+                }
+                files.push(SendFile { field: None, file_name: file_name.clone(), data: data.clone() });
+            }
+            SendBody::None
         }
         Body::GraphQl { query, variables } => {
             if !has_header(&headers, "content-type") {
@@ -456,8 +520,13 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         url: encode_url_loosely(&url),
         headers,
         body,
-        insecure: false,
-        timeout_ms: 60_000,
+        // the request's Settings tab; the caller replaces these with app settings when unset
+        insecure: req.settings.ssl_verify == Some(false),
+        timeout_ms: req.settings.timeout_ms.unwrap_or(60_000),
+        follow_redirects: req.settings.follow_redirects.unwrap_or(true),
+        files,
+        net: Default::default(),
+        sign,
     }
 }
 
@@ -498,5 +567,56 @@ mod tests {
     fn iso() {
         assert_eq!(iso_time(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_time(1_700_000_000_123), "2023-11-14T22:13:20.123Z");
+    }
+}
+
+/// Split text into plain parts and `{{name}}` parts: (text, Some(name) for a variable).
+pub fn var_segments(s: &str) -> Vec<(String, Option<String>)> {
+    let mut out = vec![];
+    let mut rest = s;
+    while let Some(i) = rest.find("{{") {
+        match rest[i + 2..].find("}}") {
+            Some(j) => {
+                if i > 0 {
+                    out.push((rest[..i].to_string(), None));
+                }
+                let name = rest[i + 2..i + 2 + j].trim().to_string();
+                out.push((rest[i..i + 4 + j].to_string(), Some(name)));
+                rest = &rest[i + 4 + j..];
+            }
+            None => break,
+        }
+    }
+    if !rest.is_empty() {
+        out.push((rest.to_string(), None));
+    }
+    out
+}
+
+/// When the caret is inside an unfinished `{{name`, the byte where `{{` starts and what is typed.
+pub fn open_var_at(text: &str, caret: usize) -> Option<(usize, String)> {
+    let before = text.get(..caret)?;
+    let start = before.rfind("{{")?;
+    let typed = &before[start + 2..];
+    if typed.contains("}}") || typed.chars().any(|c| c.is_whitespace() || c == '{' || c == '}') {
+        return None;
+    }
+    Some((start, typed.to_string()))
+}
+
+#[cfg(test)]
+mod var_ui_tests {
+    use super::*;
+    #[test]
+    fn segments_and_open_var() {
+        let s = var_segments("https://{{host}}/u/{{ id }}?x=1");
+        assert_eq!(s.len(), 5);
+        assert_eq!(s[1], ("{{host}}".to_string(), Some("host".to_string())));
+        assert_eq!(s[3], ("{{ id }}".to_string(), Some("id".to_string())));
+        assert_eq!(var_segments("a {{b"), vec![("a {{b".to_string(), None)]);
+        assert_eq!(open_var_at("x/{{ba", 6), Some((2, "ba".into())));
+        assert_eq!(open_var_at("x/{{ba}}", 8), None);
+        assert_eq!(open_var_at("{{a}} {{", 8), Some((6, String::new())));
+        assert_eq!(open_var_at("{{a b", 5), None);
     }
 }

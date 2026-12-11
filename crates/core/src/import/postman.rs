@@ -65,6 +65,7 @@ fn var(v: &Value) -> KV {
         value: any_str(v.get("value").or_else(|| v.get("currentValue"))),
         enabled: v.get("enabled").and_then(|e| e.as_bool()).unwrap_or(!v.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false)),
         description: description(v.get("description")),
+        secret: s(v, "type") == "secret",
     }
 }
 
@@ -86,6 +87,7 @@ fn kv_list(v: Option<&Value>) -> Vec<KV> {
                 value: any_str(x.get("value")),
                 enabled: !x.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false),
                 description: description(x.get("description")),
+                secret: false,
             })
             .collect(),
         // v2.0 / old exports: headers as a "Key: value\n" string
@@ -106,7 +108,36 @@ pub fn import_collection(v: &Value) -> Result<ImportedCollection, String> {
         auth: v.get("auth").filter(|a| a.is_object()).map(auth).unwrap_or(Auth::None),
         variables: arr(v, "variable").iter().map(var).collect(),
         items: arr(v, "item").iter().map(item).collect(),
+        pre_request_script: events(v).0,
+        test_script: events(v).1,
     })
+}
+
+/// (pre-request, test) scripts of a collection, folder or request.
+fn events(v: &Value) -> (String, String) {
+    let (mut pre, mut test) = (String::new(), String::new());
+    for ev in arr(v, "event") {
+        match ev.get("listen").and_then(|l| l.as_str()) {
+            Some("prerequest") => pre = script(ev),
+            Some("test") => test = script(ev),
+            _ => {}
+        }
+    }
+    (pre, test)
+}
+
+/// Postman's saved responses ("examples").
+fn examples(v: &Value) -> Vec<Example> {
+    arr(v, "response")
+        .iter()
+        .map(|r| Example {
+            name: non_empty(s(r, "name"), "Example"),
+            status: r.get("code").and_then(|c| c.as_u64()).unwrap_or(200) as u16,
+            status_text: s(r, "status"),
+            headers: arr(r, "header").iter().map(|h| (s(h, "key"), s(h, "value"))).filter(|(k, _)| !k.is_empty()).collect(),
+            body: s(r, "body"),
+        })
+        .collect()
 }
 
 fn item(v: &Value) -> ImportedItem {
@@ -117,11 +148,14 @@ fn item(v: &Value) -> ImportedItem {
             data: ItemData::Folder(FolderData {
                 auth: v.get("auth").filter(|a| a.is_object()).map(auth).unwrap_or(Auth::Inherit),
                 description: description(v.get("description")),
+                pre_request_script: events(v).0,
+                test_script: events(v).1,
             }),
             children: arr(v, "item").iter().map(item).collect(),
         }
     } else {
         let mut req = v.get("request").map(request).unwrap_or_default();
+        req.examples = examples(v);
         for ev in arr(v, "event") {
             let code = script(ev);
             match ev.get("listen").and_then(|l| l.as_str()) {
@@ -235,6 +269,10 @@ fn request(v: &Value) -> RequestData {
         pre_request_script: String::new(),
         test_script: String::new(),
         captures: vec![],
+        examples: vec![],
+        // what Postman's format has no place for (WebSocket, Socket.IO, MQTT, gRPC settings),
+        // kept by Apiferry's own export
+        settings: v.get("_apiferry").and_then(|x| serde_json::from_value(x["settings"].clone()).ok()).unwrap_or_default(),
     }
 }
 
@@ -261,8 +299,13 @@ fn body(b: &Value, headers: &[KV]) -> Body {
                     value: if s(f, "type") == "file" { any_str(f.get("src")) } else { any_str(f.get("value")) },
                     enabled: !f.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false),
                     kind: if s(f, "type") == "file" { "file".into() } else { "text".into() },
+                    data: String::new(),
                 })
                 .collect(),
+        },
+        "file" => Body::Binary {
+            file_name: b.pointer("/file/src").and_then(|v| v.as_str()).unwrap_or("").rsplit(['/', '\\']).next().unwrap_or("").to_string(),
+            data: String::new(),
         },
         "graphql" => Body::GraphQl {
             query: b.pointer("/graphql/query").map(|q| any_str(Some(q))).unwrap_or_default(),
@@ -301,6 +344,24 @@ fn auth(a: &Value) -> Auth {
             value: g("value"),
             location: if g("in") == "query" { ApiKeyIn::Query } else { ApiKeyIn::Header },
         },
+        "oauth2" => Auth::OAuth2 {
+            grant: match g("grant_type").as_str() {
+                "password_credentials" => "password".into(),
+                "" => "authorization_code".into(),
+                other => other.to_string(),
+            },
+            token_url: g("accessTokenUrl"),
+            client_id: g("clientId"),
+            client_secret: g("clientSecret"),
+            scope: g("scope"),
+            username: g("username"),
+            password: g("password"),
+            client_auth: if g("client_authentication") == "body" { "body".into() } else { "header".into() },
+            header_prefix: g("headerPrefix"),
+            access_token: g("accessToken"),
+        },
+        "digest" => Auth::Digest { username: g("username"), password: g("password") },
+        "awsv4" => Auth::AwsV4 { access_key: g("accessKey"), secret_key: g("secretKey"), session_token: g("sessionToken"), region: g("region"), service: g("service") },
         other => Auth::Other { kind: other.to_string(), raw: a.clone() },
     }
 }
@@ -338,6 +399,27 @@ fn auth_out(a: &Auth) -> Option<Value> {
             "type": "apikey",
             "apikey": p(&[("key", key), ("value", value), ("in", if *location == ApiKeyIn::Query { "query" } else { "header" })])
         }),
+        Auth::OAuth2 { grant, token_url, client_id, client_secret, scope, username, password, client_auth, header_prefix, access_token } => json!({
+            "type": "oauth2",
+            "oauth2": p(&[
+                ("grant_type", if grant == "password" { "password_credentials" } else { grant.as_str() }),
+                ("accessTokenUrl", token_url),
+                ("clientId", client_id),
+                ("clientSecret", client_secret),
+                ("scope", scope),
+                ("username", username),
+                ("password", password),
+                ("client_authentication", if client_auth == "body" { "body" } else { "header" }),
+                ("headerPrefix", header_prefix),
+                ("accessToken", access_token),
+                ("addTokenTo", "header"),
+            ])
+        }),
+        Auth::Digest { username, password } => json!({ "type": "digest", "digest": p(&[("username", username), ("password", password), ("algorithm", "MD5")]) }),
+        Auth::AwsV4 { access_key, secret_key, session_token, region, service } => json!({
+            "type": "awsv4",
+            "awsv4": p(&[("accessKey", access_key), ("secretKey", secret_key), ("sessionToken", session_token), ("region", region), ("service", service)])
+        }),
         Auth::Other { raw, .. } => raw.clone(),
     })
 }
@@ -356,11 +438,23 @@ fn body_out(b: &Body) -> Option<Value> {
             }).collect::<Vec<_>>()
         }),
         Body::GraphQl { query, variables } => json!({ "mode": "graphql", "graphql": { "query": query, "variables": variables } }),
+        Body::Binary { file_name, .. } => json!({ "mode": "file", "file": { "src": file_name } }),
     })
 }
 
 fn script_out(listen: &str, code: &str) -> Value {
     json!({ "listen": listen, "script": { "type": "text/javascript", "exec": code.lines().collect::<Vec<_>>() } })
+}
+
+fn events_out(pre: &str, test: &str) -> Option<Value> {
+    let mut events = vec![];
+    if !pre.is_empty() {
+        events.push(script_out("prerequest", pre));
+    }
+    if !test.is_empty() {
+        events.push(script_out("test", test));
+    }
+    (!events.is_empty()).then_some(Value::Array(events))
 }
 
 fn item_out(it: &Item, all: &[Item]) -> Value {
@@ -372,6 +466,9 @@ fn item_out(it: &Item, all: &[Item]) -> Value {
             }
             if !f.description.is_empty() {
                 o["description"] = json!(f.description);
+            }
+            if let Some(e) = events_out(&f.pre_request_script, &f.test_script) {
+                o["event"] = e;
             }
             o
         }
@@ -390,16 +487,21 @@ fn item_out(it: &Item, all: &[Item]) -> Value {
             if !r.description.is_empty() {
                 req["description"] = json!(r.description);
             }
-            let mut o = json!({ "name": it.name, "request": req, "response": [] });
-            let mut events = vec![];
-            if !r.pre_request_script.is_empty() {
-                events.push(script_out("prerequest", &r.pre_request_script));
+            if !r.settings.is_default() {
+                req["_apiferry"] = json!({ "settings": r.settings });
             }
-            if !r.test_script.is_empty() {
-                events.push(script_out("test", &r.test_script));
-            }
-            if !events.is_empty() {
-                o["event"] = Value::Array(events);
+            let responses: Vec<Value> = r
+                .examples
+                .iter()
+                .map(|e| json!({
+                    "name": e.name, "code": e.status, "status": e.status_text,
+                    "header": e.headers.iter().map(|(k, v)| json!({ "key": k, "value": v })).collect::<Vec<_>>(),
+                    "body": e.body, "originalRequest": req.clone(),
+                }))
+                .collect();
+            let mut o = json!({ "name": it.name, "request": req, "response": responses });
+            if let Some(e) = events_out(&r.pre_request_script, &r.test_script) {
+                o["event"] = e;
             }
             o
         }
@@ -426,6 +528,9 @@ pub fn export_collection(c: &Collection, items: &[Item]) -> Value {
     if let Some(a) = auth_out(&c.auth) {
         o["auth"] = a;
     }
+    if let Some(e) = events_out(&c.pre_request_script, &c.test_script) {
+        o["event"] = e;
+    }
     o
 }
 
@@ -433,7 +538,7 @@ pub fn export_environment(e: &Environment) -> Value {
     json!({
         "id": e.id,
         "name": e.name,
-        "values": e.variables.iter().filter(|k| !k.is_blank()).map(|k| json!({ "key": k.key, "value": k.value, "enabled": k.enabled, "type": "default" })).collect::<Vec<_>>(),
+        "values": e.variables.iter().filter(|k| !k.is_blank()).map(|k| json!({ "key": k.key, "value": k.value, "enabled": k.enabled, "type": if k.secret { "secret" } else { "default" } })).collect::<Vec<_>>(),
         "_postman_variable_scope": "environment"
     })
 }
@@ -482,8 +587,49 @@ mod tests {
     }
 
     #[test]
+    fn oauth2_round_trip() {
+        let c = r#"{"info":{"name":"O","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"auth":{"type":"oauth2","oauth2":[{"key":"grant_type","value":"client_credentials"},{"key":"accessTokenUrl","value":"https://id.example.com/token"},{"key":"clientId","value":"abc"},{"key":"scope","value":"read"},{"key":"accessToken","value":"tok"}]},"item":[]}"#;
+        let r = import_any(c).unwrap();
+        let a = r.collections[0].auth.clone();
+        match &a {
+            Auth::OAuth2 { grant, token_url, client_id, access_token, client_auth, .. } => {
+                assert_eq!(
+                    (grant.as_str(), token_url.as_str(), client_id.as_str(), access_token.as_str(), client_auth.as_str()),
+                    ("client_credentials", "https://id.example.com/token", "abc", "tok", "header")
+                );
+            }
+            a => panic!("{a:?}"),
+        }
+        assert_eq!(auth_out(&a).unwrap()["type"], "oauth2");
+        let v = crate::resolve::Vars::new(None, &[]);
+        let req = RequestData { url: "https://api.example.com".into(), ..Default::default() };
+        let sent = crate::resolve::build_request(&req, &a, &v);
+        assert!(sent.headers.iter().any(|(k, v)| k == "Authorization" && v == "Bearer tok"));
+    }
+
+    #[test]
+    fn secret_env_round_trip() {
+        let r = import_any(r#"{"name":"Dev","values":[{"key":"k","value":"v","type":"secret","enabled":true}],"_postman_variable_scope":"environment"}"#).unwrap();
+        assert!(r.environments[0].variables[0].secret);
+    }
+
+    #[test]
     fn imports_environment() {
         let r = import_any(r#"{"name":"Dev","values":[{"key":"base","value":"http://x","enabled":true}],"_postman_variable_scope":"environment"}"#).unwrap();
         assert_eq!(r.environments[0].variables[0].value, "http://x");
+    }
+
+    #[test]
+    fn socket_settings_survive() {
+        let mut settings = ReqSettings::default();
+        settings.grpc_method = "shop.v1.Shop/Get".into();
+        settings.grpc_proto = "syntax = \"proto3\";".into();
+        let req = RequestData { method: "GRPC".into(), url: "localhost:50051".into(), settings, ..Default::default() };
+        let it = Item { id: "i".into(), collection_id: "c".into(), parent_id: None, name: "G".into(), sort: 0.0, data: ItemData::Request(req.clone()), rev: 0, updated_by: String::new(), updated_at: 0 };
+        let col = json!({ "info": { "name": "C", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" }, "item": [item_out(&it, &[it.clone()])] });
+        let back = import_any(&col.to_string()).unwrap();
+        let ItemData::Request(r) = &back.collections[0].items[0].data else { panic!() };
+        assert_eq!(r.method, "GRPC");
+        assert_eq!(r.settings, req.settings);
     }
 }

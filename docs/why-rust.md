@@ -8,7 +8,7 @@ Apiferry makes different choices:
 
 | | Apiferry | Electron clients |
 |---|---|---|
-| UI | Rust compiled to WebAssembly (Leptos), about 0.5 MB gzipped | Hundreds of MB of JavaScript |
+| UI | Rust compiled to WebAssembly (Leptos), under 0.6 MB compressed | Hundreds of MB of JavaScript |
 | Desktop shell | Tauri: uses the WebView the OS already has | Bundles its own Chromium |
 | Backend | One native Rust binary, about 13 MB | Node.js runtime |
 | Memory | No garbage collector; data freed exactly when unused | GC heaps in several processes |

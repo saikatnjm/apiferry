@@ -207,6 +207,8 @@
   });
   const ua = navigator.userAgent, mine = /Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "mac" : "linux";
   $$(`input.os[data-os="${mine}"]`).forEach((i) => (i.checked = true));
+  // download buttons: highlight the visitor's OS and show only its extra links
+  $$(".dls").forEach((d) => { d.classList.add("js"); $$(`[data-os="${mine}"]`, d).forEach((e) => e.classList.add("mine")); });
 
   console.log("%c\n   _          _  __\n  /_\\  _ __  (_)/ _|___ _ _ _ _ _  _\n / _ \\| '_ \\ | |  _/ -_) '_| '_| || |\n/_/ \\_\\ .__/ |_|_| \\___|_| |_|  \\_, |\n      |_|                       |__/\n   (\\_/)  slow sloth, fast client  🦀\n   (o.o)  https://buymeacoffee.com/njmsaikat\n", "color:#22d3ee;font-family:monospace");
 })();

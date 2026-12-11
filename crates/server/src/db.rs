@@ -79,10 +79,58 @@ const SCHEMA: &str = "
        user_id TEXT NOT NULL, user_name TEXT NOT NULL, body TEXT NOT NULL,
        item_id TEXT, item_label TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS notices_by_workspace ON notices(workspace_id, id);
+    CREATE TABLE IF NOT EXISTS versions(
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+       kind TEXT NOT NULL, doc_id TEXT NOT NULL, name TEXT NOT NULL, action TEXT NOT NULL,
+       data TEXT NOT NULL, rev INTEGER NOT NULL, by_name TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS versions_by_doc ON versions(doc_id, id);
+    CREATE INDEX IF NOT EXISTS versions_by_workspace ON versions(workspace_id, id);
+    CREATE TABLE IF NOT EXISTS audit(
+       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL,
+       ip TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '');
+    CREATE TABLE IF NOT EXISTS collection_roles(
+       collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       role TEXT NOT NULL, PRIMARY KEY(collection_id, user_id));
+    CREATE INDEX IF NOT EXISTS collection_roles_by_user ON collection_roles(user_id);
+    CREATE TABLE IF NOT EXISTS spec_links(
+       collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+       url TEXT NOT NULL, insecure INTEGER NOT NULL DEFAULT 0, synced_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS mocks(
+       collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+       token TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS share_links(
+       collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+       token TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS forks(
+       collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+       source_id TEXT NOT NULL, map TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS forks_by_source ON forks(source_id);
+    CREATE TABLE IF NOT EXISTS comments(
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+       doc_id TEXT NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL,
+       body TEXT NOT NULL, at INTEGER NOT NULL, edited_at INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS comments_by_doc ON comments(doc_id, id);
+    CREATE INDEX IF NOT EXISTS comments_by_workspace ON comments(workspace_id);
     CREATE TABLE IF NOT EXISTS notice_reads(
        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-       last_read INTEGER NOT NULL, PRIMARY KEY(workspace_id, user_id));";
+       last_read INTEGER NOT NULL, PRIMARY KEY(workspace_id, user_id));
+    CREATE TABLE IF NOT EXISTS totp(
+       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+       secret TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, last_step INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS packages(
+       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+       name TEXT NOT NULL, code TEXT NOT NULL, updated_by TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL,
+       PRIMARY KEY(workspace_id, name));
+    CREATE TABLE IF NOT EXISTS monitors(
+       collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+       environment_id TEXT NOT NULL DEFAULT '', every_min INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+       next_run INTEGER NOT NULL, last_run INTEGER NOT NULL DEFAULT 0, last_ok INTEGER NOT NULL DEFAULT 1,
+       last_report TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '');";
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {
     let mut c = Connection::open(path)?;
@@ -573,6 +621,8 @@ fn collection_row(r: &Row) -> rusqlite::Result<Collection> {
         description: d.get("description").and_then(|x| x.as_str()).unwrap_or("").to_string(),
         auth: d.get("auth").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or(Auth::None),
         variables: d.get("variables").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or_default(),
+        pre_request_script: d.get("pre_request_script").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        test_script: d.get("test_script").and_then(|x| x.as_str()).unwrap_or("").to_string(),
         rev: r.get(4)?,
         updated_by: r.get(5)?,
         updated_at: r.get(6)?,
@@ -612,7 +662,15 @@ fn env_row(r: &Row) -> rusqlite::Result<Environment> {
 }
 
 pub fn collection_data(c: &Collection) -> String {
-    json!({ "description": c.description, "auth": c.auth, "variables": c.variables }).to_string()
+    let mut d = json!({ "description": c.description, "auth": c.auth, "variables": c.variables });
+    // only stored when there are any: older rows stay the same
+    if !c.pre_request_script.is_empty() {
+        d["pre_request_script"] = json!(c.pre_request_script);
+    }
+    if !c.test_script.is_empty() {
+        d["test_script"] = json!(c.test_script);
+    }
+    d.to_string()
 }
 
 pub fn snapshot(c: &Connection, workspace_id: &str) -> rusqlite::Result<Snapshot> {
@@ -646,7 +704,68 @@ pub fn collection_items(c: &Connection, collection_id: &str) -> rusqlite::Result
     rows
 }
 
+/// Edits by the same person this close together fold into one version.
+const FOLD_SECS: i64 = 600;
+/// Versions kept per document.
+const KEEP_VERSIONS: i64 = 50;
+
+/// Adds a version (the whole document as JSON) to the history and the activity feed.
+#[allow(clippy::too_many_arguments)]
+/// Documents made before version history existed: on their first change, keep how they
+/// looked until then (with its own author and time), so there is something to go back to.
+fn baseline(c: &Connection, workspace_id: &str, kind: &str, doc_id: &str) -> rusqlite::Result<()> {
+    let none: bool = c.query_row("SELECT NOT EXISTS(SELECT 1 FROM versions WHERE doc_id=?1)", [doc_id], |r| r.get(0))?;
+    if !none {
+        return Ok(());
+    }
+    let old = match kind {
+        "collection" => get_collection(c, doc_id)?.map(|x| (x.name.clone(), serde_json::to_string(&x), x.rev, x.updated_by.clone(), x.updated_at)),
+        "environment" => get_env(c, doc_id)?.map(|x| (x.name.clone(), serde_json::to_string(&x), x.rev, x.updated_by.clone(), x.updated_at)),
+        _ => get_item(c, doc_id)?.map(|x| (x.name.clone(), serde_json::to_string(&x), x.rev, x.updated_by.clone(), x.updated_at)),
+    };
+    if let Some((name, Ok(data), rev, by, at)) = old {
+        // "base" never folds with the edit that follows
+        c.execute(
+            "INSERT INTO versions(workspace_id,kind,doc_id,name,action,data,rev,by_name,at) VALUES(?1,?2,?3,?4,'base',?5,?6,?7,?8)",
+            params![workspace_id, kind, doc_id, name, data, rev, by, at],
+        )?;
+    }
+    Ok(())
+}
+
+pub fn record_version(c: &Connection, workspace_id: &str, kind: &str, doc_id: &str, name: &str, data: &str, rev: i64, action: &str, by: &str) -> rusqlite::Result<()> {
+    let t = now();
+    if action == "update" {
+        baseline(c, workspace_id, kind, doc_id)?;
+        let last: Option<(i64, String, i64, String)> = c
+            .query_row("SELECT id,by_name,at,action FROM versions WHERE doc_id=?1 ORDER BY id DESC LIMIT 1", [doc_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .optional()?;
+        if let Some((id, who, at, act)) = last {
+            if act == "update" && who == by && t - at < FOLD_SECS {
+                c.execute("UPDATE versions SET name=?2,data=?3,rev=?4,at=?5 WHERE id=?1", params![id, name, data, rev, t])?;
+                return Ok(());
+            }
+        }
+    }
+    c.execute(
+        "INSERT INTO versions(workspace_id,kind,doc_id,name,action,data,rev,by_name,at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        params![workspace_id, kind, doc_id, name, action, data, rev, by, t],
+    )?;
+    c.execute(
+        "DELETE FROM versions WHERE doc_id=?1 AND id NOT IN (SELECT id FROM versions WHERE doc_id=?1 ORDER BY id DESC LIMIT ?2)",
+        params![doc_id, KEEP_VERSIONS],
+    )?;
+    Ok(())
+}
+
 pub fn save_collection(c: &Connection, col: &Collection) -> rusqlite::Result<()> {
+    save_collection_as(c, col, None)
+}
+
+/// `action` None: "create" or "update" from the revision.
+pub fn save_collection_as(c: &Connection, col: &Collection, action: Option<&str>) -> rusqlite::Result<()> {
+    let action = action.unwrap_or(if col.rev <= 1 { "create" } else { "update" });
+    record_version(c, &col.workspace_id, "collection", &col.id, &col.name, &serde_json::to_string(col).unwrap_or_default(), col.rev, action, &col.updated_by)?;
     c.execute(
         "INSERT INTO collections(id,workspace_id,name,data,rev,updated_by,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7)
          ON CONFLICT(id) DO UPDATE SET name=?3,data=?4,rev=?5,updated_by=?6,updated_at=?7",
@@ -656,6 +775,16 @@ pub fn save_collection(c: &Connection, col: &Collection) -> rusqlite::Result<()>
 }
 
 pub fn save_item(c: &Connection, it: &Item) -> rusqlite::Result<()> {
+    save_item_as(c, it, None)
+}
+
+pub fn save_item_as(c: &Connection, it: &Item, action: Option<&str>) -> rusqlite::Result<()> {
+    if let Some(wid) = c.query_row("SELECT workspace_id FROM collections WHERE id=?1", [&it.collection_id], |r| r.get::<_, String>(0)).optional()? {
+        let action = action.unwrap_or(if it.rev <= 1 { "create" } else { "update" });
+        let kind = if it.data.is_folder() { "folder" } else { "request" };
+        // "quiet": the contents of a restored folder or collection (one entry for the whole)
+        if action != "quiet" { record_version(c, &wid, kind, &it.id, &it.name, &serde_json::to_string(it).unwrap_or_default(), it.rev, action, &it.updated_by)?; }
+    }
     c.execute(
         "INSERT INTO items(id,collection_id,parent_id,name,sort,data,rev,updated_by,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
          ON CONFLICT(id) DO UPDATE SET collection_id=?2,parent_id=?3,name=?4,sort=?5,data=?6,rev=?7,updated_by=?8,updated_at=?9",
@@ -675,6 +804,12 @@ pub fn save_item(c: &Connection, it: &Item) -> rusqlite::Result<()> {
 }
 
 pub fn save_env(c: &Connection, e: &Environment) -> rusqlite::Result<()> {
+    save_env_as(c, e, None)
+}
+
+pub fn save_env_as(c: &Connection, e: &Environment, action: Option<&str>) -> rusqlite::Result<()> {
+    let action = action.unwrap_or(if e.rev <= 1 { "create" } else { "update" });
+    record_version(c, &e.workspace_id, "environment", &e.id, &e.name, &serde_json::to_string(e).unwrap_or_default(), e.rev, action, &e.updated_by)?;
     c.execute(
         "INSERT INTO environments(id,workspace_id,name,data,rev,updated_by,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7)
          ON CONFLICT(id) DO UPDATE SET name=?3,data=?4,rev=?5,updated_by=?6,updated_at=?7",
@@ -707,6 +842,8 @@ pub fn insert_imported(c: &Connection, workspace_id: &str, imp: &ImportedCollect
         description: imp.description.clone(),
         auth: imp.auth.clone(),
         variables: imp.variables.clone(),
+        pre_request_script: imp.pre_request_script.clone(),
+        test_script: imp.test_script.clone(),
         rev: 1,
         updated_by: by.into(),
         updated_at: now(),
@@ -938,4 +1075,39 @@ mod tests {
         assert_eq!(personal_count(&c, &u.id).unwrap(), 1);
         assert!(teams_of(&c, &u.id).unwrap().is_empty());
     }
+}
+
+fn version_row(r: &Row, with_data: bool) -> rusqlite::Result<Version> {
+    Ok(Version {
+        id: r.get(0)?,
+        workspace_id: r.get(1)?,
+        kind: r.get(2)?,
+        doc_id: r.get(3)?,
+        name: r.get(4)?,
+        action: r.get(5)?,
+        rev: r.get(6)?,
+        by: r.get(7)?,
+        at: r.get(8)?,
+        data: if with_data { serde_json::from_str(&r.get::<_, String>(9)?).unwrap_or_default() } else { serde_json::Value::Null },
+    })
+}
+
+const VERSION_COLS: &str = "id,workspace_id,kind,doc_id,name,action,rev,by_name,at,data";
+
+/// The workspace's activity, newest first.
+pub fn activity(c: &Connection, workspace_id: &str, before: Option<i64>, limit: i64) -> rusqlite::Result<Vec<Version>> {
+    let mut st = c.prepare(&format!("SELECT {VERSION_COLS} FROM versions WHERE workspace_id=?1 AND id<?2 AND action<>'base' ORDER BY id DESC LIMIT ?3"))?;
+    let rows = st.query_map(params![workspace_id, before.unwrap_or(i64::MAX), limit], |r| version_row(r, false))?.collect();
+    rows
+}
+
+/// One document's versions, newest first.
+pub fn doc_history(c: &Connection, doc_id: &str) -> rusqlite::Result<Vec<Version>> {
+    let mut st = c.prepare(&format!("SELECT {VERSION_COLS} FROM versions WHERE doc_id=?1 ORDER BY id DESC"))?;
+    let rows = st.query_map([doc_id], |r| version_row(r, false))?.collect();
+    rows
+}
+
+pub fn get_version(c: &Connection, id: i64) -> rusqlite::Result<Option<Version>> {
+    c.query_row(&format!("SELECT {VERSION_COLS} FROM versions WHERE id=?1"), [id], |r| version_row(r, true)).optional()
 }

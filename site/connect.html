@@ -50,7 +50,7 @@
     <div class="sh rv"><p class="eyebrow">desktop app</p><h2>2 · Connect the desktop app</h2></div>
     <div class="card rv"><ol class="steps">
       <li><h3>Enter the server URL</h3><p>On first start, the app asks for the <b>Server URL</b>. Paste the team address, e.g. <code>http://192.168.1.20:8080</code> or <code>https://api.yourcompany.com</code>, and click <b>Connect</b>.</p></li>
-      <li><h3>Sign in, or create the first account</h3><p>On a brand-new server you'll see <b>Create the admin account</b>. Enter the <b>setup code</b> from the server console. Otherwise, sign in with the account your admin created or the one you made from an invite link.</p></li>
+      <li><h3>Sign in, or create the first account</h3><p>On a brand-new server you'll see <b>Create the admin account</b>. On the server PC itself no code is needed; from another computer, enter the <b>setup code</b> (on the server PC: <code>apiferry-server --setup-code</code>). Otherwise, sign in with the account your admin created or the one you made from an invite link.</p></li>
       <li><h3>Work</h3><p>Requests are sent <b>from your own PC</b>, so <code>localhost</code> and internal APIs work. The status bar shows "Requests sent from this PC".</p></li>
     </ol>
     <p class="small">Switching servers: user menu → <b>Sign out</b>, then enter the new URL.</p></div>
@@ -66,7 +66,7 @@
     <div class="sh rv"><p class="eyebrow">invite your team</p><h2>4 · Invite your team</h2></div>
     <div class="card rv"><ol class="steps">
       <li><h3>Create a team</h3><p><b>Workspaces → + Create team</b>. The team gets its first workspace, and you can add more, open to the whole team or private to chosen people. Your personal "My Workspace" stays yours alone.</p></li>
-      <li><h3>Add people by email</h3><p>In the team, click <b>👥 Invite</b>. Type a teammate's email and pick a role (Viewer, Editor or Admin). No account yet? As the server's admin you get one made, and you are shown a <b>temporary password once</b> to pass on. They choose their own at first sign-in.</p></li>
+      <li><h3>Add people by email</h3><p>In the team, click <b>Invite</b>. Type a teammate's email and pick a role (Viewer, Editor or Admin). No account yet? As the server's admin you get one made, and you are shown a <b>temporary password once</b> to pass on. They choose their own at first sign-in.</p></li>
       <li><h3>Or send an invite link</h3><p>In the same dialog, pick a role and click <b>Create invite link</b>. It's copied for you, and works for 7 days and up to 25 people. Teammates open it in a browser, sign in or create their account right there with their own password, and they're in. Desktop users then sign in from the app with that account. Team owners who are not the server's admin invite this way.</p></li>
       <li><h3>Manage</h3><p>Revoke a link any time. Change roles from the team dialog. The server's admin can also add accounts directly: user menu → <b>Users (admin)</b>. Everyone changes their own name and password under <b>Account</b>.</p></li>
     </ol>
@@ -113,7 +113,7 @@
     <details class="rv"><summary>It works on the server PC but not from other PCs</summary><p>Almost always the firewall, or the server PC's network set to "Public" on Windows. Also check that both PCs are on the same network (guest Wi-Fi is often isolated).</p></details>
     <details class="rv"><summary>The team address changed after a reboot</summary><p>Reserve a fixed IP for the server PC in your router, or use Tailscale or Cloudflare Tunnel, which give a name that never changes.</p></details>
     <details class="rv"><summary>My request to <code>localhost</code> fails in the browser</summary><p>In the browser, requests are sent by the server, so <code>localhost</code> is the server PC. Use the desktop app, or your PC's IP address.</p></details>
-    <details class="rv"><summary>I lost the setup code</summary><p>It's printed every time the server starts until the first account exists. Restart the server and look at its output (<code>journalctl --user -u apiferry</code> if you used <code>--service</code>, <code>docker compose logs</code> for Docker).</p></details>
+    <details class="rv"><summary>I lost the setup code</summary><p>On the server PC, run <code>apiferry-server --setup-code</code>, or open <code>setup-code.txt</code> in the server's data folder. Easier still: open Apiferry on the server PC as <code>http://localhost:8080</code>, where no code is needed. The code stays the same until the admin account exists.</p></details>
     <details class="rv"><summary>An empty server after starting it from another folder</summary><p>Older versions kept data in <code>apiferry-data</code> inside whichever folder you started from. Now there's one fixed folder per user (see the <code>data:</code> line). If <code>./apiferry-data</code> exists where you start it, that's still used. Or pass <code>--data</code> with the folder you want.</p></details>
     <details class="rv"><summary>It asks me to sign in, but I never made an account</summary><p>This server already has accounts (an earlier install or a test; updating keeps the data), so it doesn't offer <b>Create the admin account</b>. Ask whoever set it up, or, if it is yours and holds nothing you need: stop the server, move <code>apiferry.db*</code> out of its data folder, start it again and use the new setup code. <a href="install.html#first-signin">First sign-in →</a></p></details>
     <details class="rv"><summary>I forgot my password</summary><p>An admin can reset it from <b>Users (admin)</b>. Signed in already? User menu (your initial, top right) → <b>Account</b>; changing it also signs out your other devices.</p></details>
@@ -132,7 +132,7 @@
 </main>
 <footer class="wrap">
   <p class="sbar"><b>NORMAL</b><span>connect.html</span><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a></p>
-  <p class="legal">🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+  <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
 </footer>
 </body>
 </html>

@@ -2,10 +2,21 @@
 //! browser (served by apiferry-server) and inside the desktop app.
 mod api;
 mod app;
+mod collab;
+mod specsync;
+mod wsreq;
 mod editors;
+mod graphql;
+mod grpcreq;
+mod icons;
 mod modals;
 mod request;
+mod scripts;
+mod runner;
+mod cookies;
 mod sidebar;
+mod signin;
+mod tools;
 mod store;
 mod updates;
 mod util;
@@ -32,5 +43,10 @@ pub fn start() {
     web_sys::console::log_1(&JsValue::from_str(
         "Built by Saikat · https://saikatroy.netlify.app/ · ☕ https://buymeacoffee.com/njmsaikat · https://github.com/saikatnjm",
     ));
-    leptos::mount::mount_to_body(app::App);
+    // desktop: connect to "This computer" (the built-in server) or the open team server first
+    // plain browser task: Leptos's own task runner starts only when the app mounts
+    wasm_bindgen_futures::spawn_local(async {
+        api::prepare().await;
+        leptos::mount::mount_to_body(app::App);
+    });
 }

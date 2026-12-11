@@ -158,7 +158,7 @@ fn kvs(v: &Value) -> Result<Vec<KV>, String> {
     match v {
         Value::Object(m) => Ok(m
             .iter()
-            .map(|(k, v)| KV { key: k.clone(), value: if let Value::String(s) = v { s.clone() } else { v.to_string() }, enabled: true, description: String::new() })
+            .map(|(k, v)| KV { key: k.clone(), value: if let Value::String(s) = v { s.clone() } else { v.to_string() }, enabled: true, description: String::new(), secret: false })
             .collect()),
         Value::Array(_) => serde_json::from_value(v.clone()).map_err(|e| format!("Invalid key/value list: {e}")),
         Value::Null => Ok(vec![]),
@@ -193,7 +193,7 @@ fn apply_request(r: &mut RequestData, a: &Value) -> Result<(), String> {
     if let Some(j) = a.get("body_json") {
         r.body = Body::Raw { text: serde_json::to_string_pretty(j).unwrap_or_default(), lang: "json".into() };
         if !r.headers.iter().any(|h| h.key.eq_ignore_ascii_case("content-type")) {
-            r.headers.push(KV { key: "Content-Type".into(), value: "application/json".into(), enabled: true, description: String::new() });
+            r.headers.push(KV::new("Content-Type", "application/json"));
         }
     }
     if let Some(d) = a.get("description").and_then(|v| v.as_str()) {

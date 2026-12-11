@@ -88,6 +88,12 @@ pub fn token() -> Option<String> {
     ls_get("af.token")
 }
 
+/// After signing in to a server, keep the session with its saved entry too.
+pub fn set_token(t: &str) {
+    ls_set("af.token", t);
+    remember_token();
+}
+
 fn url(path: &str) -> String {
     format!("{}/api{}", base(), path)
 }
@@ -104,7 +110,7 @@ async fn finish<T: DeserializeOwned>(r: Result<gloo_net::http::Response, gloo_ne
     let status = r.status();
     let text = r.text().await.unwrap_or_default();
     if (200..300).contains(&status) {
-        serde_json::from_str(if text.trim().is_empty() { "null" } else { &text }).map_err(|e| ApiErr { status, msg: format!("Unexpected response: {e}"), body: Value::Null })
+        apiferry_core::de::from_json(if text.trim().is_empty() { "null" } else { &text }).map_err(|e| ApiErr { status, msg: format!("Unexpected response: {e}"), body: Value::Null })
     } else {
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let msg = body.get("error").and_then(|e| e.as_str()).map(|s| s.to_string()).unwrap_or_else(|| format!("Server error {status}"));
@@ -156,7 +162,7 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
         let args = js_sys::JSON::parse(&args).map_err(|_| "bad args".to_string())?;
         let out = tauri_invoke("send_request", args).await.map_err(|e| e.as_string().unwrap_or_else(|| "Request failed".into()))?;
         let s = js_sys::JSON::stringify(&out).map(String::from).unwrap_or_default();
-        return serde_json::from_str(&s).map_err(|e| e.to_string());
+        return apiferry_core::de::from_json(&s).map_err(|e| e.to_string());
     }
     // Deserialize straight into the response: no intermediate Value copy of a large body.
     #[derive(serde::Deserialize)]
@@ -185,6 +191,22 @@ impl Socket {
     pub fn close(&self) {
         let _ = self.ws.close();
     }
+}
+
+/// Unhook the browser's handlers before the callbacks are freed. The close event comes later,
+/// and without this it would call a dropped callback (a console error on every reconnect).
+impl Drop for Socket {
+    fn drop(&mut self) {
+        detach(&self.ws);
+        let _ = self.ws.close();
+    }
+}
+
+/// Remove a WebSocket's open / message / close handlers.
+pub fn detach(ws: &web_sys::WebSocket) {
+    ws.set_onopen(None);
+    ws.set_onmessage(None);
+    ws.set_onclose(None);
 }
 
 pub fn ws_url() -> String {
@@ -235,6 +257,45 @@ pub fn download(name: &str, text: &str) {
     download_typed(name, text, "application/json");
 }
 
+/// Save a response body as a file: text as it is, a binary (base64) body as its bytes.
+pub fn download_response(name: &str, r: &apiferry_core::SendResponse) {
+    let mime = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map(|(_, v)| v.clone()).unwrap_or_else(|| "application/octet-stream".into());
+    if !r.body_is_base64 {
+        return download_typed(name, &r.body, &mime);
+    }
+    let Some(w) = web_sys::window() else { return };
+    let Ok(bin) = w.atob(&r.body) else { return };
+    let bytes: Vec<u8> = bin.chars().map(|c| c as u32 as u8).collect();
+    let Some(doc) = w.document() else { return };
+    let arr = js_sys::Uint8Array::from(bytes.as_slice());
+    let parts = js_sys::Array::of1(&arr);
+    let opts = web_sys::BlobPropertyBag::new();
+    opts.set_type(&mime);
+    let Ok(blob) = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &opts) else { return };
+    let Ok(href) = web_sys::Url::create_object_url_with_blob(&blob) else { return };
+    if let Ok(a) = doc.create_element("a") {
+        let a: web_sys::HtmlAnchorElement = a.unchecked_into();
+        a.set_href(&href);
+        a.set_download(name);
+        a.click();
+    }
+    leptos::prelude::set_timeout(move || { let _ = web_sys::Url::revoke_object_url(&href); }, std::time::Duration::from_secs(30));
+}
+
+/// A file name for a response: Content-Disposition, else the URL's last part, else "response".
+pub fn response_file_name(url: &str, r: &apiferry_core::SendResponse) -> String {
+    let cd = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-disposition")).map(|(_, v)| v.as_str()).unwrap_or("");
+    let from_cd = cd.split(';').map(str::trim).find_map(|p| p.strip_prefix("filename=")).map(|f| f.trim_matches('"').to_string());
+    let from_url = url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().filter(|s| s.contains('.') && s.len() < 120).map(String::from);
+    let name = from_cd.or(from_url).unwrap_or_else(|| {
+        let ct = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map(|(_, v)| v.to_lowercase()).unwrap_or_default();
+        let ext = if ct.contains("json") { "json" } else if ct.contains("html") { "html" } else if ct.contains("xml") { "xml" } else if ct.contains("text") { "txt" } else { "bin" };
+        format!("response.{ext}")
+    });
+    // no folders in a download name
+    name.replace(['/', '\\'], "_")
+}
+
 pub fn download_typed(name: &str, text: &str, mime: &str) {
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
     let parts = js_sys::Array::of1(&JsValue::from_str(text));
@@ -280,4 +341,149 @@ pub async fn copy_text(text: String) -> bool {
 
 pub fn now_ms() -> f64 {
     js_sys::Date::now()
+}
+
+// ---------- connections (desktop): this computer, and any number of team servers ----------
+
+/// A team server the desktop app knows. "This computer" isn't one of these: it's built in.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct Conn {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+pub const LOCAL: &str = "local";
+
+pub fn conns() -> Vec<Conn> {
+    ls_get("af.conns").and_then(|t| apiferry_core::de::from_json(&t).ok()).unwrap_or_default()
+}
+
+fn save_conns(v: &[Conn]) {
+    ls_set("af.conns", &serde_json::to_string(v).unwrap_or_default());
+}
+
+/// The open connection: "local" (this computer) or a server's id.
+pub fn active_conn() -> String {
+    ls_get("af.conn").unwrap_or_else(|| LOCAL.into())
+}
+
+/// Desktop app in "This computer" mode: no server, everything stays on this PC.
+pub fn is_local() -> bool {
+    is_desktop() && active_conn() == LOCAL
+}
+
+/// A short name for a server address: its host.
+pub fn host_of(url: &str) -> String {
+    url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or(url).to_string()
+}
+
+/// Before the app starts (desktop only): point it at the open connection. For this computer
+/// that means asking the app for its built-in server's address and a fresh session.
+pub async fn prepare() {
+    if !is_desktop() {
+        return;
+    }
+    // older versions knew one server: it becomes the first entry, and stays open
+    if ls_get("af.conn").is_none() {
+        let old = ls_get("af.server").unwrap_or_default();
+        if old.trim().is_empty() {
+            ls_set("af.conn", LOCAL);
+        } else {
+            let id = format!("s{}", now_ms() as u64);
+            save_conns(&[Conn { id: id.clone(), name: host_of(&old), url: old, token: token() }]);
+            ls_set("af.conn", &id);
+        }
+    }
+    if active_conn() != LOCAL {
+        return;
+    }
+    let out = tauri_invoke("local_server", js_sys::Object::new().into()).await;
+    let v = out.ok().and_then(|o| js_sys::JSON::stringify(&o).ok()).map(String::from).and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    match v.as_ref().and_then(|v| Some((v.get("url")?.as_str()?, v.get("token")?.as_str()?))) {
+        Some((url, tok)) => {
+            ls_set("af.server", url);
+            ls_set("af.token", tok);
+        }
+        None => {
+            // shouldn't happen: the sign-in screen then offers the team-server form
+            ls_del("af.server");
+            ls_del("af.token");
+        }
+    }
+}
+
+/// Keep the open server's sign-in with its entry, so switching back needs no new sign-in.
+fn remember_token() {
+    let cur = active_conn();
+    if cur == LOCAL {
+        return;
+    }
+    let mut v = conns();
+    if let Some(c) = v.iter_mut().find(|c| c.id == cur) {
+        c.token = token();
+        save_conns(&v);
+    }
+}
+
+/// Open another connection ("local" or a server id). The app restarts on it.
+pub fn switch_conn(id: &str) {
+    remember_token();
+    ls_set("af.conn", id);
+    if id != LOCAL {
+        match conns().into_iter().find(|c| c.id == id) {
+            Some(c) => {
+                ls_set("af.server", &c.url);
+                match &c.token {
+                    Some(t) => ls_set("af.token", t),
+                    None => ls_del("af.token"),
+                }
+            }
+            None => return switch_conn(LOCAL),
+        }
+    }
+    if let Some(w) = web_sys::window() {
+        let _ = w.location().reload();
+    }
+}
+
+/// "Add a team server": the sign-in screen with an empty address.
+pub fn add_server() {
+    remember_token();
+    ls_set("af.conn", "new");
+    ls_del("af.server");
+    ls_del("af.token");
+    if let Some(w) = web_sys::window() {
+        let _ = w.location().reload();
+    }
+}
+
+/// The sign-in screen connected to `url`: it becomes a saved server (once) and the open one.
+pub fn use_server(url: &str) {
+    let url = url.trim().trim_end_matches('/');
+    // "192.168.1.10:8080" → "http://192.168.1.10:8080"
+    let url = if url.contains("://") { url.to_string() } else { format!("http://{url}") };
+    let mut v = conns();
+    let id = match v.iter().find(|c| c.url == url) {
+        Some(c) => c.id.clone(),
+        None => {
+            let id = format!("s{}", now_ms() as u64);
+            v.push(Conn { id: id.clone(), name: host_of(&url), url: url.clone(), token: None });
+            save_conns(&v);
+            id
+        }
+    };
+    ls_set("af.conn", &id);
+    ls_set("af.server", &url);
+}
+
+/// Forget a saved server (and its sign-in on this PC).
+pub fn remove_server(id: &str) {
+    let v: Vec<Conn> = conns().into_iter().filter(|c| c.id != id).collect();
+    save_conns(&v);
+    if active_conn() == id {
+        switch_conn(LOCAL);
+    }
 }

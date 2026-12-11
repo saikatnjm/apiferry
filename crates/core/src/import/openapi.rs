@@ -172,7 +172,7 @@ pub fn import(spec: &Value, source_url: Option<&str>) -> Result<ImportResult, St
     let warnings = audit(spec, swagger2, &base_url);
     Ok(ImportResult {
         format: if swagger2 { "Swagger 2.0" } else { "OpenAPI 3" },
-        collections: vec![ImportedCollection { name: title, description, auth, variables, items }],
+        collections: vec![ImportedCollection { name: title, description, auth, variables, items, ..Default::default() }],
         environments: vec![],
         warnings,
     })
@@ -237,7 +237,7 @@ fn request_body(spec: &Value, rb: &Value) -> Body {
             _ => vec![],
         };
         if ct.contains("multipart") {
-            return Body::FormData { fields: fields.into_iter().map(|(k, v)| FormField { key: k, value: v, enabled: true, kind: "text".into() }).collect() };
+            return Body::FormData { fields: fields.into_iter().map(|(k, v)| FormField { key: k, value: v, enabled: true, kind: "text".into(), data: String::new() }).collect() };
         }
         return Body::UrlEncoded { fields: fields.into_iter().map(|(k, v)| KV::new(k, v)).collect() };
     }

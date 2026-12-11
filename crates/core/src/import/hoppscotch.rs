@@ -55,6 +55,7 @@ fn kvs(list: &[Value]) -> Vec<KV> {
             value: vars(&any_str(x.get("value"))),
             enabled: x.get("active").and_then(|a| a.as_bool()).unwrap_or(true),
             description: s(x, "description"),
+            secret: x.get("secret").and_then(|v| v.as_bool()).unwrap_or(false),
         })
         .collect()
 }
@@ -71,6 +72,8 @@ fn auth(a: Option<&Value>) -> Auth {
         "none" => Auth::None,
         "bearer" => Auth::Bearer { token: g("token") },
         "basic" => Auth::Basic { username: g("username"), password: g("password") },
+        "digest" => Auth::Digest { username: g("username"), password: g("password") },
+        "aws-signature" => Auth::AwsV4 { access_key: g("accessKey"), secret_key: g("secretKey"), session_token: g("serviceToken"), region: g("region"), service: g("serviceName") },
         "api-key" => Auth::ApiKey {
             key: g("key"),
             value: g("value"),
@@ -111,6 +114,7 @@ fn body(b: Option<&Value>) -> Body {
                     value: if f.get("isFile").and_then(|x| x.as_bool()).unwrap_or(false) { String::new() } else { vars(&any_str(f.get("value"))) },
                     enabled: f.get("active").and_then(|x| x.as_bool()).unwrap_or(true),
                     kind: if f.get("isFile").and_then(|x| x.as_bool()).unwrap_or(false) { "file".into() } else { "text".into() },
+                    data: String::new(),
                 })
                 .collect(),
         },
@@ -141,6 +145,8 @@ fn request(r: &Value) -> ImportedItem {
             pre_request_script: s(r, "preRequestScript"),
             test_script: s(r, "testScript"),
             captures: vec![],
+            examples: vec![],
+            settings: ReqSettings::default(),
         }),
         children: vec![],
     }
@@ -151,7 +157,7 @@ fn folder(f: &Value) -> ImportedItem {
     children.extend(arr(f, "requests").iter().map(request));
     ImportedItem {
         name: s(f, "name"),
-        data: ItemData::Folder(FolderData { auth: auth(f.get("auth")), description: String::new() }),
+        data: ItemData::Folder(FolderData { auth: auth(f.get("auth")), description: String::new(), ..Default::default() }),
         children,
     }
 }
@@ -170,6 +176,7 @@ fn collection(c: &Value) -> ImportedCollection {
             .map(|v| KV::new(s(v, "key"), vars(&any_str(v.get("currentValue").filter(|x| x.as_str() != Some("")).or(v.get("initialValue")).or(v.get("value"))))))
             .collect(),
         items: f.children,
+        ..Default::default()
     }
 }
 

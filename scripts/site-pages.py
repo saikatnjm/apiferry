@@ -170,6 +170,29 @@ GET = '''
   </section>'''
 
 
+DL = REPO + "/releases/latest/download/"
+OS_ICON = {
+    "windows": '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M3 5.5 10.5 4.5v6.6H3zM11.5 4.4 21 3v8.1h-9.5zM3 12.1h7.5v6.5L3 17.6zM11.5 12.1H21V21l-9.5-1.3z"/></svg>',
+    "mac": '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9s-1.800-.8-3-.8C6.900 7.400 5.500 8.300 4.700 9.700c-1.600 2.800-.4 6.900 1.200 9.200.8 1.100 1.700 2.300 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7 2-1.100 2.800-2.200c.9-1.300 1.200-2.500 1.200-2.600-.1 0-2.400-.9-2.400-3.800zM14.100 5.800c.6-.8 1.100-1.900.9-3-.9 0-2.100.6-2.700 1.400-.6.700-1.100 1.800-1 2.900 1.100.1 2.200-.5 2.800-1.300z"/></svg>',
+    "linux": '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="m7 9 3 3-3 3M12.500 15H17"/></svg>',
+}
+
+
+def downloads(kind="home"):
+    """One-click desktop downloads. File names are stable copies made by .github/workflows/release.yml, so
+    releases/latest/download/<name> always points at the newest release. site.js highlights the visitor's OS."""
+    def b(os_, name, label, sub, file):
+        return f'<a class="dl" data-os="{os_}" href="{DL}{file}" download><span class="dli">{OS_ICON[os_]}</span><span><b>{label}</b><small>{sub}</small></span></a>'
+    btns = (b("windows", "Windows", "Download for Windows", "64-bit · .exe installer", "Apiferry-windows-x64-setup.exe")
+            + b("mac", "macOS", "Download for macOS", "Apple Silicon · .dmg", "Apiferry-macos-aarch64.dmg")
+            + b("linux", "Linux", "Download for Linux", "x86_64 · .AppImage", "Apiferry-linux-x86_64.AppImage"))
+    more = (f'<span data-os="windows"><a href="{DL}Apiferry-windows-x64.msi" download>.msi</a></span>'
+            f'<span data-os="mac"><a href="{DL}Apiferry-macos-x64.dmg" download>Intel Mac (.dmg)</a></span>'
+            f'<span data-os="linux"><a href="{DL}Apiferry-linux-x86_64.deb" download>.deb (Ubuntu, Mint, Debian)</a></span>')
+    return (f'<div class="dls" id="downloads"><p class="dl-h">Desktop app · free</p><div class="dlrow">{btns}</div>'
+            f'<p class="small dlmore">Also: {more}<a href="{REL}">Other downloads (all releases)</a></p></div>')
+
+
 def ostabs(group, tabs):
     """OS tabs that work without JavaScript: radio buttons pick the panel in CSS. site.js only preselects your OS.
     `tabs` is [(os, label, panel html)]. Put the result directly inside a .card."""
@@ -220,7 +243,7 @@ def page(file, title, desc, body, num=True):
 </main>
 <footer class="wrap">
   <p class="sbar"><b>NORMAL</b><span>{file}</span><a href="{REPO}">GitHub</a><a href="{REPO}/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="{REPO}/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">☕ Buy me a coffee</a></p>
-  <p class="legal">🦀 Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+  <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
 </footer>
 </body>
 </html>
@@ -239,6 +262,7 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
       <h1>The API client you already know.<br><span class="grad">Rewritten in Rust.</span></h1>
       <p class="lead">A Postman-style interface you already know how to use: collections, folders, environments, <code>{{variables}}</code> and the same shortcuts. Your Postman habits work on day one. It just weighs <b data-x="disk">—×</b> less on disk and starts before you finish blinking.</p>
       <div class="cta"><a class="btn primary" href="install.html">Install it free</a><a class="btn" href="benchmarks.html">See every number →</a></div>
+      ''' + downloads() + '''
       <pre class="cmd">curl -fsSL [[SITE_URL]]install.sh | sh</pre>
       <p class="small">Installs the server on Linux and macOS. <a href="install.html">Windows, macOS and Docker →</a></p>
       <ul class="badges"><li>MIT</li><li>Rust</li><li>self-hosted</li><li>no telemetry</li></ul>
@@ -282,7 +306,7 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
     ''' + head("why it's this light", 'No bundled browser. <span class="grad">No garbage collector.</span>') + '''
     <div class="stacks">
       ''' + stack(False, "Postman &amp; Insomnia (Electron)", [("Private copy of Chromium", "in every install"), ("Node.js runtime", "GC heap per process"), ("Large JavaScript UI", "parsed on every start")], "<span>bundled browser</span><span>garbage collector</span>") + '''
-      ''' + stack(True, "Apiferry (Rust)", [("System web engine (Tauri)", "already on your OS"), ("Native Rust, no GC", "memory freed instantly"), ("UI compiled to WebAssembly", "0.5 MB gzipped")], "<span>no bundled browser</span><span>no garbage collector</span>") + '''
+      ''' + stack(True, "Apiferry (Rust)", [("System web engine (Tauri)", "already on your OS"), ("Native Rust, no GC", "memory freed instantly"), ("UI compiled to WebAssembly", "under 0.6 MB compressed")], "<span>no bundled browser</span><span>no garbage collector</span>") + '''
     </div>
     <p class="rv after"><a href="why-rust.html">Why Rust makes the difference →</a></p>
   </section>
@@ -448,7 +472,7 @@ page("why-rust.html", "Why Rust — how Apiferry stays this light",
     <div class="features">
       <div class="feature rv"><h3>No garbage collector</h3><p>Rust frees memory the moment it's no longer used. No GC heaps growing in the background, no pauses while you type.</p></div>
       <div class="feature rv"><h3>No bundled browser</h3><p>The desktop app uses the web engine already on your OS (Tauri). Electron apps ship their own Chromium in every install.</p></div>
-      <div class="feature rv"><h3>UI in WebAssembly</h3><p>The interface is Rust compiled to WebAssembly (Leptos): about 0.5 MB gzipped, with fine-grained updates instead of re-rendering whole screens.</p></div>
+      <div class="feature rv"><h3>UI in WebAssembly</h3><p>The interface is Rust compiled to WebAssembly (Leptos): under 0.6 MB compressed, with fine-grained updates instead of re-rendering whole screens.</p></div>
       <div class="feature rv"><h3>One 13 MB file</h3><p>The server, the web app and the database engine (SQLite) are one binary. No Node, no PostgreSQL, no Docker required.</p></div>
       <div class="feature rv"><h3>Async all the way</h3><p>Tokio and Axum handle thousands of connections on a couple of threads. Saves reach teammates in about 2 ms.</p></div>
       <div class="feature rv"><h3>Memory safe</h3><p>Whole classes of crashes and security bugs (use-after-free, data races) are ruled out by the compiler before the app ever runs.</p></div>
@@ -458,7 +482,7 @@ page("why-rust.html", "Why Rust — how Apiferry stays this light",
     ''' + head("the stack", "What you're running") + '''
     <div class="stacks">
       ''' + stack(False, "Electron client", [("Bundled Chromium", "per app"), ("Node.js main process", "GC"), ("Renderer + GPU + utility processes", "GC each"), ("Large JS bundle", "parsed at start")], '<span>Postman: <span data-v="disk:Postman:0">—</span> MB · Insomnia: <span data-v="disk:Insomnia:0">—</span> MB on disk</span>') + '''
-      ''' + stack(True, "Apiferry", [("OS web engine", "shared, already installed"), ("Rust core", "no GC"), ("WebAssembly UI", "0.5 MB gz"), ("Embedded SQLite", "no DB server")], '<span>Apiferry: <span data-v="disk::0">—</span> MB on disk</span>') + '''
+      ''' + stack(True, "Apiferry", [("OS web engine", "shared, already installed"), ("Rust core", "no GC"), ("WebAssembly UI", "under 0.6 MB compressed"), ("Embedded SQLite", "no DB server")], '<span>Apiferry: <span data-v="disk::0">—</span> MB on disk</span>') + '''
     </div>
   </section>
   <section>
@@ -510,8 +534,8 @@ page("install.html", "Install Apiferry — desktop app, browser and server",
           <p>Want it running in the background and starting by itself after a reboot? Add <code>--service</code> (needs systemd, which Ubuntu, Mint, Debian and Fedora have):</p>
           <pre class="cmd">curl -fsSL [[SITE_URL]]install.sh | sh -s -- --service</pre></li>
         <li><h3>Start it</h3><pre class="cmd">apiferry-server</pre><p>It prints a local address, a <b>team address</b> to share, and a one-time <b>setup code</b>.</p></li>
-        <li><h3>Create the admin account</h3><p>Open the address (<code>http://localhost:8080</code> on the server PC). A new server shows <b>Create the admin account</b>: enter your name, email, a password and the <b>setup code</b>. That account is the admin. With <code>--service</code> the code is in the log, not on screen:</p>
-          <pre class="cmd">journalctl --user -u apiferry | grep "Setup code"</pre>
+        <li><h3>Create the admin account</h3><p>On the server PC, open <code>http://localhost:8080</code>. A new server shows <b>Create the admin account</b>: enter your name, email and a password. That account is the admin. No setup code is needed on the server PC itself. Creating it from another computer asks for the <b>setup code</b>; to see it on the server PC, run:</p>
+          <pre class="cmd">apiferry-server --setup-code</pre>
           <p class="small">It asks you to <b>sign in</b> instead? Then this server already has accounts, for example from an earlier install, whose data is kept on update. Sign in with that admin account, or see <a href="#first-signin">First sign-in</a>.</p></li>
       </ol>'''),
          ("mac", "macOS", '''<ol class="steps">
@@ -530,7 +554,7 @@ page("install.html", "Install Apiferry — desktop app, browser and server",
          ("docker", "Docker", '''<ol class="steps">
         <li><h3>Build and run</h3><p>From a clone of the repository:</p>
           <pre class="cmd">git clone [[REPO]].git &amp;&amp; cd apiferry &amp;&amp; docker compose up -d</pre></li>
-        <li><h3>Get the setup code</h3><pre class="cmd">docker compose logs | grep "Setup code"</pre></li>
+        <li><h3>Get the setup code</h3><pre class="cmd">docker compose exec apiferry apiferry-server --setup-code</pre><p>It is also in <code>setup-code.txt</code> in the data folder until the admin account exists.</p></li>
         <li><h3>Create the admin account</h3><p>Open <code>http://&lt;server&gt;:8080</code>. Data lives in the Docker volume <code>apiferry_apiferry-data</code>.</p></li>
       </ol>''')]) + '''
     </div>
@@ -548,6 +572,7 @@ page("install.html", "Install Apiferry — desktop app, browser and server",
         <p><a class="btn primary" href="[[REL]]">Download the latest release</a></p></div>
     </div>
     <div class="card rv gap">
+      ''' + downloads() + '''
       ''' + ostabs("app", [
          ("windows", "Windows", '''<ol class="steps">
         <li><h3>Download</h3><p>From <a href="[[REL]]">the latest release</a>: <code>Apiferry_…_x64-setup.exe</code> (or the <code>.msi</code>).</p></li>
@@ -606,7 +631,7 @@ page("connect.html", "Connect to an Apiferry server — office network, internet
     ''' + head("desktop app", "2 · Connect the desktop app") + '''
     <div class="card rv"><ol class="steps">
       <li><h3>Enter the server URL</h3><p>On first start, the app asks for the <b>Server URL</b>. Paste the team address, e.g. <code>http://192.168.1.20:8080</code> or <code>https://api.yourcompany.com</code>, and click <b>Connect</b>.</p></li>
-      <li><h3>Sign in, or create the first account</h3><p>On a brand-new server you'll see <b>Create the admin account</b>. Enter the <b>setup code</b> from the server console. Otherwise, sign in with the account your admin created or the one you made from an invite link.</p></li>
+      <li><h3>Sign in, or create the first account</h3><p>On a brand-new server you'll see <b>Create the admin account</b>. On the server PC itself no code is needed; from another computer, enter the <b>setup code</b> (on the server PC: <code>apiferry-server --setup-code</code>). Otherwise, sign in with the account your admin created or the one you made from an invite link.</p></li>
       <li><h3>Work</h3><p>Requests are sent <b>from your own PC</b>, so <code>localhost</code> and internal APIs work. The status bar shows "Requests sent from this PC".</p></li>
     </ol>
     <p class="small">Switching servers: user menu → <b>Sign out</b>, then enter the new URL.</p></div>
@@ -622,7 +647,7 @@ page("connect.html", "Connect to an Apiferry server — office network, internet
     ''' + head("invite your team", "4 · Invite your team") + '''
     <div class="card rv"><ol class="steps">
       <li><h3>Create a team</h3><p><b>Workspaces → + Create team</b>. The team gets its first workspace, and you can add more, open to the whole team or private to chosen people. Your personal "My Workspace" stays yours alone.</p></li>
-      <li><h3>Add people by email</h3><p>In the team, click <b>👥 Invite</b>. Type a teammate's email and pick a role (Viewer, Editor or Admin). No account yet? As the server's admin you get one made, and you are shown a <b>temporary password once</b> to pass on. They choose their own at first sign-in.</p></li>
+      <li><h3>Add people by email</h3><p>In the team, click <b>Invite</b>. Type a teammate's email and pick a role (Viewer, Editor or Admin). No account yet? As the server's admin you get one made, and you are shown a <b>temporary password once</b> to pass on. They choose their own at first sign-in.</p></li>
       <li><h3>Or send an invite link</h3><p>In the same dialog, pick a role and click <b>Create invite link</b>. It's copied for you, and works for 7 days and up to 25 people. Teammates open it in a browser, sign in or create their account right there with their own password, and they're in. Desktop users then sign in from the app with that account. Team owners who are not the server's admin invite this way.</p></li>
       <li><h3>Manage</h3><p>Revoke a link any time. Change roles from the team dialog. The server's admin can also add accounts directly: user menu → <b>Users (admin)</b>. Everyone changes their own name and password under <b>Account</b>.</p></li>
     </ol>
@@ -669,7 +694,7 @@ page("connect.html", "Connect to an Apiferry server — office network, internet
     <details class="rv"><summary>It works on the server PC but not from other PCs</summary><p>Almost always the firewall, or the server PC's network set to "Public" on Windows. Also check that both PCs are on the same network (guest Wi-Fi is often isolated).</p></details>
     <details class="rv"><summary>The team address changed after a reboot</summary><p>Reserve a fixed IP for the server PC in your router, or use Tailscale or Cloudflare Tunnel, which give a name that never changes.</p></details>
     <details class="rv"><summary>My request to <code>localhost</code> fails in the browser</summary><p>In the browser, requests are sent by the server, so <code>localhost</code> is the server PC. Use the desktop app, or your PC's IP address.</p></details>
-    <details class="rv"><summary>I lost the setup code</summary><p>It's printed every time the server starts until the first account exists. Restart the server and look at its output (<code>journalctl --user -u apiferry</code> if you used <code>--service</code>, <code>docker compose logs</code> for Docker).</p></details>
+    <details class="rv"><summary>I lost the setup code</summary><p>On the server PC, run <code>apiferry-server --setup-code</code>, or open <code>setup-code.txt</code> in the server's data folder. Easier still: open Apiferry on the server PC as <code>http://localhost:8080</code>, where no code is needed. The code stays the same until the admin account exists.</p></details>
     <details class="rv"><summary>An empty server after starting it from another folder</summary><p>Older versions kept data in <code>apiferry-data</code> inside whichever folder you started from. Now there's one fixed folder per user (see the <code>data:</code> line). If <code>./apiferry-data</code> exists where you start it, that's still used. Or pass <code>--data</code> with the folder you want.</p></details>
     <details class="rv"><summary>It asks me to sign in, but I never made an account</summary><p>This server already has accounts (an earlier install or a test; updating keeps the data), so it doesn't offer <b>Create the admin account</b>. Ask whoever set it up, or, if it is yours and holds nothing you need: stop the server, move <code>apiferry.db*</code> out of its data folder, start it again and use the new setup code. <a href="install.html#first-signin">First sign-in →</a></p></details>
     <details class="rv"><summary>I forgot my password</summary><p>An admin can reset it from <b>Users (admin)</b>. Signed in already? User menu (your initial, top right) → <b>Account</b>; changing it also signs out your other devices.</p></details>

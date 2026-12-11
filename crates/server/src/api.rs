@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-type S = State<Arc<AppState>>;
+pub(crate) type S = State<Arc<AppState>>;
 pub type ApiResult<T> = Result<Json<T>, ApiError>;
 
 pub struct ApiError(pub StatusCode, pub Value);
@@ -24,13 +24,13 @@ impl ApiError {
     pub fn new(code: StatusCode, msg: impl Into<String>) -> Self {
         ApiError(code, json!({ "error": msg.into() }))
     }
-    fn bad(msg: impl Into<String>) -> Self {
+    pub(crate) fn bad(msg: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, msg)
     }
-    fn forbidden() -> Self {
+    pub(crate) fn forbidden() -> Self {
         Self::new(StatusCode::FORBIDDEN, "You don't have permission to do that.")
     }
-    fn not_found() -> Self {
+    pub(crate) fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "Not found. It may have been deleted.")
     }
     fn conflict(current: Value) -> Self {
@@ -162,7 +162,7 @@ pub(crate) fn role(state: &AppState, workspace_id: &str, user: &User) -> Result<
     db::role_in(&c, workspace_id, &user.id)?.ok_or_else(ApiError::not_found)
 }
 
-fn need_edit(state: &AppState, workspace_id: &str, user: &User) -> Result<(), ApiError> {
+pub(crate) fn need_edit(state: &AppState, workspace_id: &str, user: &User) -> Result<(), ApiError> {
     if role(state, workspace_id, user)?.can_edit() {
         Ok(())
     } else {
@@ -217,9 +217,12 @@ pub struct Register {
 pub struct Login {
     email: String,
     password: String,
+    /// The authenticator app's code, when the person turned two-step sign-in on.
+    #[serde(default)]
+    code: String,
 }
 
-fn new_session(state: &AppState, user: &User) -> Result<String, ApiError> {
+pub(crate) fn new_session(state: &AppState, user: &User) -> Result<String, ApiError> {
     let mut b = [0u8; 32];
     getrandom::getrandom(&mut b).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "random"))?;
     let token: String = b.iter().map(|x| format!("{x:02x}")).collect();
@@ -243,7 +246,37 @@ fn validate_account(name: &str, email: &str, password: &str) -> Result<(String, 
     Ok((name, email))
 }
 
-pub async fn server_info(State(st): S) -> ApiResult<Value> {
+/// Whether a request comes from the server PC itself, directly (not through a proxy that
+/// would make everyone look local).
+pub struct Local(pub bool);
+
+impl<S2: Send + Sync> FromRequestParts<S2> for Local {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(parts: &mut Parts, _: &S2) -> Result<Self, Self::Rejection> {
+        let peer = parts.extensions.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip());
+        let proxied = ["x-forwarded-for", "forwarded", "x-real-ip"].iter().any(|h| parts.headers.contains_key(*h));
+        Ok(Local(peer.is_some_and(|ip| ip.is_loopback()) && !proxied))
+    }
+}
+
+/// The client's address for the audit log: the proxy's X-Forwarded-For when the request came
+/// through one on this machine, otherwise the connection's own.
+pub struct Peer(pub String);
+
+impl<S2: Send + Sync> FromRequestParts<S2> for Peer {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(parts: &mut Parts, _: &S2) -> Result<Self, Self::Rejection> {
+        let peer = parts.extensions.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip());
+        let fwd = parts.headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()).map(|v| v.trim().to_string());
+        Ok(Peer(match (peer, fwd) {
+            (Some(ip), Some(f)) if ip.is_loopback() && !f.is_empty() => f.chars().take(45).collect(),
+            (Some(ip), _) => ip.to_string(),
+            _ => String::new(),
+        }))
+    }
+}
+
+pub async fn server_info(State(st): S, Local(local): Local) -> ApiResult<Value> {
     let users = st.conn().query_row("SELECT COUNT(*) FROM users", [], |r| r.get::<_, i64>(0))?;
     Ok(Json(json!({
         "name": "Apiferry",
@@ -251,20 +284,24 @@ pub async fn server_info(State(st): S) -> ApiResult<Value> {
         // Bumped when the API changes shape, so an app from another release can say so.
         "api": API_LEVEL,
         "needs_setup": users == 0,
+        // opened on the server PC itself: the setup code isn't needed
+        "setup_here": users == 0 && local,
         "signup_open": users == 0 || st.allow_signup,
         "team_url": st.team_url,
+        // single sign-on button, directory sign-in, whether passwords still work
+        "signin": crate::signin::info(&st),
     })))
 }
 
-pub async fn register(State(st): S, Json(b): Json<Register>) -> ApiResult<Value> {
+pub async fn register(State(st): S, Local(local): Local, Peer(ip): Peer, Json(b): Json<Register>) -> ApiResult<Value> {
     let (name, email) = validate_account(&b.name, &b.email, &b.password)?;
     // Check before the (expensive) hash, so a closed server does no work for strangers.
     let first = db::user_count(&st.conn())? == 0;
     if first {
         let expected = st.setup_code.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(code) = expected {
+        if let Some(code) = expected.filter(|_| !local) {
             if !b.setup_code.trim().eq_ignore_ascii_case(&code) {
-                return Err(ApiError::new(StatusCode::FORBIDDEN, "Wrong setup code. It's printed in the server's console (or log) on first start."));
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "Wrong setup code. On the server PC, run: apiferry-server --setup-code (or open Apiferry there as http://localhost:8080, where no code is needed)."));
             }
         }
     } else if !st.allow_signup {
@@ -277,29 +314,74 @@ pub async fn register(State(st): S, Json(b): Json<Register>) -> ApiResult<Value>
         if !first && !st.allow_signup {
             return Err(ApiError::new(StatusCode::FORBIDDEN, "Sign-up is closed. Ask your admin to create an account for you."));
         }
-        db::create_user(&c, &name, &email, &hash, first, false)?
+        let u = db::create_user(&c, &name, &email, &hash, first, false)?;
+        if first {
+            // used: the code (and its file) are no longer needed
+            *st.setup_code.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if let Some(f) = &st.setup_file {
+                let _ = std::fs::remove_file(f);
+            }
+        }
+        u
     };
+    st.audit_as(crate::audit::label(&user), &ip, if user.is_admin { "server.setup" } else { "user.signup" }, "");
     let token = new_session(&st, &user)?;
     Ok(Json(json!({ "token": token, "user": user })))
 }
 
-pub async fn login(State(st): S, Json(b): Json<Login>) -> ApiResult<Value> {
+pub async fn login(State(st): S, Peer(ip): Peer, Json(b): Json<Login>) -> ApiResult<Value> {
     let email = b.email.trim().to_lowercase();
     if too_many_attempts(&st, &email) {
+        st.audit_as(email.chars().take(120).collect::<String>(), &ip, "signin.blocked", "too many failed sign-ins");
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Wait 15 minutes and try again."));
     }
     let found = db::user_by_email(&st.conn(), &email)?;
     // verify even when the user is missing, so timing does not reveal which emails exist
     let dummy = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$2GbBlG9oLPnZWkG2nqRQqxFJ3EGB5m4sY1n5aRrGXNo";
     let ok = check_password_async(b.password.clone(), found.as_ref().map(|(_, h)| h.clone()).unwrap_or_else(|| dummy.to_string())).await;
+    // the company directory, when the password isn't this server's own
+    let found = match (ok, &found) {
+        (true, _) => found.map(|(u, _)| u),
+        _ => match crate::signin::ldap_account(&st, &email, &b.password).await {
+            Ok(Some(u)) => {
+                st.audit_as(crate::audit::label(&u), &ip, "signin.directory", "");
+                Some(u)
+            }
+            Ok(None) => None,
+            Err(e) => {
+                note_login(&st, &email, false);
+                return Err(ApiError::new(StatusCode::UNAUTHORIZED, e));
+            }
+        },
+    };
+    let ok = found.is_some();
+    let sso = crate::signin::sso(&st);
+    if let Some(user) = found.as_ref().filter(|u| ok && sso.enabled && !sso.allow_password && !u.is_admin) {
+        st.audit_as(crate::audit::label(user), &ip, "signin.failed", "password sign-in is off");
+        let name = if sso.name.trim().is_empty() { "single sign-on" } else { sso.name.trim() };
+        return Err(ApiError::new(StatusCode::FORBIDDEN, format!("This server uses {name}. Use the \"Sign in with {name}\" button.")));
+    }
+    // two-step sign-in: the password was right, now the code
+    if let Some(user) = found.as_ref().filter(|u| ok && crate::signin::has_totp(&st, &u.id)) {
+        if b.code.trim().is_empty() {
+            return Err(ApiError(StatusCode::UNAUTHORIZED, json!({ "error": "Enter the 6-digit code from your authenticator app.", "need_code": true })));
+        }
+        if !crate::signin::check_totp(&st, &user.id, &b.code) {
+            note_login(&st, &email, false);
+            st.audit_as(crate::audit::label(user), &ip, "signin.failed", "wrong two-step code");
+            return Err(ApiError(StatusCode::UNAUTHORIZED, json!({ "error": "That code is not right (or was already used). Wait for the next one.", "need_code": true })));
+        }
+    }
     match found {
-        Some((user, _)) if ok => {
+        Some(user) if ok => {
             note_login(&st, &email, true);
+            st.audit_as(crate::audit::label(&user), &ip, "signin", "");
             let token = new_session(&st, &user)?;
             Ok(Json(json!({ "token": token, "user": user })))
         }
         _ => {
             note_login(&st, &email, false);
+            st.audit_as(email.chars().take(120).collect::<String>(), &ip, "signin.failed", "wrong email or password");
             Err(ApiError::new(StatusCode::UNAUTHORIZED, "Wrong email or password."))
         }
     }
@@ -363,6 +445,7 @@ pub async fn change_password(State(st): S, AuthUser(u): AuthUser, headers: axum:
         // they made then may keep working as this person.
         c.execute("DELETE FROM api_tokens WHERE user_id=?", [u.id.clone()])?;
     }
+    st.audit(&u, "password.change", "");
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -397,6 +480,7 @@ pub struct NewUser {
 pub async fn admin_create_user(State(st): S, AuthUser(u): AuthUser, Json(b): Json<NewUser>) -> ApiResult<Value> {
     need_admin(&u)?;
     let (user, temp) = create_account(&st, &b.name, &b.email, &b.password, b.is_admin).await?;
+    st.audit(&u, "user.create", format!("{}{}", crate::audit::label(&user), if b.is_admin { " as server admin" } else { "" }));
     let mut v = json!(user);
     v["temp_password"] = json!(temp);
     Ok(Json(v))
@@ -500,7 +584,29 @@ pub async fn admin_update_user(State(st): S, AuthUser(u): AuthUser, headers: axu
         tx.execute("UPDATE users SET is_admin=? WHERE id=?", rusqlite::params![a as i64, id])?;
     }
     tx.commit()?;
+    let mut what: Vec<&str> = vec![];
+    if b.name.is_some() { what.push("name") }
+    if b.password.is_some() { what.push("password reset") }
+    if let Some(a) = b.is_admin { what.push(if a { "made server admin" } else { "server admin removed" }) }
+    st.audit(&u, "user.update", format!("user:{id} ({})", what.join(", ")));
     Ok(Json(json!({ "ok": true })))
+}
+
+/// An admin turns off someone's two-step sign-in (a lost phone).
+pub async fn admin_reset_2fa(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
+    need_admin(&u)?;
+    let target = db::user_by_id(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
+    crate::signin::admin_reset_totp(&st, &id)?;
+    st.audit(&u, "account.2fa", format!("off for {}", crate::audit::label(&target)));
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub(crate) async fn hash_password_pub(pw: String) -> Result<String, ApiError> {
+    hash_password_async(pw).await
+}
+
+pub(crate) fn name_from_email_pub(email: &str) -> String {
+    name_from_email(email)
 }
 
 pub async fn admin_delete_user(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
@@ -509,7 +615,7 @@ pub async fn admin_delete_user(State(st): S, AuthUser(u): AuthUser, Path(id): Pa
         return Err(ApiError::bad("You can't delete your own account."));
     }
     let c = st.conn();
-    db::user_by_id(&c, &id)?.ok_or_else(ApiError::not_found)?;
+    let gone = db::user_by_id(&c, &id)?.ok_or_else(ApiError::not_found)?;
     let sole_owner: i64 = c.query_row(
         "SELECT COUNT(*) FROM team_members m
          WHERE m.user_id=?1 AND m.role='owner'
@@ -535,6 +641,7 @@ pub async fn admin_delete_user(State(st): S, AuthUser(u): AuthUser, Path(id): Pa
     tx.execute("DELETE FROM users WHERE id=?", [id.clone()])?;
     tx.commit()?;
     drop(c);
+    st.audit(&u, "user.delete", crate::audit::label(&gone));
     st.emit(Event::TeamsChanged { user_ids: vec![id] });
     Ok(Json(json!({ "ok": true })))
 }
@@ -553,6 +660,7 @@ pub async fn admin_update_settings(State(st): S, AuthUser(u): AuthUser, Json(b):
         db::set_setting(&st.conn(), "notices", if on { "1" } else { "0" })?;
         st.notices.store(on, Ordering::Relaxed);
         st.emit(Event::ServerSettings { notices: on });
+        st.audit(&u, "server.settings", format!("team updates {}", if on { "on" } else { "off" }));
     }
     Ok(Json(json!({ "notices": st.notices_on() })))
 }
@@ -596,6 +704,7 @@ pub async fn rename_team(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<St
         db::team_user_ids(&c, &tid)?
     };
     st.emit(Event::TeamsChanged { user_ids: ids });
+    st.audit(&u, "team.rename", format!("team:{tid}"));
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -606,9 +715,10 @@ pub async fn delete_team(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<St
     }
     let ids = {
         let c = st.conn();
-        db::team_name(&c, &tid)?.ok_or_else(ApiError::not_found)?;
+        let name = db::team_name(&c, &tid)?.ok_or_else(ApiError::not_found)?;
         let ids = db::team_user_ids(&c, &tid)?;
         c.execute("DELETE FROM teams WHERE id=?", [tid.clone()])?;
+        st.audit(&u, "team.delete", format!("\"{name}\" and its workspaces"));
         ids
     };
     st.emit(Event::TeamsChanged { user_ids: ids });
@@ -688,6 +798,7 @@ pub async fn add_member(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<Str
         (target, temp, ids)
     };
     st.emit(Event::TeamsChanged { user_ids: ids });
+    st.audit(&u, "member.add", format!("{} as {} to team:{tid}{}", crate::audit::label(&target), b.role.as_str(), if temp.is_some() { " (new account)" } else { "" }));
     Ok(Json(json!({ "ok": true, "user": target, "created": temp.is_some(), "temp_password": temp })))
 }
 
@@ -721,6 +832,7 @@ pub async fn set_member_role(
         db::team_user_ids(&c, &tid)?
     };
     st.emit(Event::TeamsChanged { user_ids: ids });
+    st.audit(&u, "member.role", format!("user:{uid} is now {} in team:{tid}", b.role.as_str()));
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -750,6 +862,7 @@ pub async fn remove_member(State(st): S, AuthUser(u): AuthUser, Path((tid, uid))
         tx.commit()?;
         db::team_user_ids(&c, &tid)?
     };
+    st.audit(&u, if leaving { "member.leave" } else { "member.remove" }, format!("user:{uid} from team:{tid}"));
     ids.push(uid);
     st.emit(Event::TeamsChanged { user_ids: ids });
     Ok(Json(json!({ "ok": true })))
@@ -871,7 +984,9 @@ pub async fn delete_workspace(State(st): S, AuthUser(u): AuthUser, Path(wid): Pa
             return Err(ApiError::bad("This is your only personal workspace, so it can't be deleted."));
         }
         let ids = db::access_ids(&c, &wid)?;
+        let name: String = c.query_row("SELECT name FROM workspaces WHERE id=?", [wid.clone()], |r| r.get(0))?;
         c.execute("DELETE FROM workspaces WHERE id=?", [wid.clone()])?;
+        st.audit(&u, "workspace.delete", format!("\"{name}\""));
         ids
     };
     st.emit(Event::TeamsChanged { user_ids: ids });
@@ -1107,6 +1222,8 @@ pub async fn create_collection(State(st): S, AuthUser(u): AuthUser, Path(wid): P
         description: String::new(),
         auth: Auth::None,
         variables: vec![],
+        pre_request_script: String::new(),
+        test_script: String::new(),
         rev: 1,
         updated_by: u.name.clone(),
         updated_at: now(),
@@ -1122,6 +1239,8 @@ pub struct UpdateCollection {
     description: Option<String>,
     auth: Option<Auth>,
     variables: Option<Vec<KV>>,
+    pre_request_script: Option<String>,
+    test_script: Option<String>,
     base_rev: Option<i64>,
     #[serde(default)]
     force: bool,
@@ -1129,7 +1248,7 @@ pub struct UpdateCollection {
 
 pub async fn update_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>, Json(b): Json<UpdateCollection>) -> ApiResult<Collection> {
     let cur = db::get_collection(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    need_edit(&st, &cur.workspace_id, &u)?;
+    need_edit_col(&st, &cur.workspace_id, &id, &u)?;
     let col = {
         let c = st.conn();
         let cur = db::get_collection(&c, &id)?.ok_or_else(ApiError::not_found)?;
@@ -1141,6 +1260,8 @@ pub async fn update_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Pa
             description: b.description.unwrap_or_else(|| cur.description.clone()),
             auth: b.auth.unwrap_or_else(|| cur.auth.clone()),
             variables: match b.variables { Some(v) => v.into_iter().filter(|v| !v.is_blank()).collect(), None => cur.variables.clone() },
+            pre_request_script: b.pre_request_script.unwrap_or_else(|| cur.pre_request_script.clone()),
+            test_script: b.test_script.unwrap_or_else(|| cur.test_script.clone()),
             rev: cur.rev + 1,
             updated_by: u.name.clone(),
             updated_at: now(),
@@ -1155,8 +1276,13 @@ pub async fn update_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Pa
 
 pub async fn delete_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let cur = db::get_collection(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
-    need_edit(&st, &cur.workspace_id, &u)?;
-    st.conn().execute("DELETE FROM collections WHERE id=?", [id.clone()])?;
+    need_edit_col(&st, &cur.workspace_id, &id, &u)?;
+    {
+        let c = st.conn();
+        let items = db::collection_items(&c, &id)?;
+        db::record_version(&c, &cur.workspace_id, "collection", &id, &cur.name, &json!({ "collection": cur, "items": items }).to_string(), cur.rev, "delete", &u.name)?;
+        c.execute("DELETE FROM collections WHERE id=?", [id.clone()])?;
+    }
     st.emit(Event::CollectionDeleted { workspace_id: cur.workspace_id, id });
     Ok(Json(json!({ "ok": true })))
 }
@@ -1207,6 +1333,29 @@ pub struct NewItem {
     sort: Option<f64>,
 }
 
+/// Editing inside one collection: the workspace role, unless the person has their own role on
+/// this collection. Workspace admins and owners can always edit.
+pub(crate) fn need_edit_col(st: &AppState, workspace_id: &str, collection_id: &str, user: &User) -> Result<(), ApiError> {
+    let r = role(st, workspace_id, user)?;
+    if r.can_manage() {
+        return Ok(());
+    }
+    let own: Option<String> = st
+        .conn()
+        .query_row("SELECT role FROM collection_roles WHERE collection_id=?1 AND user_id=?2", [collection_id, &user.id], |x| x.get(0))
+        .optional()?;
+    let can = match own.as_deref() {
+        Some("editor") => true,
+        Some(_) => false,
+        None => r.can_edit(),
+    };
+    if can {
+        Ok(())
+    } else {
+        Err(ApiError::new(StatusCode::FORBIDDEN, "You can view this collection but not change it."))
+    }
+}
+
 fn workspace_of_collection(st: &AppState, collection_id: &str) -> Result<String, ApiError> {
     let c = st.conn();
     Ok(db::get_collection(&c, collection_id)?.ok_or_else(ApiError::not_found)?.workspace_id)
@@ -1214,7 +1363,7 @@ fn workspace_of_collection(st: &AppState, collection_id: &str) -> Result<String,
 
 pub async fn create_item(State(st): S, AuthUser(u): AuthUser, Path(cid): Path<String>, Json(b): Json<NewItem>) -> ApiResult<Item> {
     let workspace_id = workspace_of_collection(&st, &cid)?;
-    need_edit(&st, &workspace_id, &u)?;
+    need_edit_col(&st, &workspace_id, &cid, &u)?;
     let item = {
         let c = st.conn();
         if let Some(p) = &b.parent_id {
@@ -1275,7 +1424,7 @@ mod double_option {
 pub async fn update_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>, Json(b): Json<UpdateItem>) -> ApiResult<Item> {
     let cur = db::get_item(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
     let workspace_id = workspace_of_collection(&st, &cur.collection_id)?;
-    need_edit(&st, &workspace_id, &u)?;
+    need_edit_col(&st, &workspace_id, &cur.collection_id, &u)?;
     let item = {
         let c = st.conn();
         let cur = db::get_item(&c, &id)?.ok_or_else(ApiError::not_found)?;
@@ -1318,11 +1467,14 @@ pub async fn update_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Str
 pub async fn delete_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let cur = db::get_item(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
     let workspace_id = workspace_of_collection(&st, &cur.collection_id)?;
-    need_edit(&st, &workspace_id, &u)?;
+    need_edit_col(&st, &workspace_id, &cur.collection_id, &u)?;
     let ids = {
         let c = st.conn();
         let all = db::collection_items(&c, &cur.collection_id)?;
         let ids = db::subtree_ids(&all, &id);
+        let gone: Vec<&Item> = ids.iter().filter_map(|i| all.iter().find(|x| &x.id == i)).collect();
+        let kind = if cur.data.is_folder() { "folder" } else { "request" };
+        db::record_version(&c, &workspace_id, kind, &id, &cur.name, &json!({ "items": gone }).to_string(), cur.rev, "delete", &u.name)?;
         let tx = c.unchecked_transaction()?;
         for i in &ids {
             tx.execute("DELETE FROM items WHERE id=?", [i])?;
@@ -1337,7 +1489,7 @@ pub async fn delete_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Str
 pub async fn duplicate_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Vec<Item>> {
     let cur = db::get_item(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
     let workspace_id = workspace_of_collection(&st, &cur.collection_id)?;
-    need_edit(&st, &workspace_id, &u)?;
+    need_edit_col(&st, &workspace_id, &cur.collection_id, &u)?;
     let created = {
         let c = st.conn();
         let all = db::collection_items(&c, &cur.collection_id)?;
@@ -1435,7 +1587,11 @@ pub async fn update_env(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Stri
 pub async fn delete_env(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let cur = db::get_env(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
     need_edit(&st, &cur.workspace_id, &u)?;
-    st.conn().execute("DELETE FROM environments WHERE id=?", [id.clone()])?;
+    {
+        let c = st.conn();
+        db::record_version(&c, &cur.workspace_id, "environment", &id, &cur.name, &json!(cur).to_string(), cur.rev, "delete", &u.name)?;
+        c.execute("DELETE FROM environments WHERE id=?", [id.clone()])?;
+    }
     st.emit(Event::EnvironmentDeleted { workspace_id: cur.workspace_id, id });
     Ok(Json(json!({ "ok": true })))
 }
@@ -1450,7 +1606,7 @@ pub struct ImportBody {
 pub async fn import(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>, Json(b): Json<ImportBody>) -> ApiResult<Value> {
     need_edit(&st, &wid, &u)?;
     let result = apiferry_core::import::import_any(&b.text).map_err(ApiError::bad)?;
-    let summary = store_import(&st, &wid, &u, &result)?;
+    let (summary, _) = store_import(&st, &wid, &u, &result)?;
     Ok(Json(json!({ "format": result.format, "imported": summary, "warnings": result.warnings })))
 }
 
@@ -1467,15 +1623,21 @@ pub async fn import_url(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<Str
     let r = apiferry_core::import::remote::import_url(&b.url, b.insecure).await.map_err(ApiError::bad)?;
     // the fetch can take a while: this person may have lost the workspace meanwhile
     need_edit(&st, &wid, &u)?;
-    let summary = store_import(&st, &wid, &u, &r.result)?;
+    let (summary, ids) = store_import(&st, &wid, &u, &r.result)?;
+    // remember where an API definition came from, so the collection can be re-synced
+    if ids.len() == 1 && matches!(r.result.format, "OpenAPI 3" | "Swagger 2.0") {
+        crate::resync::save_link(&st.conn(), &ids[0], b.url.trim(), b.insecure)?;
+    }
     Ok(Json(json!({ "format": r.result.format, "imported": summary, "sources": r.sources, "warnings": r.result.warnings })))
 }
 
-fn store_import(st: &AppState, wid: &str, u: &User, result: &apiferry_core::import::ImportResult) -> Result<Vec<Value>, ApiError> {
+fn store_import(st: &AppState, wid: &str, u: &User, result: &apiferry_core::import::ImportResult) -> Result<(Vec<Value>, Vec<String>), ApiError> {
     let mut summary = vec![];
+    let mut ids = vec![];
     for imp in &result.collections {
         let (col, items) = db::insert_imported(&st.conn(), wid, imp, &u.name)?;
         summary.push(json!({ "kind": "collection", "name": col.name, "requests": imp.request_count() }));
+        ids.push(col.id.clone());
         st.emit(Event::CollectionImported { workspace_id: wid.to_string(), collection: col, items });
     }
     for e in &result.environments {
@@ -1492,7 +1654,7 @@ fn store_import(st: &AppState, wid: &str, u: &User, result: &apiferry_core::impo
         summary.push(json!({ "kind": "environment", "name": env.name }));
         st.emit(Event::EnvironmentUpserted { workspace_id: wid.to_string(), environment: env });
     }
-    Ok(summary)
+    Ok((summary, ids))
 }
 
 pub async fn export_collection(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
@@ -1523,7 +1685,7 @@ pub async fn send(AuthUser(_u): AuthUser, Json(req): Json<SendRequest>) -> Respo
 
 // ---------------- personal API tokens (MCP clients, scripts) ----------------
 
-fn random_hex(bytes: usize) -> Result<String, ApiError> {
+pub(crate) fn random_hex(bytes: usize) -> Result<String, ApiError> {
     let mut b = vec![0u8; bytes];
     getrandom::getrandom(&mut b).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "random"))?;
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
@@ -1559,14 +1721,16 @@ pub async fn create_token(State(st): S, AuthUser(u): AuthUser, Json(b): Json<New
         "INSERT INTO api_tokens(id,token_hash,user_id,name,created_at) VALUES(?,?,?,?,?)",
         rusqlite::params![id, hash_token(&token), u.id, name, now()],
     )?;
+    st.audit(&u, "token.create", format!("\"{name}\""));
     Ok(Json(json!({ "id": id, "name": name, "token": token })))
 }
 
 pub async fn delete_token(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
-    let n = st.conn().execute("DELETE FROM api_tokens WHERE id=? AND user_id=?", [id, u.id])?;
+    let n = st.conn().execute("DELETE FROM api_tokens WHERE id=? AND user_id=?", [id, u.id.clone()])?;
     if n == 0 {
         return Err(ApiError::not_found());
     }
+    st.audit(&u, "token.delete", "");
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -1594,6 +1758,7 @@ pub async fn create_invite(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<
         "INSERT INTO invites(id,token_hash,team_id,role,created_by,created_at,expires_at,max_uses,created_by_id) VALUES(?,?,?,?,?,?,?,?,?)",
         rusqlite::params![id, hash_token(&token), tid, b.role.as_str(), u.name, now(), now() + days * 86400, max_uses, u.id],
     )?;
+    st.audit(&u, "invite.create", format!("{} link for team:{tid}, {days} days, {max_uses} uses", b.role.as_str()));
     Ok(Json(json!({ "id": id, "token": token, "role": b.role, "expires_at": now() + days * 86400, "max_uses": max_uses })))
 }
 
@@ -1615,6 +1780,7 @@ pub async fn delete_invite(State(st): S, AuthUser(u): AuthUser, Path(id): Path<S
     let tid = tid.ok_or_else(ApiError::not_found)?;
     need_team_manage(&st, &tid, &u)?;
     st.conn().execute("DELETE FROM invites WHERE id=?", [id])?;
+    st.audit(&u, "invite.delete", format!("link for team:{tid}"));
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -1727,6 +1893,7 @@ pub async fn accept_invite(State(st): S, headers: axum::http::HeaderMap, Path(to
     // a session only for an account made just now (someone signed in keeps their own)
     let session = if created { Some(new_session(&st, &user)?) } else { None };
     st.emit(Event::TeamsChanged { user_ids: ids });
+    st.audit(&user, "invite.accept", format!("joined team:{tid} as {}{}", role.as_str(), if created { " (new account)" } else { "" }));
     Ok(Json(json!({ "team_id": tid, "team": team, "workspace_id": workspace_id, "role": role, "token": session, "user": user })))
 }
 
@@ -1745,8 +1912,8 @@ pub async fn move_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Strin
     let cur = db::get_item(&st.conn(), &id)?.ok_or_else(ApiError::not_found)?;
     let from_ws = workspace_of_collection(&st, &cur.collection_id)?;
     let to_ws = workspace_of_collection(&st, &b.collection_id)?;
-    need_edit(&st, &from_ws, &u)?;
-    need_edit(&st, &to_ws, &u)?;
+    need_edit_col(&st, &from_ws, &cur.collection_id, &u)?;
+    need_edit_col(&st, &to_ws, &b.collection_id, &u)?;
     let (moved, removed) = {
         let c = st.conn();
         let all = db::collection_items(&c, &cur.collection_id)?;
@@ -1783,4 +1950,44 @@ pub async fn move_item(State(st): S, AuthUser(u): AuthUser, Path(id): Path<Strin
     }
     st.emit(Event::ItemsUpserted { workspace_id: to_ws, items: moved.clone() });
     Ok(Json(moved))
+}
+
+// ---------------- packages (pm.require): shared script code of a workspace ----------------
+
+pub async fn list_packages(State(st): S, AuthUser(u): AuthUser, Path(wid): Path<String>) -> ApiResult<Value> {
+    role(&st, &wid, &u)?;
+    let c = st.conn();
+    let mut q = c.prepare("SELECT name, code, updated_by, updated_at FROM packages WHERE workspace_id=? ORDER BY name")?;
+    let rows: Vec<Value> = q
+        .query_map([wid], |r| Ok(json!({ "name": r.get::<_, String>(0)?, "code": r.get::<_, String>(1)?, "updated_by": r.get::<_, String>(2)?, "updated_at": r.get::<_, i64>(3)? })))?
+        .collect::<Result<_, _>>()?;
+    Ok(Json(json!(rows)))
+}
+
+#[derive(Deserialize)]
+pub struct PackageBody {
+    code: String,
+}
+
+pub async fn put_package(State(st): S, AuthUser(u): AuthUser, Path((wid, name)): Path<(String, String)>, Json(b): Json<PackageBody>) -> ApiResult<Value> {
+    need_edit(&st, &wid, &u)?;
+    let name = name.trim().to_string();
+    if name.is_empty() || name.len() > 100 || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
+        return Err(ApiError::bad("A package name uses letters, digits, - _ and . (up to 100)"));
+    }
+    if b.code.len() > 512 * 1024 {
+        return Err(ApiError::bad("A package can be up to 512 KB"));
+    }
+    st.conn().execute(
+        "INSERT INTO packages(workspace_id, name, code, updated_by, updated_at) VALUES(?1,?2,?3,?4,?5)
+         ON CONFLICT(workspace_id, name) DO UPDATE SET code=excluded.code, updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+        rusqlite::params![wid, name, b.code, u.name, db::now()],
+    )?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn delete_package(State(st): S, AuthUser(u): AuthUser, Path((wid, name)): Path<(String, String)>) -> ApiResult<Value> {
+    need_edit(&st, &wid, &u)?;
+    st.conn().execute("DELETE FROM packages WHERE workspace_id=?1 AND name=?2", rusqlite::params![wid, name])?;
+    Ok(Json(json!({ "ok": true })))
 }

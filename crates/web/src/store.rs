@@ -6,13 +6,22 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Panel {
     Collections,
     Environments,
     History,
+    Activity,
+}
+
+/// The right-side panel: a document's Changelog or Comments.
+#[derive(Clone, PartialEq, Debug)]
+pub struct SidePane {
+    /// "changelog" | "comments"
+    pub kind: &'static str,
+    pub doc_id: String,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -20,6 +29,10 @@ pub enum TabKind {
     Request,
     Collection(String),
     Environment(String),
+    /// Collection Runner: (collection id, folder id)
+    Runner(String, Option<String>),
+    /// A folder's settings (Overview, Authorization, Scripts).
+    Folder(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +59,21 @@ pub struct Tab {
     pub section: RwSignal<&'static str>,
     pub resp_section: RwSignal<&'static str>,
     pub preview: RwSignal<bool>,
+    /// The last run of the request's test script (Test Results).
+    pub tests: RwSignal<Option<Vec<crate::scripts::TestResult>>>,
+    /// pm.visualizer.set output of the last run (the Visualize view).
+    pub visual: RwSignal<Option<String>>,
+    /// WebSocket requests: the message log and 0 / 1 / 2 = closed / connecting / open.
+    pub ws_log: RwSignal<Vec<crate::wsreq::WsMsg>>,
+    pub ws_state: RwSignal<crate::wsreq::WsState>,
+    /// Runner tabs only.
+    pub runner: Option<crate::runner::Runner>,
+    /// The response pane shows this saved example, not a live response.
+    pub example: RwSignal<Option<String>>,
+    /// "Send and Download": save the body as a file when it arrives.
+    pub download: RwSignal<bool>,
+    /// Bumped on each send and on Cancel: a reply for an older number is dropped.
+    pub send_id: RwSignal<u64>,
 }
 
 impl Tab {
@@ -74,11 +102,73 @@ pub struct Settings {
     /// Team updates: a system notification / a short sound when a teammate posts.
     pub notify: bool,
     pub sound: bool,
+    /// Proxy: "" = system proxy, "none" = direct, else a URL. Kept on this device.
+    pub proxy: String,
+    pub no_proxy: String,
+    /// Extra trusted CA certificates (PEM).
+    pub ca_pem: String,
+    /// Client certificates by host, as in Postman's Settings > Certificates.
+    pub certs: Vec<ClientCertEntry>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ClientCertEntry {
+    /// host, or host:port
+    pub host: String,
+    pub cert: String,
+    pub key: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { insecure: false, timeout_ms: 60_000, autosave: false, autosave_ms: 2000, notify: true, sound: true }
+        Settings {
+            insecure: false,
+            timeout_ms: 60_000,
+            autosave: false,
+            autosave_ms: 2000,
+            notify: true,
+            sound: true,
+            proxy: String::new(),
+            no_proxy: String::new(),
+            ca_pem: String::new(),
+            certs: vec![],
+        }
+    }
+}
+
+impl Settings {
+    /// Proxy and certificates for a URL: the client certificate whose host matches.
+    pub fn net_for(&self, url: &str) -> NetConfig {
+        let (host, port) = match url.split_once("://").map(|x| x.1).unwrap_or(url).split(['/', '?', '#']).next() {
+            Some(hp) => {
+                let hp = hp.rsplit('@').next().unwrap_or(hp).to_ascii_lowercase();
+                match hp.rsplit_once(':') {
+                    Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() => (h.to_string(), Some(p.to_string())),
+                    _ => (hp, None),
+                }
+            }
+            None => (String::new(), None),
+        };
+        let cert = self.certs.iter().find(|c| {
+            let ch = c.host.trim().to_ascii_lowercase();
+            let ch = ch.split_once("://").map(|x| x.1.to_string()).unwrap_or(ch);
+            match ch.rsplit_once(':') {
+                Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => h == host && Some(p) == port.as_deref(),
+                _ => !ch.is_empty() && ch == host,
+            }
+        });
+        NetConfig {
+            // a custom proxy still being typed ("http://") is not used yet
+            proxy: match self.proxy.trim() {
+                p if p != "none" && p.split_once("://").map(|x| x.1).unwrap_or(p).trim_matches('/').is_empty() => String::new(),
+                p => p.to_string(),
+            },
+            no_proxy: self.no_proxy.trim().to_string(),
+            client_cert: cert.map(|c| c.cert.clone()).unwrap_or_default(),
+            client_key: cert.map(|c| c.key.clone()).unwrap_or_default(),
+            ca_pem: self.ca_pem.clone(),
+        }
     }
 }
 
@@ -101,10 +191,31 @@ pub enum Modal {
     /// A workspace: name, who can see it, its people, moving it to a team.
     Workspace { id: String },
     Users,
+    Audit,
     Settings,
     Shortcuts,
     /// Your own name and password.
     Account,
+    /// Code snippet of a request tab (Postman's `</>`).
+    Code { tab: u64 },
+    /// The cookie jar.
+    Cookies,
+    /// Global variables (pm.globals).
+    Globals,
+    /// The vault (pm.vault): secrets kept in this browser.
+    Vault,
+    /// pm.require packages of the workspace.
+    Packages,
+    /// A collection's monitor (scheduled runs on the server).
+    Monitor { id: String },
+    /// One version from a Changelog or the Activity feed: what changed, and Restore.
+    Version { id: i64 },
+    CollectionRoles { id: String },
+    Fork { id: String },
+    Merge { id: String, pull: bool },
+    Resync { id: String },
+    Share { id: String },
+    Mock { id: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -150,10 +261,97 @@ pub struct Store {
     pub unread: RwSignal<HashMap<String, i64>>,
     /// The Team updates panel is open.
     pub dock: RwSignal<bool>,
+    pub side: RwSignal<Option<SidePane>>,
+    /// Bumped on every change from the server: open history panels refresh.
+    pub activity_rev: RwSignal<u64>,
+    /// Comments per document in the open workspace (for the Comments buttons).
+    pub comment_counts: RwSignal<std::collections::HashMap<String, i64>>,
+    /// This person's own roles on single collections ("editor"/"viewer"), over the workspace role.
+    pub col_roles: RwSignal<std::collections::HashMap<String, String>>,
     /// The request the next post is about ("Notify team").
     pub compose_item: RwSignal<Option<String>>,
     /// Saves of collection / environment settings that are on their way ("c:<id>", "e:<id>").
     pub doc_saves: RwSignal<Vec<String>>,
+    /// The Console (as in Postman): each request sent, and what scripts logged. Newest last.
+    pub console: RwSignal<Vec<ConsoleLine>>,
+    pub console_open: RwSignal<bool>,
+    /// Bumped when an environment's current values (this device only) change.
+    pub cur_rev: RwSignal<u64>,
+    /// Postman's two-pane view (Ctrl+Alt+V): response beside the request.
+    pub two_pane: RwSignal<bool>,
+    /// Ctrl+\ hides the left sidebar.
+    pub sidebar_hidden: RwSignal<bool>,
+    /// The find bar over the response body (Ctrl+F).
+    pub find_open: RwSignal<bool>,
+    /// Search everything (Ctrl+K).
+    pub palette: RwSignal<bool>,
+}
+
+/// One request to run (Send, or a step of the Collection Runner).
+pub struct Exec {
+    pub item_id: Option<String>,
+    pub name: String,
+    pub draft: RequestData,
+    /// The data file row of this iteration (pm.iterationData).
+    pub data: BTreeMap<String, String>,
+    pub iteration: usize,
+    pub iterations: usize,
+    /// No error toasts (the Runner shows errors in its results).
+    pub quiet: bool,
+}
+
+#[derive(Default)]
+pub struct ExecResult {
+    /// None when a pre-request script skipped the request.
+    pub response: Option<Result<SendResponse, String>>,
+    pub tests: Option<Vec<crate::scripts::TestResult>>,
+    pub visual: Option<String>,
+    pub skipped: bool,
+    pub script_error: Option<String>,
+    /// pm.execution.setNextRequest(name): Some(None) means stop.
+    pub next: Option<Option<String>>,
+    pub url: String,
+    pub draft: RequestData,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConsoleLine {
+    pub id: u64,
+    pub at: f64,
+    /// log | info | warn | error | request
+    pub level: String,
+    pub text: String,
+    /// For a request line: the response status (0 = failed).
+    pub status: u16,
+    /// For a request line: what was sent and received (expand it in the Console).
+    pub detail: Option<std::sync::Arc<ReqLog>>,
+}
+
+/// One request as the Console shows it, as in Postman: Network, headers and bodies.
+#[derive(Debug, Default, PartialEq)]
+pub struct ReqLog {
+    pub method: String,
+    pub url: String,
+    pub time_ms: u64,
+    pub size: u64,
+    pub req_headers: Vec<(String, String)>,
+    pub req_body: String,
+    pub resp_headers: Vec<(String, String)>,
+    pub resp_body: String,
+    pub error: Option<String>,
+}
+
+/// Console copies of bodies are capped: the Console keeps up to 500 lines.
+fn cap_text(s: &str) -> String {
+    const MAX: usize = 16 * 1024;
+    if s.len() <= MAX {
+        return s.to_string();
+    }
+    let mut end = MAX;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n… ({} more bytes)", &s[..end], s.len() - end)
 }
 
 thread_local! {
@@ -203,6 +401,20 @@ thread_local! {
     static NEXT: RefCell<u64> = const { RefCell::new(1) };
     /// Sync bookkeeping (not reactive).
     static SYNC: RefCell<SyncState> = RefCell::new(SyncState::default());
+    /// Variable saves from scripts: key ("c:<id>"/"e:<id>") -> (a save is in flight, newest list to send).
+    static SCRIPT_SAVES: RefCell<HashMap<String, (bool, Option<Vec<KV>>)>> = RefCell::new(HashMap::new());
+}
+
+/// The variables scripts set that the server doesn't have yet (shown until saved).
+fn script_vars_pending(key: &str) -> Option<Vec<KV>> {
+    let s = store();
+    SCRIPT_SAVES.with(|m| m.borrow().contains_key(key)).then(|| {
+        match key.split_once(':') {
+            Some(("c", id)) => s.collections.with_untracked(|cs| cs.iter().find(|c| c.id == id).map(|c| c.variables.clone())),
+            Some((_, id)) => s.envs.with_untracked(|es| es.iter().find(|e| e.id == id).map(|e| e.variables.clone())),
+            None => None,
+        }
+    })?
 }
 
 #[derive(Default)]
@@ -215,6 +427,9 @@ struct SyncState {
     pending: Option<Vec<Event>>,
     /// Ids that were deleted. Ids are never reused, so a late upsert for one is stale.
     tombstones: HashSet<String>,
+    /// The workspace whose saved tabs were restored. Until then nothing may overwrite the
+    /// saved tabs (a failed first load would otherwise wipe unsaved drafts).
+    tabs_restored: Option<String>,
     last_msg: f64,
     watchdog: bool,
 }
@@ -298,13 +513,13 @@ impl Store {
                 m.into_iter()
                     .map(|(k, mut v)| {
                         // manual order, folders and requests mixed (like Postman)
-                        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        crate::util::sort_with(&mut v, |a, b| a.0.total_cmp(&b.0));
                         (k, v.into_iter().map(|x| x.2).collect())
                     })
                     .collect()
             })
         });
-        let settings: Settings = ls_get("af.settings").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let settings: Settings = ls_get("af.settings").and_then(|s| apiferry_core::de::from_json(&s).ok()).unwrap_or_default();
         // History is per user (loaded on sign-in): a shared PC must not show the last person's calls.
         api::ls_del("af.history");
         let history: Vec<HistoryEntry> = vec![];
@@ -335,8 +550,120 @@ impl Store {
             notices_more: RwSignal::new(false),
             unread: RwSignal::new(HashMap::new()),
             dock: RwSignal::new(ls_get("af.dock").is_some()),
+            side: RwSignal::new(None),
+            activity_rev: RwSignal::new(0),
+            comment_counts: RwSignal::new(Default::default()),
+            col_roles: RwSignal::new(Default::default()),
             compose_item: RwSignal::new(None),
             doc_saves: RwSignal::new(vec![]),
+            console: RwSignal::new(vec![]),
+            console_open: RwSignal::new(false),
+            cur_rev: RwSignal::new(0),
+            two_pane: RwSignal::new(ls_get("af.twopane").as_deref() == Some("1")),
+            sidebar_hidden: RwSignal::new(ls_get("af.sidebar").as_deref() == Some("hidden")),
+            find_open: RwSignal::new(false),
+            palette: RwSignal::new(false),
+        }
+    }
+
+    pub fn log(&self, level: &str, text: impl Into<String>, status: u16) {
+        let line = ConsoleLine { id: next_id(), at: api::now_ms(), level: level.into(), text: text.into(), status, detail: None };
+        self.push_line(line);
+    }
+
+    fn push_line(&self, line: ConsoleLine) {
+        self.console.update(|c| {
+            c.push(line);
+            // a ring: the console never grows without bound
+            if c.len() > 500 {
+                c.drain(..c.len() - 500);
+            }
+        });
+    }
+
+    /// An environment's current values, as in Postman: kept on this device only, never sent to
+    /// the server or the team. They win over the shared initial values.
+    pub fn current_values(&self, env_id: &str) -> BTreeMap<String, String> {
+        self.cur_rev.track();
+        ls_get(&format!("af.cur.{env_id}")).and_then(|t| apiferry_core::de::from_json(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn set_current_values(&self, env_id: &str, m: &BTreeMap<String, String>) {
+        let k = format!("af.cur.{env_id}");
+        if m.is_empty() {
+            api::ls_del(&k);
+        } else {
+            ls_set(&k, &serde_json::to_string(m).unwrap_or_default());
+        }
+        self.cur_rev.update(|n| *n += 1);
+    }
+
+    /// The variables a request uses: initial values, with this device's current values on top
+    /// (and variables only set here, by scripts or by hand).
+    pub fn effective_env(&self, e: &Environment) -> Vec<KV> {
+        let cur = self.current_values(&e.id);
+        let mut v = e.variables.clone();
+        for x in v.iter_mut() {
+            if let Some(c) = cur.get(&x.key) {
+                x.value = c.clone();
+            }
+        }
+        for (k, c) in &cur {
+            if !v.iter().any(|x| &x.key == k) {
+                v.push(KV::new(k.clone(), c.clone()));
+            }
+        }
+        v
+    }
+
+    /// Scripts, captures and "Set as variable" change current values (this device only), as in
+    /// Postman: a token you log in with is never shared by accident.
+    fn set_current(&self, env_id: &str, changes: &BTreeMap<String, Option<String>>) {
+        let mut cur = untrack(|| self.current_values(env_id));
+        for (k, v) in changes {
+            match v {
+                Some(v) => {
+                    cur.insert(k.clone(), v.clone());
+                }
+                None => {
+                    cur.remove(k);
+                }
+            }
+        }
+        self.set_current_values(env_id, &cur);
+    }
+
+    pub fn toggle_two_pane(&self) {
+        let v = !self.two_pane.get_untracked();
+        self.two_pane.set(v);
+        self.split.set(0.5);
+        ls_set("af.twopane", if v { "1" } else { "0" });
+    }
+
+    pub fn toggle_sidebar(&self) {
+        let v = !self.sidebar_hidden.get_untracked();
+        self.sidebar_hidden.set(v);
+        ls_set("af.sidebar", if v { "hidden" } else { "shown" });
+    }
+
+    /// Globals (pm.globals): kept in this browser, per workspace.
+    pub fn globals(&self) -> Vec<KV> {
+        let Some(w) = self.workspace_id.get_untracked() else { return vec![] };
+        ls_get(&format!("af.globals.{w}")).and_then(|t| apiferry_core::de::from_json(&t).ok()).unwrap_or_default()
+    }
+
+    /// The vault (pm.vault, {{vault:key}}): secrets kept only in this browser, never sent to the server.
+    pub fn vault(&self) -> Vec<KV> {
+        ls_get("af.vault").and_then(|t| apiferry_core::de::from_json(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn set_vault(&self, list: &[KV]) {
+        ls_set("af.vault", &serde_json::to_string(list).unwrap_or_default());
+    }
+
+    pub fn set_globals(&self, list: &[KV]) {
+        if let Some(w) = self.workspace_id.get_untracked() {
+            ls_set(&format!("af.globals.{w}"), &serde_json::to_string(list).unwrap_or_default());
         }
     }
 
@@ -398,6 +725,40 @@ impl Store {
 
     pub fn can_edit(&self) -> bool {
         self.role().can_edit()
+    }
+
+    /// May change things in this collection: the person's own role on it, else the workspace
+    /// role. Workspace admins and owners always may.
+    pub fn can_edit_col(&self, collection_id: &str) -> bool {
+        let r = self.role();
+        if r.can_manage() {
+            return true;
+        }
+        match self.col_roles.with(|m| m.get(collection_id).cloned()).as_deref() {
+            Some("editor") => true,
+            Some(_) => false,
+            None => r.can_edit(),
+        }
+    }
+
+    /// The same for a saved request or folder (unsaved ones: the workspace role).
+    pub fn can_edit_item(&self, item_id: Option<&str>) -> bool {
+        match item_id.and_then(|i| self.item(i)) {
+            Some(it) => self.can_edit_col(&it.collection_id),
+            None => self.can_edit(),
+        }
+    }
+
+    pub fn load_col_roles(&self) {
+        let Some(wid) = self.workspace_id.get_untracked() else { return };
+        let s = *self;
+        spawn_local(async move {
+            if let Ok(m) = api::get::<std::collections::HashMap<String, String>>(&format!("/workspaces/{wid}/my-collection-roles")).await {
+                if s.workspace_id.get_untracked().as_ref() == Some(&wid) {
+                    s.col_roles.set(m);
+                }
+            }
+        });
     }
 
     pub fn tab(&self, key: u64) -> Option<Tab> {
@@ -472,13 +833,13 @@ impl Store {
         });
     }
 
-    fn history_key(&self) -> String {
+    pub fn history_key(&self) -> String {
         format!("af.history.{}", self.me.with_untracked(|m| m.as_ref().map(|m| m.user.id.clone()).unwrap_or_default()))
     }
 
     pub fn signed_in(&self, me: Me) {
         let key = format!("af.history.{}", me.user.id);
-        self.history.set(ls_get(&key).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default());
+        self.history.set(ls_get(&key).and_then(|s| apiferry_core::de::from_json(&s).ok()).unwrap_or_default());
         // "af.team" is the key from before teams had several workspaces; ids are unchanged.
         let saved = ls_get("af.team");
         let first = me.workspaces.iter().find(|w| Some(&w.id) == saved.as_ref()).or_else(|| me.workspaces.first()).map(|w| w.id.clone());
@@ -609,6 +970,11 @@ impl Store {
             return;
         }
         self.persist_tabs();
+        // ids deleted (or moved away) in the old workspace may be alive in the new one
+        sync(|st| {
+            st.tombstones.clear();
+            st.tabs_restored = None;
+        });
         self.modal.set(None);
         ls_set("af.team", &id);
         self.workspace_id.set(Some(id.clone()));
@@ -636,6 +1002,15 @@ impl Store {
             st.snap_gen
         });
         let s = *self;
+        let t2 = tid.clone();
+        spawn_local(async move {
+            if let Ok(m) = api::get::<std::collections::HashMap<String, i64>>(&format!("/workspaces/{t2}/comment-counts")).await {
+                if s.workspace_id.get_untracked().as_ref() == Some(&t2) {
+                    s.comment_counts.set(m);
+                }
+            }
+        });
+        self.load_col_roles();
         spawn_local(async move {
             let res = api::get::<Snapshot>(&format!("/workspaces/{tid}/snapshot")).await;
             if sync(|st| st.snap_gen) != generation || s.workspace_id.get_untracked().as_ref() != Some(&tid) {
@@ -650,8 +1025,10 @@ impl Store {
                     for ev in pending {
                         s.apply(ev);
                     }
-                    if restore_tabs {
+                    if restore_tabs || sync(|st| st.tabs_restored.as_ref() != Some(&tid)) {
                         s.restore_tabs();
+                        sync(|st| st.tabs_restored = Some(tid.clone()));
+                        s.persist_tabs();
                     } else {
                         s.after_resync();
                     }
@@ -685,6 +1062,8 @@ impl Store {
         self.close_tabs_where(|k| match k {
             TabKind::Collection(id) => !cols.contains(id),
             TabKind::Environment(id) => !envs.contains(id),
+            TabKind::Runner(id, _) => !cols.contains(id),
+            TabKind::Folder(id) => self.item(id).is_none(),
             TabKind::Request => false,
         });
         if self.active_env.get_untracked().is_some_and(|e| !envs.contains(&e)) {
@@ -745,7 +1124,9 @@ impl Store {
             Some("ready") => {
                 self.online.set(true);
                 // reconnected: anything could have changed while we were away
-                if sync(|st| std::mem::replace(&mut st.connected_once, true)) {
+                // First connect: changes made between the snapshot and this subscription
+                // would be missed, so reload if the snapshot already arrived.
+                if sync(|st| std::mem::replace(&mut st.connected_once, true) || st.tabs_restored.is_some()) {
                     self.resync();
                 }
                 return;
@@ -781,11 +1162,19 @@ impl Store {
 
     /// Apply a change (from the server echo or another member) to local state.
     pub fn apply(&self, ev: Event) {
+        self.activity_rev.update(|n| *n += 1);
         let dead = |id: &str| sync(|st| st.tombstones.contains(id));
+        // a reply that lands after switching workspace belongs to the old one
+        let here = |wid: &str| self.workspace_id.with_untracked(|w| w.as_deref() == Some(wid));
+        let known_col = |cid: &str| self.collections.with_untracked(|cs| cs.iter().any(|c| c.id == cid));
         match ev {
-            Event::CollectionUpserted { collection, .. } => {
-                if dead(&collection.id) {
+            Event::CollectionUpserted { mut collection, .. } => {
+                if dead(&collection.id) || !here(&collection.workspace_id) {
                     return;
+                }
+                // scripts are still saving variables: keep what they set until the last save is back
+                if let Some(v) = script_vars_pending(&format!("c:{}", collection.id)) {
+                    collection.variables = v;
                 }
                 let c2 = collection.clone();
                 self.collections.update(|cs| match cs.iter_mut().find(|c| c.id == collection.id) {
@@ -796,7 +1185,7 @@ impl Store {
                     }
                     None => {
                         cs.push(collection);
-                        cs.sort_by_key(|c| c.name.to_lowercase());
+                        crate::util::sort_with(cs, |a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
                     }
                 });
                 // keep the collection's tab name in sync
@@ -825,7 +1214,7 @@ impl Store {
                 });
             }
             Event::ItemsUpserted { items, .. } => {
-                let items: Vec<Item> = items.into_iter().filter(|i| !dead(&i.id) && !dead(&i.collection_id)).collect();
+                let items: Vec<Item> = items.into_iter().filter(|i| !dead(&i.id) && !dead(&i.collection_id) && known_col(&i.collection_id)).collect();
                 let mut fresh = vec![];
                 self.items.update(|is| {
                     for item in items {
@@ -848,7 +1237,7 @@ impl Store {
                 }
             }
             Event::ItemUpserted { item, .. } => {
-                if dead(&item.id) || dead(&item.collection_id) {
+                if dead(&item.id) || dead(&item.collection_id) || !known_col(&item.collection_id) {
                     return;
                 }
                 let mut newer = true;
@@ -871,10 +1260,14 @@ impl Store {
                 let set: HashSet<String> = ids.into_iter().collect();
                 self.items.update(|is| is.retain(|i| !set.contains(&i.id)));
                 self.orphan_tabs();
+                self.close_tabs_where(|k| matches!(k, TabKind::Folder(id) if set.contains(id)));
             }
-            Event::EnvironmentUpserted { environment, .. } => {
-                if dead(&environment.id) {
+            Event::EnvironmentUpserted { mut environment, .. } => {
+                if dead(&environment.id) || !here(&environment.workspace_id) {
                     return;
+                }
+                if let Some(v) = script_vars_pending(&format!("e:{}", environment.id)) {
+                    environment.variables = v;
                 }
                 let e2 = environment.clone();
                 self.envs.update(|es| match es.iter_mut().find(|e| e.id == environment.id) {
@@ -885,7 +1278,7 @@ impl Store {
                     }
                     None => {
                         es.push(environment);
-                        es.sort_by_key(|e| e.name.to_lowercase());
+                        crate::util::sort_with(es, |a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
                     }
                 });
                 for t in self.tabs.get_untracked() {
@@ -906,6 +1299,23 @@ impl Store {
             Event::ServerSettings { notices } => self.on_server_settings(notices),
             Event::NoticePosted { workspace_id, notice } => self.on_notice(workspace_id, notice),
             Event::NoticeDeleted { workspace_id, id } => self.on_notice_deleted(&workspace_id, id),
+            Event::CollectionRolesChanged { user_id, .. } => {
+                if self.me.with_untracked(|m| m.as_ref().is_some_and(|m| m.user.id == user_id)) {
+                    self.load_col_roles();
+                }
+            }
+            Event::CommentsChanged { doc_id, count, .. } => self.comment_counts.update(|m| {
+                if count > 0 {
+                    m.insert(doc_id, count);
+                } else {
+                    m.remove(&doc_id);
+                }
+            }),
+            Event::Restored { ids, .. } => sync(|st| {
+                for id in &ids {
+                    st.tombstones.remove(id);
+                }
+            }),
         }
     }
 
@@ -960,6 +1370,10 @@ impl Store {
     fn new_tab(&self, kind: TabKind, item_id: Option<String>, name: String, req: RequestData, rev: i64) -> Tab {
         let owner = ROOT.with(|r| r.borrow().clone()).map(|o| o.child()).unwrap_or_default();
         let key = next_id();
+        let runner = match &kind {
+            TabKind::Runner(c, f) => owner.with(|| Some(crate::runner::Runner::new(self, c.clone(), f.clone()))),
+            _ => None,
+        };
         let t = owner.with(|| Tab {
             key,
             kind: StoredValue::new(kind),
@@ -975,6 +1389,14 @@ impl Store {
             section: RwSignal::new("params"),
             resp_section: RwSignal::new("body"),
             preview: RwSignal::new(false),
+            tests: RwSignal::new(None),
+            visual: RwSignal::new(None),
+            ws_log: RwSignal::new(vec![]),
+            ws_state: RwSignal::new(0),
+            runner,
+            example: RwSignal::new(None),
+            download: RwSignal::new(false),
+            send_id: RwSignal::new(0),
         });
         if t.kind.with_value(|k| *k == TabKind::Request) {
             let s = *self;
@@ -1041,6 +1463,20 @@ impl Store {
         self.open_special(TabKind::Collection(id.to_string()), self.collection(id).map(|c| c.name).unwrap_or_default());
     }
 
+    /// The Collection Runner for a collection, or one folder of it.
+    pub fn open_runner(&self, collection: &str, folder: Option<String>) {
+        let name = match folder.as_ref().and_then(|f| self.item(f)) {
+            Some(f) => format!("Runner · {}", f.name),
+            None => format!("Runner · {}", self.collection(collection).map(|c| c.name).unwrap_or_default()),
+        };
+        self.open_special(TabKind::Runner(collection.to_string(), folder), name);
+    }
+
+    pub fn open_folder_tab(&self, id: &str) {
+        let name = self.item(id).map(|i| i.name).unwrap_or_default();
+        self.open_special(TabKind::Folder(id.to_string()), name);
+    }
+
     pub fn open_env_tab(&self, id: &str) {
         let name = self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).map(|e| e.name.clone())).unwrap_or_default();
         self.open_special(TabKind::Environment(id.to_string()), name);
@@ -1100,12 +1536,12 @@ impl Store {
     // ---------- autosave ----------
 
     /// Autosave is on and this tab's request could be saved right now without asking anything.
-    fn can_autosave(&self, t: Tab) -> bool {
+    pub fn can_autosave(&self, t: Tab) -> bool {
         self.settings.with_untracked(|x| x.autosave)
             && t.item_id.with_untracked(|i| i.is_some())
             && t.conflict.with_untracked(|c| c.is_none())
             && self.online.get_untracked()
-            && self.workspace_untracked().is_some_and(|w| w.role.can_edit())
+            && self.can_edit_item(t.item_id.get_untracked().as_deref())
     }
 
     /// Runs inside the tab's own effect, so it reruns whenever something it reads changes:
@@ -1127,7 +1563,7 @@ impl Store {
             && t.item_id.with(|i| i.is_some())
             && !t.saving.get()
             && t.conflict.with(|c| c.is_none())
-            && self.can_edit();
+            && self.can_edit_item(t.item_id.get().as_deref());
         cancel_autosave(t.key, false);
         if !ready {
             return;
@@ -1181,6 +1617,7 @@ impl Store {
     }
 
     pub fn close_tab_now(&self, key: u64) {
+        crate::wsreq::disconnect(key);
         let mut next = None;
         self.tabs.update(|ts| {
             if let Some(p) = ts.iter().position(|t| t.key == key) {
@@ -1203,6 +1640,9 @@ impl Store {
 
     pub fn persist_tabs(&self) {
         let Some(tid) = self.workspace_id.get_untracked() else { return };
+        if sync(|st| st.tabs_restored.as_ref() != Some(&tid)) {
+            return;
+        }
         #[derive(Serialize)]
         struct Saved {
             item: Option<String>,
@@ -1215,11 +1655,14 @@ impl Store {
         let active = self.active.get_untracked();
         let list: Vec<Saved> = self.tabs.with_untracked(|ts| {
             ts.iter()
+                // a runner's results live only as long as the page
+                .filter(|t| t.kind.with_value(|k| !matches!(k, TabKind::Runner(..) | TabKind::Folder(_))))
                 .map(|t| {
                     let kind = t.kind.with_value(|k| match k {
                         TabKind::Request => "r".to_string(),
                         TabKind::Collection(id) => format!("c:{id}"),
                         TabKind::Environment(id) => format!("e:{id}"),
+                        TabKind::Runner(..) | TabKind::Folder(_) => String::new(),
                     });
                     Saved {
                         item: t.item_id.get_untracked(),
@@ -1254,7 +1697,7 @@ impl Store {
             rev: i64,
             active: bool,
         }
-        let list: Vec<Saved> = ls_get(&format!("af.tabs.{tid}")).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let list: Vec<Saved> = ls_get(&format!("af.tabs.{tid}")).and_then(|s| apiferry_core::de::from_json(&s).ok()).unwrap_or_default();
         let mut tabs = vec![];
         let mut active = None;
         for s in list {
@@ -1333,23 +1776,14 @@ impl Store {
         }
         let names = vals.iter().map(|(k, _)| format!("{{{{{k}}}}}")).collect::<Vec<_>>().join(", ");
         let s = *self;
+        if let Some(env) = self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).cloned())) {
+            let ch: BTreeMap<String, Option<String>> = vals.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect();
+            self.set_current(&env.id, &ch);
+            s.toast(format!("Set {names} in {} (current value, on this device)", env.name));
+            return;
+        }
         if !self.can_edit() {
             return self.error("You can view this workspace but not change its variables.");
-        }
-        if let Some(env) = self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).cloned())) {
-            let mut vars = env.variables.clone();
-            merge(&mut vars, &vals);
-            spawn_local(async move {
-                match api::put::<Environment>(&format!("/environments/{}", env.id), &serde_json::json!({ "variables": vars, "force": true })).await {
-                    Ok(e) => {
-                        let en = e.name.clone();
-                        s.apply(Event::EnvironmentUpserted { workspace_id: String::new(), environment: e });
-                        s.toast(format!("Set {names} in {en}"));
-                    }
-                    Err(e) => s.error(e.msg),
-                }
-            });
-            return;
         }
         let Some(col) = item_id.and_then(|id| self.item(&id)).and_then(|it| self.collection(&it.collection_id)) else {
             return self.error("Select an environment (top right) to store captured values.");
@@ -1369,7 +1803,7 @@ impl Store {
     }
 
     pub fn vars_for(&self, tab: &Tab) -> Vars {
-        let env = self.active_env.get().and_then(|id| self.envs.with(|es| es.iter().find(|e| e.id == id).map(|e| e.variables.clone())));
+        let env = self.active_env.get().and_then(|id| self.envs.with(|es| es.iter().find(|e| e.id == id).cloned())).map(|e| self.effective_env(&e));
         let col_vars = tab
             .item_id
             .get()
@@ -1377,12 +1811,28 @@ impl Store {
             .and_then(|it| self.collection(&it.collection_id))
             .map(|c| c.variables)
             .unwrap_or_default();
-        Vars::new(env.as_deref(), &col_vars)
+        let mut v = Vars::new(env.as_deref(), &col_vars);
+        for g in untrack(|| self.globals()).iter().filter(|g| g.enabled && !g.key.is_empty()) {
+            v.set_default(&g.key, &g.value);
+        }
+        for g in self.vault().iter().filter(|g| g.enabled && !g.key.is_empty()) {
+            v.set(&format!("vault:{}", g.key), &g.value);
+        }
+        v
     }
 
     // ---------- send / save ----------
 
     pub fn send(&self, tab: Tab) {
+        if tab.draft.with_untracked(|d| crate::wsreq::is_socket(&d.method)) {
+            return crate::wsreq::primary(tab);
+        }
+        if tab.draft.with_untracked(|d| d.method == crate::grpcreq::METHOD) {
+            return crate::grpcreq::primary(tab);
+        }
+        if !tab.sending.get_untracked() && tab.draft.with_untracked(crate::graphql::is_subscription) {
+            return crate::graphql::subscribe(tab);
+        }
         if tab.sending.get_untracked() {
             return;
         }
@@ -1391,8 +1841,15 @@ impl Store {
             return self.error("Enter a URL first.");
         }
         resolve::set_clock(api::now_ms() as u64);
-        let vars = untrack(|| self.vars_for(&tab));
-        let auth = match tab.item_id.get_untracked().and_then(|id| self.item(&id)) {
+        tab.sending.set(true);
+        tab.send_id.update(|n| *n += 1);
+        let s = *self;
+        spawn_local(async move { s.send_async(tab, draft).await });
+    }
+
+    /// The auth a request is sent with: its own, or inherited from its folders and collection.
+    pub(crate) fn auth_for(&self, item_id: Option<&str>, draft: &RequestData) -> Auth {
+        match item_id.and_then(|id| self.item(id)) {
             Some(it) => match self.collection(&it.collection_id) {
                 Some(col) => {
                     let items = self.items.get_untracked();
@@ -1401,61 +1858,385 @@ impl Store {
                 None => effective_auth([&draft.auth]),
             },
             None => effective_auth([&draft.auth]),
+        }
+    }
+
+    /// The request as Send would build it now (variables resolved, auth applied), for snippets.
+    pub fn built_request(&self, tab: &Tab) -> SendRequest {
+        let draft = tab.draft.get_untracked();
+        let id = tab.item_id.get_untracked();
+        let vars = untrack(|| self.vars_for(tab));
+        build_request(&draft, &self.auth_for(id.as_deref(), &draft), &vars)
+    }
+
+    fn env_vars(&self) -> Option<Vec<KV>> {
+        let e = self.active_env.get_untracked().and_then(|id| self.envs.with_untracked(|es| es.iter().find(|e| e.id == id).cloned()))?;
+        Some(untrack(|| self.effective_env(&e)))
+    }
+
+    fn col_vars(&self, item_id: Option<&str>) -> Vec<KV> {
+        item_id.and_then(|id| self.item(id)).and_then(|it| self.collection(&it.collection_id)).map(|c| c.variables).unwrap_or_default()
+    }
+
+    /// The scopes a script sees, as they are now.
+    fn script_scopes(&self, item_id: Option<&str>, local: &BTreeMap<String, String>, data: &BTreeMap<String, String>) -> crate::scripts::VarScopes {
+        use crate::scripts::kv_map;
+        crate::scripts::VarScopes {
+            environment: self.env_vars().as_deref().map(kv_map).unwrap_or_default(),
+            collection: kv_map(&self.col_vars(item_id)),
+            globals: kv_map(&self.globals()),
+            local: local.clone(),
+            data: data.clone(),
+            vault: kv_map(&self.vault()),
+        }
+    }
+
+    /// The scripts that run for a request, outermost first: collection, folders, request.
+    fn script_chain(&self, item_id: Option<&str>, own: &str, pre: bool) -> Vec<(String, String)> {
+        let mut out = vec![];
+        if let Some(it) = item_id.and_then(|id| self.item(id)) {
+            if let Some(c) = self.collection(&it.collection_id) {
+                let code = if pre { c.pre_request_script } else { c.test_script };
+                if !code.trim().is_empty() {
+                    out.push((format!("Collection \"{}\"", c.name), code));
+                }
+            }
+            let mut folders = vec![];
+            let mut cur = it.parent_id.clone();
+            while let Some(p) = cur {
+                match self.item(&p) {
+                    Some(f) => {
+                        cur = f.parent_id.clone();
+                        if let ItemData::Folder(d) = f.data {
+                            let code = if pre { d.pre_request_script } else { d.test_script };
+                            if !code.trim().is_empty() {
+                                folders.push((format!("Folder \"{}\"", f.name), code));
+                            }
+                        }
+                    }
+                    None => break,
+                }
+                if folders.len() > 64 {
+                    break;
+                }
+            }
+            folders.reverse();
+            out.extend(folders);
+        }
+        if !own.trim().is_empty() {
+            out.push((String::new(), own.to_string()));
+        }
+        out
+    }
+
+    fn log_script(&self, phase: &str, out: &crate::scripts::ScriptOut) {
+        for l in &out.logs {
+            self.log(&l.level, l.text.clone(), 0);
+        }
+        if let Some(e) = &out.error {
+            self.log("error", format!("{phase} script: {e}"), 0);
+        }
+    }
+
+    /// Run one request the full Postman way: pre-request script, send, test script, keep the
+    /// variables scripts set. Used by Send and by the Collection Runner.
+    pub async fn execute(&self, x: Exec) -> ExecResult {
+        use crate::scripts::{run, ScriptRequest, ScriptRun};
+        let Exec { item_id, name, mut draft, data, iteration, iterations, quiet } = x;
+        let id = item_id.as_deref();
+        resolve::set_clock(api::now_ms() as u64);
+        // variables of this run: data file row, then what scripts set locally (pm.variables)
+        let mut local: BTreeMap<String, String> = BTreeMap::new();
+        let mut result = ExecResult::default();
+        let base_vars = |local: &BTreeMap<String, String>| {
+            let mut v = Vars::new(self.env_vars().as_deref(), &self.col_vars(id));
+            for g in self.globals().iter().filter(|g| g.enabled && !g.key.is_empty()) {
+                v.set_default(&g.key, &g.value);
+            }
+            for (k, val) in data.iter().chain(local.iter()) {
+                v.set(k, val);
+            }
+            v
         };
-        if let Auth::Other { kind, .. } = &auth {
+
+        // 1. pre-request scripts: may set variables and change the request before it is built
+        let pre = self.script_chain(id, &draft.pre_request_script, true);
+        if !pre.is_empty() {
+            let scopes = self.script_scopes(id, &local, &data);
+            let out = run(ScriptRun {
+                phase: "prerequest",
+                chain: pre,
+                vars: &scopes,
+                request: ScriptRequest { method: draft.method.clone(), url: draft.url.clone(), headers: draft.headers.clone() },
+                response: None,
+                request_name: &name,
+                request_id: id.unwrap_or(""),
+                iteration,
+                iterations,
+            })
+            .await;
+            self.log_script("Pre-request", &out);
+            if let (Some(e), false) = (&out.error, quiet) {
+                self.error(format!("Pre-request script: {e}"));
+            }
+            for (k, v) in &out.vars.local {
+                match v {
+                    Some(v) => { local.insert(k.clone(), v.clone()); }
+                    None => { local.remove(k); }
+                }
+            }
+            if let Some(r) = &out.request {
+                draft.url = r.url.clone();
+                draft.method = r.method.clone();
+                draft.headers = r.headers.clone();
+            }
+            self.store_script_vars(id, &out.vars);
+            result.script_error = out.error.clone();
+            result.next = out.next.clone();
+            if out.skip {
+                result.skipped = true;
+                self.log("info", format!("{name}: skipped by pm.execution.skipRequest()"), 0);
+                result.draft = draft;
+                return result;
+            }
+        }
+
+        // 2. send
+        let auth = self.auth_for(id, &draft);
+        if let (Auth::Other { kind, .. }, false) = (&auth, quiet) {
             self.error(format!("\"{kind}\" auth isn't supported yet; sending without it."));
         }
+        let vars = base_vars(&local);
         let mut req = build_request(&draft, &auth, &vars);
+        // scripts after the response see the request as sent (variables filled in)
+        let sent = ScriptRequest {
+            method: req.method.clone(),
+            url: req.url.clone(),
+            headers: req.headers.iter().map(|(k, v)| KV::new(k.clone(), v.clone())).collect(),
+        };
         let settings = self.settings.get_untracked();
-        req.insecure = settings.insecure;
-        req.timeout_ms = settings.timeout_ms;
-        tab.sending.set(true);
+        // the request's own Settings tab wins over the app settings
+        req.insecure = draft.settings.ssl_verify.map(|v| !v).unwrap_or(settings.insecure);
+        req.timeout_ms = draft.settings.timeout_ms.unwrap_or(settings.timeout_ms);
+        req.net = settings.net_for(&req.url);
+        result.url = req.url.clone();
+        let line = format!("{} {}", req.method, req.url);
+        let jar = !draft.settings.no_cookie_jar;
+        let cookie_on = jar && !req.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("cookie"));
+        if cookie_on {
+            if let Some(c) = crate::cookies::header_for(&req.url) {
+                req.headers.push(("Cookie".into(), c));
+            }
+        }
+        let mut detail = ReqLog {
+            method: req.method.clone(),
+            url: req.url.clone(),
+            req_headers: req.headers.clone(),
+            req_body: match &req.body {
+                SendBody::None => String::new(),
+                SendBody::Text(t) => cap_text(t),
+                SendBody::Form(f) | SendBody::Multipart(f) => f.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n"),
+            } + &req.files.iter().map(|f| match &f.field {
+                Some(k) => format!("\n{k}: [file] {}", f.file_name),
+                None => format!("[file] {}", f.file_name),
+            }).collect::<String>(),
+            ..Default::default()
+        };
+        let res = api::send(req).await;
+        let (text, status) = match &res {
+            Ok(r) => {
+                if jar {
+                    crate::cookies::store_from(&result.url, &r.headers);
+                }
+                detail.time_ms = r.time_ms;
+                detail.size = r.size;
+                detail.resp_headers = r.headers.clone();
+                detail.resp_body = if r.body_is_base64 { format!("(binary, {})", crate::util::fmt_size(r.size)) } else { cap_text(&r.body) };
+                (format!("{line}  →  {} {} · {} ms · {}", r.status, r.status_text, r.time_ms, crate::util::fmt_size(r.size)), r.status)
+            }
+            Err(e) => {
+                detail.error = Some(e.clone());
+                (format!("{line}  →  failed: {e}"), 0)
+            }
+        };
+        self.push_line(ConsoleLine { id: next_id(), at: api::now_ms(), level: "request".into(), text, status, detail: Some(std::sync::Arc::new(detail)) });
+
+        // 3. post-response scripts (Postman's "tests")
+        let post = self.script_chain(id, &draft.test_script, false);
+        if let (Ok(r), false) = (&res, post.is_empty()) {
+            let scopes = self.script_scopes(id, &local, &data);
+            let out = run(ScriptRun {
+                phase: "test",
+                chain: post,
+                vars: &scopes,
+                request: sent,
+                response: Some(r),
+                request_name: &name,
+                request_id: id.unwrap_or(""),
+                iteration,
+                iterations,
+            })
+            .await;
+            self.log_script("Post-response", &out);
+            if let (Some(e), false) = (&out.error, quiet) {
+                self.error(format!("Post-response script: {e}"));
+            }
+            self.store_script_vars(id, &out.vars);
+            if out.error.is_some() {
+                result.script_error = out.error.clone();
+            }
+            if out.next.is_some() {
+                result.next = out.next.clone();
+            }
+            result.visual = out.visual;
+            result.tests = Some(out.tests);
+        }
+        result.response = Some(res);
+        result.draft = draft;
+        result
+    }
+
+    async fn send_async(&self, tab: Tab, draft: RequestData) {
         let s = *self;
         let name = tab.name.get_untracked();
-        spawn_local(async move {
-            let res = api::send(req).await;
-            let status = match &res {
-                Ok(r) => r.status,
-                Err(_) => 0,
-            };
-            // No-code captures: response values → variables (e.g. a login token).
-            // Postman habit: `pm.environment.set("token", pm.response.json().token)` in the
-            // post-response script works as-is (the common set-variable lines are understood).
-            let mut rules = draft.captures.clone();
-            for c in apiferry_core::capture::from_script(&draft.test_script) {
-                if !rules.iter().any(|r| r.var == c.var) {
-                    rules.push(c);
-                }
-            }
-            let captured: Vec<(String, String)> = match &res {
-                Ok(r) => rules
-                    .iter()
-                    .filter(|c| c.enabled && !c.var.trim().is_empty())
-                    .filter_map(|c| apiferry_core::capture::extract(r, &c.from).map(|v| (c.var.trim().to_string(), v)))
-                    .collect(),
-                Err(_) => vec![],
-            };
-            tab.response.set(Some(match res {
-                Ok(r) => RespState::Done(r),
-                Err(e) => RespState::Failed(e),
-            }));
+        let my_send = tab.send_id.get_untracked();
+        tab.tests.set(None);
+        tab.visual.set(None);
+        tab.example.set(None);
+        let r = self.execute(Exec { item_id: tab.item_id.get_untracked(), name: name.clone(), draft, data: BTreeMap::new(), iteration: 0, iterations: 1, quiet: false }).await;
+        if tab.send_id.get_untracked() != my_send {
+            return; // cancelled (or a newer send started): drop this reply
+        }
+        let mut draft = r.draft;
+        let Some(res) = r.response else {
             tab.sending.set(false);
-            if !captured.is_empty() {
-                s.set_variables(tab.item_id.get_untracked(), captured);
+            return;
+        };
+        let status = match &res {
+            Ok(r) => r.status,
+            Err(_) => 0,
+        };
+        // no-code captures (Capture tab)
+        let captured: Vec<(String, String)> = match &res {
+            Ok(r) => draft
+                .captures
+                .iter()
+                .filter(|c| c.enabled && !c.var.trim().is_empty())
+                .filter_map(|c| apiferry_core::capture::extract(r, &c.from).map(|v| (c.var.trim().to_string(), v)))
+                .collect(),
+            Err(_) => vec![],
+        };
+        tab.tests.set(r.tests);
+        tab.visual.set(r.visual);
+        if std::mem::take(&mut *tab.download.write()) {
+            if let Ok(resp) = &res {
+                api::download_response(&api::response_file_name(&r.url, resp), resp);
             }
-            let mut req = draft;
-            // keep localStorage small: big bodies are not worth storing in history
-            if let Body::Raw { text, .. } = &mut req.body {
-                if text.len() > 32 * 1024 {
-                    text.truncate(text.char_indices().nth(32 * 1024).map(|(i, _)| i).unwrap_or(text.len()));
+        }
+        tab.response.set(Some(match res {
+            Ok(r) => RespState::Done(r),
+            Err(e) => RespState::Failed(e),
+        }));
+        tab.sending.set(false);
+        if !captured.is_empty() {
+            s.set_variables(tab.item_id.get_untracked(), captured);
+        }
+        // keep localStorage small: big bodies are not worth storing in history
+        if let Body::Raw { text, .. } = &mut draft.body {
+            const MAX: usize = 4 * 1024;
+            if text.len() > MAX {
+                let mut end = MAX;
+                while !text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                text.truncate(end);
+            }
+        }
+        s.history.update(|h| {
+            h.insert(0, HistoryEntry { at: api::now_ms(), name, req: draft, status });
+            h.truncate(100);
+        });
+        ls_set(&s.history_key(), &serde_json::to_string(&s.history.get_untracked()).unwrap_or_default());
+    }
+
+    /// Save variables scripts changed, one save at a time per environment / collection, always
+    /// the newest full list: saves can't arrive out of order or undo each other.
+    fn queue_vars_save(&self, key: String, path: String, vars: Vec<KV>) {
+        let busy = SCRIPT_SAVES.with(|m| {
+            let mut m = m.borrow_mut();
+            let e = m.entry(key.clone()).or_insert((false, None));
+            e.1 = Some(vars);
+            std::mem::replace(&mut e.0, true)
+        });
+        if busy {
+            return; // the save in flight sends the newest list when it is back
+        }
+        let s = *self;
+        spawn_local(async move {
+            loop {
+                let Some(vars) = SCRIPT_SAVES.with(|m| m.borrow_mut().get_mut(&key).and_then(|e| e.1.take())) else { break };
+                let body = serde_json::json!({ "variables": vars, "force": true });
+                let res = if key.starts_with("e:") {
+                    api::put::<Environment>(&path, &body).await.map(|e| Event::EnvironmentUpserted { workspace_id: e.workspace_id.clone(), environment: e })
+                } else {
+                    api::put::<Collection>(&path, &body).await.map(|c| Event::CollectionUpserted { workspace_id: c.workspace_id.clone(), collection: c })
+                };
+                let last = SCRIPT_SAVES.with(|m| m.borrow().get(&key).is_none_or(|e| e.1.is_none()));
+                if last {
+                    SCRIPT_SAVES.with(|m| m.borrow_mut().remove(&key));
+                }
+                match res {
+                    Ok(ev) if last => s.apply(ev),
+                    Ok(_) => {}
+                    Err(e) => s.error(e.msg),
+                }
+                if last {
+                    break;
                 }
             }
-            s.history.update(|h| {
-                h.insert(0, HistoryEntry { at: api::now_ms(), name, req, status });
-                h.truncate(100);
-            });
-            ls_set(&s.history_key(), &serde_json::to_string(&s.history.get_untracked()).unwrap_or_default());
         });
+    }
+
+    /// Keep what a script set: environment (the selected one), collection variables, globals.
+    /// Quietly, like Postman: the Console says what changed. The change shows at once (the next
+    /// request of a run sees it), then is saved.
+    fn store_script_vars(&self, item_id: Option<&str>, ch: &crate::scripts::VarChanges) {
+        use crate::scripts::merge_into;
+        if ch.is_empty() {
+            return;
+        }
+        if !ch.vault.is_empty() {
+            let mut g = self.vault();
+            merge_into(&mut g, &ch.vault);
+            self.set_vault(&g);
+        }
+        if !ch.globals.is_empty() {
+            let mut g = self.globals();
+            merge_into(&mut g, &ch.globals);
+            self.set_globals(&g);
+        }
+        if !ch.environment.is_empty() {
+            match self.active_env.get_untracked() {
+                Some(id) => self.set_current(&id, &ch.environment),
+                None => self.log("warn", "pm.environment.set: no environment is selected (top right), so nothing was stored.", 0),
+            }
+        }
+        if !ch.collection.is_empty() {
+            let col = item_id.and_then(|id| self.item(id)).and_then(|it| self.collection(&it.collection_id));
+            match col {
+                Some(col) if self.can_edit_col(&col.id) => {
+                    let mut vars = col.variables.clone();
+                    merge_into(&mut vars, &ch.collection);
+                    if vars != col.variables {
+                        let id = col.id.clone();
+                        self.collections.update(|cs| if let Some(c) = cs.iter_mut().find(|c| c.id == id) { c.variables = vars.clone() });
+                        self.queue_vars_save(format!("c:{id}"), format!("/collections/{id}"), vars);
+                    }
+                }
+                Some(_) => self.log("warn", "pm.collectionVariables.set: you can view this workspace but not change its variables.", 0),
+                None => self.log("warn", "pm.collectionVariables.set: save the request into a collection first.", 0),
+            }
+        }
     }
 
     pub fn save(&self, tab: Tab, force: bool) {
@@ -1683,15 +2464,17 @@ impl Store {
                 }
                 ConfirmAction::CloseDirtyTab(_) => return,
             };
+            // Our own delete: its tabs close instead of showing "deleted by a teammate". Found
+            // now: the server's event can arrive before its reply and unlink them.
+            let gone: Vec<String> = match &ev {
+                Event::ItemsDeleted { ids, .. } => ids.clone(),
+                Event::CollectionDeleted { id, .. } => s.items.with_untracked(|is| is.iter().filter(|i| &i.collection_id == id).map(|i| i.id.clone()).collect()),
+                _ => vec![],
+            };
+            let keys: Vec<u64> = s.tabs.with_untracked(|ts| ts.iter().filter(|t| t.item_id.get_untracked().is_some_and(|i| gone.contains(&i))).map(|t| t.key).collect());
             match api::del(&path).await {
                 Ok(_) => {
-                    // Our own delete: close its tabs instead of showing "deleted by a teammate".
-                    let gone: Vec<String> = match &ev {
-                        Event::ItemsDeleted { ids, .. } => ids.clone(),
-                        Event::CollectionDeleted { id, .. } => s.items.with_untracked(|is| is.iter().filter(|i| &i.collection_id == id).map(|i| i.id.clone()).collect()),
-                        _ => vec![],
-                    };
-                    let keys: Vec<u64> = s.tabs.with_untracked(|ts| ts.iter().filter(|t| t.item_id.get_untracked().is_some_and(|i| gone.contains(&i))).map(|t| t.key).collect());
+                    let keys: Vec<u64> = keys.into_iter().filter(|k| s.tabs.with_untracked(|ts| ts.iter().any(|t| t.key == *k))).collect();
                     for k in keys {
                         s.close_tab_now(k);
                     }
@@ -1742,13 +2525,24 @@ impl Store {
     }
 
     pub fn create_env(&self) {
+        self.create_env_with("New Environment".into(), vec![]);
+    }
+
+    /// A new environment with these variables; one with variables becomes the active one.
+    pub fn create_env_with(&self, name: String, variables: Vec<KV>) {
         let Some(tid) = self.workspace_id.get_untracked() else { return };
         let s = *self;
         spawn_local(async move {
-            match api::post::<Environment>(&format!("/workspaces/{tid}/environments"), &serde_json::json!({ "name": "New Environment" })).await {
+            let select = !variables.is_empty();
+            match api::post::<Environment>(&format!("/workspaces/{tid}/environments"), &serde_json::json!({ "name": name, "variables": variables })).await {
                 Ok(e) => {
                     let id = e.id.clone();
                     s.apply(Event::EnvironmentUpserted { workspace_id: tid, environment: e });
+                    if select {
+                        s.set_env(Some(id.clone()));
+                        s.modal.set(None);
+                        s.toast("Environment created and selected");
+                    }
                     s.panel.set(Panel::Environments);
                     s.open_env_tab(&id);
                 }
@@ -1763,7 +2557,7 @@ impl Store {
         let it = self.item(id)?;
         self.items.with_untracked(|is| {
             let mut v: Vec<&Item> = is.iter().filter(|i| i.collection_id == it.collection_id && i.parent_id == it.parent_id).collect();
-            v.sort_by(|a, b| a.sort.total_cmp(&b.sort));
+            crate::util::sort_with(&mut v, |a, b| a.sort.total_cmp(&b.sort));
             let p = v.iter().position(|i| i.id == id)?;
             v.get(p + 1).map(|i| i.id.clone())
         })
@@ -1774,7 +2568,7 @@ impl Store {
         let cross = it.collection_id != collection_id;
         let siblings: Vec<Item> = self.items.with_untracked(|is| {
             let mut v: Vec<Item> = is.iter().filter(|i| i.collection_id == collection_id && i.parent_id == parent && i.id != id).cloned().collect();
-            v.sort_by(|a, b| a.sort.partial_cmp(&b.sort).unwrap_or(std::cmp::Ordering::Equal));
+            crate::util::sort_with(&mut v, |a, b| a.sort.partial_cmp(&b.sort).unwrap_or(std::cmp::Ordering::Equal));
             v
         });
         let sort = match before.and_then(|b| siblings.iter().position(|s| s.id == b)) {

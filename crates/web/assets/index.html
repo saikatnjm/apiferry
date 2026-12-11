@@ -75,6 +75,69 @@
       };
     })();
   </script>
+  <!-- Pre-request and test scripts (Postman's pm API): crates/web/assets/sandbox.js, put here by
+       scripts/build-web.sh. Each run gets a fresh Web Worker that is ended right after. -->
+  <script type="text/plain" id="af-sandbox">
+@@SANDBOX@@
+  </script>
+  <script>
+    // Find in response (Ctrl+F): marks matches with the CSS Highlight API, so the response
+    // text is not rebuilt. step: 0 = from the start, 1 = next, -1 = previous. Returns [current, total].
+    (function () {
+      var ranges = [], cur = 0, lastQ = "";
+      window.afFind = function (q, step) {
+        var hl = window.CSS && CSS.highlights;
+        var root = document.querySelector(".resp-pane .resp-body");
+        if (step === 0 || q !== lastQ) {
+          ranges = []; cur = 0; lastQ = q;
+          if (root && q) {
+            var needle = q.toLowerCase();
+            var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            for (var n = walker.nextNode(); n && ranges.length < 5000; n = walker.nextNode()) {
+              var t = n.nodeValue.toLowerCase(), i = t.indexOf(needle);
+              while (i >= 0 && ranges.length < 5000) {
+                var r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + q.length); ranges.push(r);
+                i = t.indexOf(needle, i + needle.length);
+              }
+            }
+          }
+        } else if (ranges.length) {
+          cur = (cur + step + ranges.length) % ranges.length;
+        }
+        if (hl) {
+          hl.delete("af-find"); hl.delete("af-find-cur");
+          if (ranges.length) {
+            hl.set("af-find", new Highlight(...ranges));
+            hl.set("af-find-cur", new Highlight(ranges[cur]));
+          }
+        }
+        if (ranges.length) {
+          var el = ranges[cur].startContainer.parentElement;
+          if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", inline: "nearest" });
+        }
+        return [ranges.length ? cur + 1 : 0, ranges.length];
+      };
+    })();
+    (function () {
+      var url = null;
+      // input: JSON text; resolves with JSON text (see sandbox.js for both shapes)
+      window.afScript = function (input) {
+        return new Promise(function (resolve) {
+          var w, done = false;
+          var finish = function (out) { if (done) return; done = true; clearTimeout(timer); if (w) w.terminate(); resolve(out); };
+          var fail = function (msg) { finish(JSON.stringify({ tests: [], logs: [], vars: { environment: {}, collection: {}, globals: {} }, request: null, error: msg })); };
+          var timer = setTimeout(function () { fail("The script ran longer than 10 seconds and was stopped."); }, 10000);
+          try {
+            if (!url) url = URL.createObjectURL(new Blob([document.getElementById("af-sandbox").textContent], { type: "text/javascript" }));
+            w = new Worker(url);
+            w.onmessage = function (e) { finish(e.data); };
+            w.onerror = function (e) { e.preventDefault(); fail("Script error: " + (e.message || "unknown")); };
+            w.postMessage(input);
+          } catch (e) { fail("Scripts can't run here: " + e.message); }
+        });
+      };
+    })();
+  </script>
   <style>
     /* Opening animation: pure CSS + SVG, removed from the page when done (zero cost afterwards).
        By default it never delays the app: it shows only if loading is slow. Settings → Appearance
@@ -155,7 +218,7 @@
       // real load time, from navigation start to a running app (shown in the intro and the status bar)
       window.afLoadMs = window.afLoadMs || Math.round(performance.now());
       const l = document.getElementById("splash-line");
-      if (l) l.innerHTML = `🦀 ready in ${window.afLoadMs} ms <i>✓</i>`;
+      if (l) l.innerHTML = `ready in ${window.afLoadMs} ms <i>✓</i>`;
     }).finally(() => setTimeout(hide, Math.max(0, MIN - (performance.now() - t0))));
   </script>
 </body>
