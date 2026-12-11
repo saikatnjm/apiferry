@@ -39,6 +39,13 @@ struct Conn {
     _cbs: (Closure<dyn FnMut()>, Closure<dyn FnMut(web_sys::MessageEvent)>, Closure<dyn FnMut()>),
 }
 
+/// See api::Socket: the handlers go before the callbacks they point to.
+impl Drop for Conn {
+    fn drop(&mut self) {
+        crate::api::detach(&self.ws);
+    }
+}
+
 thread_local! {
     static CONNS: RefCell<HashMap<u64, Conn>> = RefCell::new(HashMap::new());
 }

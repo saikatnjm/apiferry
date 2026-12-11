@@ -193,6 +193,22 @@ impl Socket {
     }
 }
 
+/// Unhook the browser's handlers before the callbacks are freed. The close event comes later,
+/// and without this it would call a dropped callback (a console error on every reconnect).
+impl Drop for Socket {
+    fn drop(&mut self) {
+        detach(&self.ws);
+        let _ = self.ws.close();
+    }
+}
+
+/// Remove a WebSocket's open / message / close handlers.
+pub fn detach(ws: &web_sys::WebSocket) {
+    ws.set_onopen(None);
+    ws.set_onmessage(None);
+    ws.set_onclose(None);
+}
+
 pub fn ws_url() -> String {
     let b = base();
     let origin = if b.is_empty() { web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default() } else { b };
