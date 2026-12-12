@@ -124,6 +124,29 @@ fn server_card(ui: &mut Ui, st: &mut State) {
             ui.add_space(8.0);
             ui.label(RichText::new(&st.signin.err).color(p().err));
         }
+        // the server is newer than this app: update right here
+        match st.update.clone() {
+            crate::update::Update::Available(v) => {
+                ui.add_space(8.0);
+                if full_accent(ui, &format!("Update this app to {v}")) {
+                    crate::update::start(st, ui.ctx());
+                }
+            }
+            crate::update::Update::Running(v) => {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(format!("Updating to {v}…")).color(p().text_weak));
+                });
+            }
+            crate::update::Update::Done(_) => {
+                ui.add_space(8.0);
+                if full_accent(ui, "Restart to update") {
+                    crate::update::restart(st, ui.ctx());
+                }
+            }
+            crate::update::Update::None => {}
+        }
         if check && !st.signin.busy {
             st.check_server();
         }

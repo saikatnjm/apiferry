@@ -2628,6 +2628,7 @@ pub fn load_requests(st: &mut State) {
 /// The badge count when an admin signs in (afterwards the live connection keeps it).
 pub fn load_reset_count(st: &mut State) {
     waiting_banner(st);
+    crate::update::check(st);
     if !can_admin(st) {
         st.team.reset_pending = 0;
         return;

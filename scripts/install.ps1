@@ -40,12 +40,15 @@
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
 
-    # Start menu and Desktop shortcuts
+    # Start menu and Desktop shortcuts, with the app's icon (the .exe has none of its own)
+    $icon = Join-Path $dir 'apiferry.ico'
+    try { Invoke-WebRequest 'https://saikatnjm.github.io/apiferry/assets/apiferry.ico' -OutFile $icon -UseBasicParsing } catch { }
     $shell = New-Object -ComObject WScript.Shell
     foreach ($place in 'Programs', 'Desktop') {
         $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($place)) 'Apiferry.lnk'))
         $link.TargetPath = $exe
         $link.WorkingDirectory = $dir
+        if (Test-Path $icon) { $link.IconLocation = $icon }
         $link.Description = 'Apiferry API client'
         $link.Save()
     }

@@ -358,6 +358,8 @@ pub struct State {
     pub focus_search: bool,
     /// A team update that just arrived (shown as a banner until dismissed).
     pub notice: Option<Notice>,
+    /// The team server runs a newer Apiferry: the top bar offers it (update.rs).
+    pub update: crate::update::Update,
     /// Team features (panels, dialogs, unread counts): empty until something opens.
     pub team: crate::team::Team,
     /// Team chat: unread counts, and the view once Chat is opened.
@@ -418,6 +420,7 @@ impl State {
             focus_url: false,
             focus_search: false,
             notice: None,
+            update: Default::default(),
             team: Default::default(),
             chat: Default::default(),
             device: Default::default(),
@@ -620,6 +623,9 @@ impl State {
             match res {
                 Ok(v) => {
                     let level = v.get("api").and_then(|x| x.as_u64()).unwrap_or(1);
+                    if let Some(ver) = v.get("version").and_then(|x| x.as_str()) {
+                        crate::update::seen(st, ver);
+                    }
                     if level != crate::net::API_LEVEL {
                         st.signin.err = format!(
                             "This server runs Apiferry {}, and this app is {}. Both need the same release: update {}.",

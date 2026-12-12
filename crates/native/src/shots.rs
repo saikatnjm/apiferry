@@ -124,6 +124,7 @@ impl Shots {
                     });
                 }
             }),
+            Step::Set("03-update", |st| st.update = crate::update::Update::Available("0.2.6".into())),
             Step::Set("27-server-admin", admin),
             Step::Set("27b-admin-requests", |st| {
                 admin(st);

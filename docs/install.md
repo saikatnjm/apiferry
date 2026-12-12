@@ -35,7 +35,11 @@ What the installer does:
    - **macOS:** `/Applications/Apiferry.app` (or `~/Applications` if you can't write to `/Applications`).
    - **Windows:** `%LOCALAPPDATA%\Programs\Apiferry\Apiferry.exe`, plus Start menu and desktop shortcuts.
 
-**Update:** run the same line again. **Remove:** on Linux and macOS,
+**Update:** when your team server runs a newer Apiferry, an **Update to x.y.z** button appears in the
+top bar (and on the sign-in screen). It installs that same version in the background with the line
+below, then **Restart to update** opens it: your tabs and data stay. Installed from the `.deb`? The
+button opens this page instead, since a package needs your password. Turn it off in Settings →
+General → App. Or run the same line again yourself. **Remove:** on Linux and macOS,
 `curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh -s -- --uninstall`. On Windows, delete
 `Apiferry.exe` from the folder above and the Start menu entry. Your saved data is never removed.
 

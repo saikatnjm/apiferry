@@ -39,6 +39,7 @@ mod state;
 mod team;
 mod theme;
 mod ui;
+mod update;
 #[cfg(windows)]
 mod winlink;
 

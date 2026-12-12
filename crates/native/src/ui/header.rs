@@ -41,6 +41,7 @@ pub fn show(ui: &mut Ui, st: &mut State) {
             if crate::icons::icon_button(ui, "refresh", "Refresh (F5)", false).clicked() {
                 st.refresh();
             }
+            update_button(ui, st);
             hosting_chip(ui, st, &mut acts);
         });
     });
@@ -475,4 +476,28 @@ fn account(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
             acts.push(Act::SignOut);
         }
     });
+}
+
+/// "Update to x.y.z" when the team server is newer; "Restart to update" once installed.
+fn update_button(ui: &mut Ui, st: &mut State) {
+    use crate::update::Update;
+    match st.update.clone() {
+        Update::None => {}
+        Update::Available(v) => {
+            let b = ui::accent_button(ui, &format!("Update to {v}"), 0.0)
+                .on_hover_text("Your team server runs a newer Apiferry. Installs it in the background: your tabs and data stay.");
+            if b.clicked() {
+                crate::update::start(st, ui.ctx());
+            }
+        }
+        Update::Running(v) => {
+            ui.spinner();
+            ui.label(RichText::new(format!("Updating to {v}…")).color(p().text_weak).small());
+        }
+        Update::Done(_) => {
+            if ui::accent_button(ui, "Restart to update", 0.0).clicked() {
+                crate::update::restart(st, ui.ctx());
+            }
+        }
+    }
 }

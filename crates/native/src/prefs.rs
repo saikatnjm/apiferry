@@ -63,6 +63,8 @@ pub struct Prefs {
     /// Code snippet panel: the language last picked, and whether {{variables}} stay as they are.
     pub code_lang: String,
     pub code_keep_vars: bool,
+    /// Offer an update when the team server runs a newer Apiferry (one button, nothing in the background).
+    pub update_offer: bool,
 }
 
 impl Default for Prefs {
@@ -84,6 +86,7 @@ impl Default for Prefs {
             script_cookie_domains: vec![],
             code_lang: "curl".into(),
             code_keep_vars: false,
+            update_offer: true,
         }
     }
 }

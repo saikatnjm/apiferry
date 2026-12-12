@@ -217,6 +217,13 @@ fn general(ui: &mut Ui, s: &mut Settings) {
         &mut s.two_pane,
     );
     hosting(ui, &mut s.host);
+    heading(ui, "App");
+    toggle(
+        ui,
+        "Offer app updates",
+        "Show an Update button when your team server runs a newer Apiferry. Nothing is checked in the background.",
+        &mut s.prefs.update_offer,
+    );
 }
 
 /// Host a team on this PC: the port and whether it starts with the app (off by default).
