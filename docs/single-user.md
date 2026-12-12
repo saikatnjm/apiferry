@@ -54,6 +54,7 @@ Open http://localhost:8080 and create your account once. No setup code is needed
 
 ## Later, with a team
 
-When your team wants to share, [set up a team server](install.md#team-server). In the desktop app, open the
+When your team wants to share, [set up a team server](install.md#team-server), or, with no server machine,
+[host the team from your desktop app](self-hosting.md#host-a-team-on-this-pc). In the desktop app, open the
 workspace menu in the top bar and choose **Add a team server**. To move your collections over, use
 **Settings → Data → Export all data** on **This computer**, then **Import** on the team server.

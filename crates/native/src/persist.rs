@@ -149,6 +149,8 @@ pub struct Settings {
     pub prefs: crate::prefs::Prefs,
     /// Settings → Data → Back up to Git (off by default).
     pub git_backup: crate::gitbackup::GitBackup,
+    /// Host a team on this PC: port, start with the app (host.rs).
+    pub host: crate::host::HostCfg,
 }
 
 impl Default for Settings {
@@ -167,6 +169,7 @@ impl Default for Settings {
             env: HashMap::new(),
             prefs: Default::default(),
             git_backup: Default::default(),
+            host: Default::default(),
         }
     }
 }

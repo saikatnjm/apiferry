@@ -6,6 +6,10 @@ Apiferry is organised the way Postman is, so nobody has to learn anything new:
 - A **workspace** holds collections and environments. A team can have as many workspaces as it likes.
 - Everyone also has **personal** workspaces that only they can open.
 
+No server in the office? One person can host the team from their desktop app: see
+[Host a team on this PC](self-hosting.md#host-a-team-on-this-pc). The server's admin can also keep
+a Git history of every team workspace: see [Back up to Git](self-hosting.md#back-up-to-git-optional).
+
 Everything on this page is in the **Workspaces** menu at the top left. It opens with a search box:
 type part of a name and press Enter to open the first match. The last few workspaces you left are
 listed under **Recent**, then **Personal** and one group per team, each sorted by name.
@@ -44,6 +48,9 @@ listed under **Recent**, then **Personal** and one group per team, each sorted b
   7 days and up to 25 people. Whoever opens it signs in, or creates an account right there with
   a password of their own, and joins the team. Revoke it at any time.
   - A link only adds people. It never changes the role of someone who is already in the team.
+- **Copy message for them:** next to a new temporary password or invite link. It copies a short
+  message to paste in chat: where to download Apiferry (skip if installed), the server address,
+  and how to sign in or join. Apiferry sends no email.
   - Someone who left the team or was removed can't come back with a link. An admin adds them again.
   - A link stops working when the person who made it leaves the team or is no longer an admin.
 - **Leave or remove:** in the members list. A person who leaves a team loses its workspaces,

@@ -24,6 +24,7 @@ mod codegen;
 mod cookiejar;
 mod extras;
 mod gitbackup;
+mod host;
 mod local;
 mod localdata;
 mod net;

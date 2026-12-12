@@ -97,6 +97,11 @@ fn people(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
         if copy_line(ui, &pw) {
             todo.push(Box::new(|st| st.toast("Password copied")));
         }
+        let access = apiferry_core::welcome::Access::Account {
+            email: &email,
+            password: &pw,
+        };
+        super::welcome_button(ui, st, None, access, todo);
     }
 
     section(ui, "People on this server");
@@ -232,6 +237,7 @@ fn server(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
     {
         todo.push(Box::new(move |st| team::set_team_updates(st, on)));
     }
+    git_backup(ui, d, todo);
     section(ui, "Sign-in methods");
     hint(
         ui,
@@ -263,4 +269,64 @@ fn server(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
                 }
             });
     });
+}
+
+/// Team backup to Git: every team workspace as files in a Git folder on the server machine.
+fn git_backup(ui: &mut Ui, d: &mut AdminDlg, todo: &mut Vec<Job>) {
+    section(ui, "Back up to Git");
+    hint(
+        ui,
+        "Every team workspace as readable files in a Git folder on the server machine, committed a few seconds after changes. Personal workspaces are not included. Off by default.",
+    );
+    if !loaded(ui, &d.git) {
+        return;
+    }
+    let info = d.git.ready().cloned().unwrap_or_default();
+    if info["git"].as_bool() == Some(false) {
+        ui.label(RichText::new("Git isn't installed on the server machine, so this is off.").color(p().warn));
+        return;
+    }
+    let g = &mut d.git_cfg;
+    ui.checkbox(&mut g.on, "Back up team workspaces");
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Folder on the server").color(p().text_weak));
+        ui.add(
+            egui::TextEdit::singleline(&mut g.folder)
+                .hint_text("~/apiferry-team-backup")
+                .desired_width(300.0),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Push to").color(p().text_weak));
+        ui.add(
+            egui::TextEdit::singleline(&mut g.remote)
+                .hint_text("optional: git@github.com:company/api-backup.git")
+                .desired_width(352.0),
+        );
+    });
+    hint(
+        ui,
+        "Use a private repository. Pushing uses the Git sign-in set up for the account that runs the server.",
+    );
+    ui.checkbox(&mut g.secrets, "Include tokens, passwords and secret variables");
+    if g.secrets {
+        ui.label(
+            RichText::new("Anyone who can read the folder or the repository can use them.")
+                .small()
+                .color(p().warn),
+        );
+    }
+    let changed = serde_json::from_value::<team::GitCfg>(info["config"].clone()).unwrap_or_default() != *g;
+    let ready = !g.on || !g.folder.trim().is_empty();
+    if accent_if(ui, changed && ready, "Save") {
+        todo.push(Box::new(team::save_git));
+    }
+    if let Some(msg) = info["last"]["msg"].as_str() {
+        let at = info["last"]["at"].as_i64().unwrap_or(0);
+        ui.label(
+            RichText::new(format!("Last backup: {msg} · {}", team::ago(at, team::now_s())))
+                .small()
+                .color(p().text_weak),
+        );
+    }
 }

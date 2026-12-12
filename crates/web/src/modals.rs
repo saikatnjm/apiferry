@@ -80,14 +80,20 @@ fn close() {
 
 /// A password the server made for a new account: shown once, for the admin to pass on.
 #[component]
-fn TempPassword(email: String, password: String) -> impl IntoView {
+fn TempPassword(email: String, password: String, #[prop(optional)] team: Option<String>) -> impl IntoView {
     let pw = password.clone();
+    let share = api::share_origin();
+    let msg = {
+        let (em, p) = (email.clone(), password.clone());
+        move || apiferry_core::welcome::message(team.as_deref(), &share.get_untracked(), apiferry_core::welcome::Access::Account { email: &em, password: &p })
+    };
     view! {
         <div class="secret-box">
             <p><b>{format!("Account created for {email}.")}</b>" Pass on this temporary password yourself; it is shown only now. They choose their own at first sign-in."</p>
             <div class="inline invite-link">
                 <input readonly class="wide code-font" prop:value=password on:focus=ev_fn(leptos::ev::focus, move |ev| { let i: web_sys::HtmlInputElement = event_target(&ev); i.select() }) />
                 <button type="button" class="btn" on:click=ev_fn(leptos::ev::click, move |_| { let p = pw.clone(); spawn_local(async move { if api::copy_text(p).await { store().toast("Copied") } }) })>"Copy"</button>
+                <button type="button" class="btn" title="Where to download Apiferry, the server address and how to sign in, ready to paste in chat" on:click=ev_fn(leptos::ev::click, move |_| { let m = msg(); spawn_local(async move { if api::copy_text(m).await { store().toast("Message copied") } }) })>"Copy message for them"</button>
             </div>
         </div>
     }
@@ -465,7 +471,7 @@ fn TeamDialog(id: String) -> impl IntoView {
                 } else {
                     "For people who already have an account on this server. Anyone else joins with an invite link (below) and chooses their own password."
                 }}</p>
-                {move || fresh.get().map(|(em, pw)| view! { <TempPassword email=em password=pw /> })}
+                {move || fresh.get().map(|(em, pw)| view! { <TempPassword email=em password=pw team=team_name.get_untracked() /> })}
                 <InviteLinks team=tid.get_value() />
             </When>
             <div class="sub-label">"Members"</div>
@@ -625,7 +631,12 @@ fn InviteLinks(team: String) -> impl IntoView {
         {move || created.get().map(|link| view! {
             <div class="inline invite-link">
                 <input readonly class="wide" prop:value=link.clone() on:focus=ev_fn(leptos::ev::focus, move |ev| { let i: web_sys::HtmlInputElement = event_target(&ev); i.select() }) />
-                <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| { let l = link.clone(); spawn_local(async move { if api::copy_text(l).await { store().toast("Copied") } }) })>"Copy"</button>
+                <button class="btn" on:click=ev_fn(leptos::ev::click, { let link = link.clone(); move |_| { let l = link.clone(); spawn_local(async move { if api::copy_text(l).await { store().toast("Copied") } }) } })>"Copy"</button>
+                <button class="btn" title="Where to download Apiferry, the server address and how to join, ready to paste in chat" on:click=ev_fn(leptos::ev::click, move |_| {
+                    let name = s.team(&tid()).map(|t| t.name);
+                    let m = apiferry_core::welcome::message(name.as_deref(), &origin(), apiferry_core::welcome::Access::Invite { link: &link });
+                    spawn_local(async move { if api::copy_text(m).await { store().toast("Message copied") } })
+                })>"Copy message for them"</button>
             </div>
             <p class="muted small">"Valid for 7 days, up to 25 people. It's shown only once."</p>
         })}
@@ -1345,6 +1356,7 @@ fn SettingsDialog() -> impl IntoView {
                 }}</p>
             })}
 {(is_admin && !api::is_local()).then(|| view! { <crate::signin::SigninAdmin /> })}
+            {(is_admin && !api::is_local()).then(|| view! { <crate::signin::GitBackupAdmin /> })}
             <ApiTokens />
             <div class="sub-label">"ACCOUNT"</div>
             <p class="muted"><button class="link" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Account)))>"Change your name or password"</button></p>

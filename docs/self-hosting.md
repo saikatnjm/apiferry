@@ -8,6 +8,9 @@ You need it **only to share with a team**. Working alone? See [Using it alone](s
 
 To install it, see [Install: team server](install.md#team-server). This page is about running it for real.
 
+**No server machine?** One person's desktop app can be the team server: see
+[Host a team on this PC](#host-a-team-on-this-pc).
+
 ## Options
 
 | Flag | Env var | Default | Meaning |
@@ -81,6 +84,33 @@ Roles are Owner, Admin, Editor (can change requests) and Viewer (read-only, can 
 including team updates and private workspaces, are in [Teams and workspaces](teams.md). Single sign-on and
 LDAP are in [Sign-in methods](sign-in.md).
 
+## Host a team on this PC
+
+For offices without a server: one person's Apiferry desktop app runs the team server, and
+everyone on the same network connects to it. Nothing extra to install.
+
+1. In the desktop app: workspace menu → **Host a team on this PC** (or, on the sign-in screen,
+   **No server? Host a team on this PC**).
+2. The first time, create the admin account (no setup code is needed on this PC). The system may
+   ask once to allow Apiferry on the network: allow it for private networks.
+3. A **Hosting** chip appears at the top. Click it to copy the address teammates use, like
+   `http://192.168.1.20:8080`, then invite them (**Members & invites** → **Copy message for them**).
+
+Good to know:
+
+- It works while this PC is on and Apiferry is open. Closing the app stops it for everyone; the
+  data stays and comes back next time. Tick **Settings → General → Start hosting when Apiferry
+  opens** so it starts by itself.
+- It uses port 8080. If another program has it, the next free port is used and kept, so the
+  address doesn't change again.
+- Its data is a folder of its own (`team-host` next to the app's data), apart from your private
+  "This computer" data. Linux: `~/.local/share/apiferry-native/team-host`, macOS:
+  `~/Library/Application Support/apiferry-native/team-host`, Windows:
+  `%LOCALAPPDATA%\apiferry-native\team-host`.
+- It is the same server as `apiferry-server`, so moving to a real server later is a copy: stop
+  hosting, copy `apiferry.db` from that folder into the server's data folder, start the server.
+- Back it up like any server: copy `apiferry.db` while hosting is stopped.
+
 ## Put it on the internet with HTTPS (free)
 
 Pick one. All three give you a real HTTPS certificate at no cost.
@@ -137,6 +167,24 @@ or while it runs with `sqlite3 apiferry.db ".backup backup.db"`.
 
 Docker: `docker run --rm -v apiferry-data:/data -v "$PWD":/backup alpine cp /data/apiferry.db /backup/`
 (stop the container first).
+
+### Back up to Git (optional)
+
+**Server admin → Server → Back up to Git** (browser app: the admin settings). Off by default; needs
+Git installed on the server machine.
+
+- Pick a folder on the server machine. Every team workspace is written there as readable files,
+  one per collection and environment, under `team/workspace/`, and committed about 15 seconds
+  after changes stop (and once when the server starts). Personal workspaces are not included.
+- **Push to** (optional): a private repository. Pushing uses the Git sign-in of the account that
+  runs the server (an SSH key or a saved login) and never waits for a password; a failed push is
+  shown on the page and in the audit log, and the backup is still committed.
+- Tokens, passwords and secret variables are written empty unless you tick **Include tokens,
+  passwords and secret variables**.
+- To restore a collection or environment, **Import** its file.
+
+This is a readable history of your team's requests. Keep backing up `apiferry.db` as well: it
+holds accounts, teams, roles and history that the Git files don't.
 
 ## Updating
 

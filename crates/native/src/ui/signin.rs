@@ -108,10 +108,15 @@ fn server_card(ui: &mut Ui, st: &mut State) {
             f.mode = None;
         }
         let mut submit = false;
+        let mut host = false;
         match f.mode {
             None => {
                 ui.add_space(8.0);
                 check |= ui::button(ui, if f.busy { "Connecting..." } else { "Connect" }).clicked();
+                ui.add_space(10.0);
+                host = ui::link(ui, "No server? Host a team on this PC")
+                    .on_hover_text("This PC becomes your team's server: everyone on the office network connects to it, while this PC is on and Apiferry is open.")
+                    .clicked();
             }
             Some(mode) => submit = form(ui, f, mode),
         }
@@ -124,6 +129,9 @@ fn server_card(ui: &mut Ui, st: &mut State) {
         }
         if submit {
             st.submit_signin();
+        }
+        if host {
+            crate::host::start(st, false);
         }
         match st.signin.forgot.act.take() {
             Some(crate::state::ForgotAct::Ask) => st.forgot_ask(),

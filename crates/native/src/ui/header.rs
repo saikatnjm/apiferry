@@ -12,6 +12,8 @@ enum Act {
     Local,
     Server(String),
     AddServer,
+    Host,
+    StopHost,
     SignOut,
     Open(String),
     Modal(Modal),
@@ -36,6 +38,7 @@ pub fn show(ui: &mut Ui, st: &mut State) {
             ui.add_space(4.0);
             settings_menu(ui, st, &mut acts);
             ui::team::bell(ui, st);
+            hosting_chip(ui, st, &mut acts);
         });
     });
     for a in acts {
@@ -48,6 +51,8 @@ pub fn show(ui: &mut Ui, st: &mut State) {
             }
             Act::Server(id) => st.open_server(&id),
             Act::AddServer => st.add_server(),
+            Act::Host => crate::host::start(st, false),
+            Act::StopHost => crate::host::stop(st),
             Act::SignOut => st.sign_out(),
             Act::Open(id) => {
                 st.open_item(&id, false);
@@ -284,7 +289,41 @@ fn team_and_servers(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
         if ui::menu_item(ui, "plus", "Add a team server") {
             acts.push(Act::AddServer);
         }
+        if st.hosting.is_none() && ui::menu_item(ui, "users", "Host a team on this PC") {
+            acts.push(Act::Host);
+        }
     }
+}
+
+/// While this PC hosts a team: a small "Hosting" chip with the address to share, so it is never
+/// forgotten (teammates lose the connection when this app closes).
+fn hosting_chip(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
+    let Some(addr) = crate::host::team_address(st) else { return };
+    let r = ui.add(
+        egui::Button::new(RichText::new("Hosting").small().color(p().accent))
+            .fill(theme::alpha(p().accent, 0.12))
+            .corner_radius(10),
+    );
+    let r = r.on_hover_text(format!(
+        "This PC hosts your team at {addr}. It works while this PC is on and Apiferry is open."
+    ));
+    egui::Popup::menu(&r).show(|ui| {
+        ui.set_min_width(260.0);
+        ui.label(RichText::new("Your team connects to").color(p().text_weak).small());
+        ui.label(RichText::new(&addr).font(theme::mono(13.0)).color(p().text));
+        if ui::menu_item(ui, "copy", "Copy address") {
+            ui.ctx().copy_text(addr.clone());
+        }
+        ui.label(
+            RichText::new("Works while this PC is on and Apiferry is open. Invite people from the team's Members & invites.")
+                .small()
+                .color(p().text_faint),
+        );
+        ui.separator();
+        if ui::menu_item(ui, "trash", "Stop hosting") {
+            acts.push(Act::StopHost);
+        }
+    });
 }
 
 /// Search every request of the workspace by name or URL; Enter opens the first match.

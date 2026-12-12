@@ -267,3 +267,66 @@ pub fn Forgot(email: RwSignal<String>, password: RwSignal<String>) -> impl IntoV
         </When>
     }
 }
+
+/// Settings → Back up to Git (admins): every team workspace as readable files in a Git folder on the server.
+#[component]
+pub fn GitBackupAdmin() -> impl IntoView {
+    let s = store();
+    let v = RwSignal::new(Value::Null);
+    let load = move || spawn_local(async move {
+        match api::get::<Value>("/admin/git-backup").await {
+            Ok(x) => v.set(x),
+            Err(e) => s.error(e.msg),
+        }
+    });
+    load();
+    let set = move |k: &'static str, x: Value| v.update(|v| v["config"][k] = x);
+    let text = move |k: &'static str| v.with(|v| v["config"][k].as_str().unwrap_or("").to_string());
+    let flag = move |k: &'static str| v.with(|v| v["config"][k].as_bool().unwrap_or(false));
+    let save = move |_| {
+        let body = v.with_untracked(|v| v["config"].clone());
+        let on = body["on"].as_bool().unwrap_or(false);
+        spawn_local(async move {
+            match api::put::<Value>("/admin/git-backup", &body).await {
+                Ok(_) => {
+                    s.toast(if on { "Team backup saved. It runs now and after changes." } else { "Team backup is off" });
+                    load();
+                }
+                Err(e) => s.error(e.msg),
+            }
+        });
+    };
+    view! {
+        <div class="sub-label">"Back up to Git"</div>
+        <p class="muted small">"Every team workspace as readable files in a Git folder on the server machine, committed a few seconds after changes. Personal workspaces are not included. Off by default."</p>
+        <When when=rx(move || v.with(|v| v["git"].as_bool() == Some(false)))>
+            <p class="muted small">"Git isn't installed on the server machine, so this is off."</p>
+        </When>
+        <When when=rx(move || v.with(|v| v["git"].as_bool() == Some(true)))>
+            <label class="setting">
+                <span><b>"Back up team workspaces"</b></span>
+                <input type="checkbox" prop:checked=rx(move || flag("on")) on:change=ev_fn(leptos::ev::change, move |ev| set("on", json!(event_target_checked(&ev)))) />
+            </label>
+            <label class="field"><span>"Folder on the server"</span>
+                <input class="wide-in" spellcheck="false" placeholder="~/apiferry-team-backup" prop:value=rx(move || text("folder"))
+                    on:input=ev_fn(leptos::ev::input, move |ev| set("folder", json!(event_target_value(&ev)))) />
+            </label>
+            <label class="field"><span>"Push to"</span>
+                <input class="wide-in" spellcheck="false" placeholder="optional: git@github.com:company/api-backup.git" prop:value=rx(move || text("remote"))
+                    on:input=ev_fn(leptos::ev::input, move |ev| set("remote", json!(event_target_value(&ev)))) />
+            </label>
+            <p class="muted small">"Use a private repository. Pushing uses the Git sign-in set up for the account that runs the server."</p>
+            <label class="setting">
+                <span><b>"Include tokens, passwords and secret variables"</b></span>
+                <input type="checkbox" prop:checked=rx(move || flag("secrets")) on:change=ev_fn(leptos::ev::change, move |ev| set("secrets", json!(event_target_checked(&ev)))) />
+            </label>
+            <When when=rx(move || flag("secrets"))>
+                <p class="small" style="color:var(--danger, #e5534b)">"Anyone who can read the folder or the repository can use them."</p>
+            </When>
+            <p><button class="btn primary" disabled=rx(move || flag("on") && text("folder").trim().is_empty()) on:click=ev_fn(leptos::ev::click, save)>"Save"</button></p>
+            {move || v.with(|v| v["last"].as_object().map(|l| view! {
+                <p class="muted small">{format!("Last backup: {} · {}", l.get("msg").and_then(|m| m.as_str()).unwrap_or(""), crate::util::ago(l.get("at").and_then(|a| a.as_i64()).unwrap_or(0)))}</p>
+            }))}
+        </When>
+    }
+}

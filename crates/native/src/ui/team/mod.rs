@@ -427,3 +427,16 @@ pub(crate) fn avatar(ui: &mut Ui, name: &str) {
         p().text,
     );
 }
+
+/// "Copy message for them": install link, server address and how to get in, ready to paste in
+/// chat for someone new (see `apiferry_core::welcome`).
+pub(crate) fn welcome_button(ui: &mut Ui, st: &State, team: Option<&str>, access: apiferry_core::welcome::Access, todo: &mut Vec<Job>) {
+    let server = team::link_base(&st.net.base(), st.team.team_url.as_deref());
+    if ui::button(ui, "Copy message for them")
+        .on_hover_text("Where to download Apiferry, the server address and how to sign in, ready to paste in chat")
+        .clicked()
+    {
+        ui.ctx().copy_text(apiferry_core::welcome::message(team, &server, access));
+        todo.push(Box::new(|st| st.toast("Message copied")));
+    }
+}

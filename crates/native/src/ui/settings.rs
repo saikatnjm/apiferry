@@ -216,6 +216,28 @@ fn general(ui: &mut Ui, s: &mut Settings) {
         "Two panes side by side instead of one above the other (Ctrl+Alt+V).",
         &mut s.two_pane,
     );
+    hosting(ui, &mut s.host);
+}
+
+/// Host a team on this PC: the port and whether it starts with the app (off by default).
+fn hosting(ui: &mut Ui, h: &mut crate::host::HostCfg) {
+    ui.add_space(12.0);
+    heading(ui, "Host a team on this PC");
+    ui.label(
+        RichText::new("For offices without a server: this PC runs the team server and everyone on the network connects to it (workspace menu → Host a team on this PC). It works while this PC is on and Apiferry is open. The system may ask once to allow Apiferry on the network.")
+            .color(p().text_weak),
+    );
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Port").color(p().text_weak));
+        ui.add(egui::DragValue::new(&mut h.port).range(1024..=65535).speed(1));
+        ui.label(
+            RichText::new("(takes effect the next time hosting starts)")
+                .small()
+                .color(p().text_faint),
+        );
+    });
+    ui.checkbox(&mut h.auto, "Start hosting when Apiferry opens");
 }
 
 fn themes(ui: &mut Ui, s: &mut Settings) {

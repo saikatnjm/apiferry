@@ -318,6 +318,8 @@ pub struct State {
     pub net: Net,
     /// Back up to Git: what was done, what's waiting (gitbackup.rs).
     pub backup: crate::gitbackup::Backup,
+    /// "Host a team on this PC" while it runs (host.rs).
+    pub hosting: Option<apiferry_server::Hosted>,
     pub screen: Screen,
     pub conn: Conn,
     pub servers: Servers,
@@ -384,6 +386,7 @@ impl State {
             servers: Servers::load(),
             settings,
             backup: Default::default(),
+            hosting: None,
             signin: SignIn::default(),
             me: None,
             online: false,
@@ -529,6 +532,14 @@ impl State {
         if !self.import_files.is_empty() {
             return self.start_local(true);
         }
+        if self.settings.host.auto && self.hosting.is_none() {
+            return crate::host::start(self, true);
+        }
+        self.boot_connect();
+    }
+
+    /// Open what was open last (after hosting has started, when it starts with the app).
+    pub fn boot_connect(&mut self) {
         match self.servers.active.clone().as_str() {
             LOCAL => self.start_local(false),
             "" => self.screen = Screen::SignIn,

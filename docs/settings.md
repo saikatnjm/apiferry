@@ -64,6 +64,7 @@ desktop app's, it has:
 - **Team updates:** a system notification and a sound when a teammate posts one.
 - **AI / MCP and API tokens:** tokens for [AI assistants](mcp.md) and scripts that call the server.
 - **For the server's admin:** switching team updates on, [sign-in methods](sign-in.md), and the audit log.
+  Admins can also turn on a [Git backup of every team workspace](self-hosting.md#back-up-to-git-optional).
   Accounts and password resets are in the user menu, under **Server admin** (desktop) or **Users (admin)** (browser).
   See [Forgot your password?](teams.md#forgot-your-password).
 

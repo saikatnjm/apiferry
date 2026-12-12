@@ -2476,6 +2476,20 @@ pub struct AdminDlg {
     pub created: Option<(String, String)>,
     pub code: Option<IssuedCode>,
     pub busy: bool,
+    /// Team backup to Git: the server's answer (setting, git installed, last result).
+    pub git: Load<Value>,
+    /// The setting being edited.
+    pub git_cfg: GitCfg,
+}
+
+/// Team backup to Git, as the admin page edits it (the server's `/admin/git-backup`).
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(default)]
+pub struct GitCfg {
+    pub on: bool,
+    pub folder: String,
+    pub remote: String,
+    pub secrets: bool,
 }
 
 fn admin(st: &mut State) -> Option<&mut AdminDlg> {
@@ -2512,6 +2526,40 @@ pub fn load_admin(st: &mut State) {
             a.audit = Load::from(res);
         }
     });
+    load_git(st);
+}
+
+pub fn load_git(st: &mut State) {
+    st.net.call::<Value>(Method::Get, "/admin/git-backup", None, |st, res| {
+        if let Some(a) = admin(st) {
+            if let Ok(v) = &res {
+                a.git_cfg = serde_json::from_value(v["config"].clone()).unwrap_or_default();
+            }
+            a.git = Load::from(res);
+        }
+    });
+}
+
+/// Save the team backup setting (the server backs up right away when it is on).
+pub fn save_git(st: &mut State) {
+    let Some(cfg) = admin(st).map(|a| a.git_cfg.clone()) else { return };
+    let on = cfg.on;
+    st.net.call::<Value>(
+        Method::Put,
+        "/admin/git-backup",
+        serde_json::to_value(&cfg).ok(),
+        move |st, res| match res {
+            Ok(_) => {
+                st.toast(if on {
+                    "Team backup saved. It runs now and after changes."
+                } else {
+                    "Team backup is off"
+                });
+                load_git(st);
+            }
+            Err(e) => st.error(e.msg),
+        },
+    );
 }
 
 pub fn load_requests(st: &mut State) {

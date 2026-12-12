@@ -358,7 +358,7 @@ pub fn team(ctx: &egui::Context, st: &State, d: &mut TeamDlg, todo: &mut Vec<Job
         let my = info.role;
         if my.can_manage() {
             add_people(ui, st, d, my, todo);
-            invites(ui, d, my, todo);
+            invites(ui, st, d, my, todo);
         }
         members(ui, st, d, my, todo);
         workspaces(ui, st, d, my, todo);
@@ -402,11 +402,16 @@ fn add_people(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec
         if copy_line(ui, &pw) {
             todo.push(Box::new(|st| st.toast("Password copied")));
         }
+        let access = apiferry_core::welcome::Access::Account {
+            email: &email,
+            password: &pw,
+        };
+        super::welcome_button(ui, st, Some(&d.name), access, todo);
         hint(ui, "It is shown only once. Pass it on; at first sign-in they choose their own.");
     }
 }
 
-fn invites(ui: &mut Ui, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
+fn invites(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
     section(ui, "Invite link");
     ui.horizontal(|ui| {
         let roles = team::invite_roles(my);
@@ -422,6 +427,7 @@ fn invites(ui: &mut Ui, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
         if copy_line(ui, &l) {
             todo.push(Box::new(|st| st.toast("Invite link copied")));
         }
+        super::welcome_button(ui, st, Some(&d.name), apiferry_core::welcome::Access::Invite { link: &l }, todo);
         hint(ui, "Valid for 7 days, up to 25 people. It is shown only once.");
     }
     if d.invites.is_empty() {

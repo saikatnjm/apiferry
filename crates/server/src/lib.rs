@@ -11,6 +11,7 @@ mod chat;
 mod comments;
 mod db;
 mod fork;
+mod gitbackup;
 mod grpc;
 mod resync;
 mod roles;
@@ -336,34 +337,10 @@ pub async fn run_cli() {
     if let Err(e) = std::fs::create_dir_all(&cfg.data) {
         die(&format!("can't create data folder {}: {e}", cfg.data.display()));
     }
-    let db_path = cfg.data.join("apiferry.db");
-    let conn = db::open(&db_path.to_string_lossy()).unwrap_or_else(|e| die(&format!("can't open database {}: {e}", db_path.display())));
-    let first_run = db::user_count(&conn).unwrap_or(0) == 0;
-    let notices = db::setting(&conn, "notices").ok().flatten().as_deref() == Some("1");
-    let (events, _) = broadcast::channel(1024);
-    let (audit_tx, audit_rx) = tokio::sync::mpsc::unbounded_channel();
-    let state = Arc::new(AppState {
-        db: std::sync::Mutex::new(conn),
-        events,
-        audit_tx: Some(audit_tx),
-        allow_signup: cfg.allow_signup,
-        users_create_teams: cfg.users_create_teams,
-        failed_logins: Default::default(),
-        // the same code across restarts until it is used (a service restarting doesn't change it)
-        setup_code: std::sync::Mutex::new(first_run.then(|| {
-            let kept = std::fs::read_to_string(&code_file).ok().map(|c| c.trim().to_string()).filter(|c| c.len() >= 6);
-            let code = kept.unwrap_or_else(api::setup_code);
-            write_private(&code_file, &code);
-            code
-        })),
-        setup_file: first_run.then(|| code_file.clone()),
-        team_url: if is_loopback_host(&cfg.host) { None } else { lan_ip().map(|ip| format!("http://{ip}:{}", cfg.port)) },
-        notices: notices.into(),
-        notice_posts: Default::default(),
-        reset_ips: Default::default(),
-    });
+    let (state, audit_rx) = open_state(&cfg.data, &cfg.host, cfg.port, cfg.allow_signup, cfg.users_create_teams).unwrap_or_else(|e| die(&e));
     tokio::spawn(audit::writer(state.clone(), audit_rx));
     tokio::spawn(monitors::scheduler(state.clone()));
+    tokio::spawn(gitbackup::worker(state.clone()));
     let setup_code = state.setup_code.lock().ok().and_then(|c| c.clone());
     let team_url = state.team_url.clone();
     let app = router(state);
@@ -396,6 +373,48 @@ pub async fn run_cli() {
         .unwrap_or_else(|e| die(&e.to_string()));
 }
 
+/// The server's shared state for a database in `data` (made on first use): the first-run setup
+/// code, the address teammates use, and the audit log channel. Used by the standalone server and
+/// by "Host a team on this PC" in the desktop app.
+#[allow(clippy::type_complexity)]
+fn open_state(
+    data: &std::path::Path,
+    host: &str,
+    port: u16,
+    allow_signup: bool,
+    users_create_teams: bool,
+) -> Result<(Arc<AppState>, tokio::sync::mpsc::UnboundedReceiver<audit::Entry>), String> {
+    std::fs::create_dir_all(data).map_err(|e| format!("can't create data folder {}: {e}", data.display()))?;
+    let code_file = data.join("setup-code.txt");
+    let db_path = data.join("apiferry.db");
+    let conn = db::open(&db_path.to_string_lossy()).map_err(|e| format!("can't open database {}: {e}", db_path.display()))?;
+    let first_run = db::user_count(&conn).unwrap_or(0) == 0;
+    let notices = db::setting(&conn, "notices").ok().flatten().as_deref() == Some("1");
+    let (events, _) = broadcast::channel(1024);
+    let (audit_tx, audit_rx) = tokio::sync::mpsc::unbounded_channel();
+    let state = Arc::new(AppState {
+        db: std::sync::Mutex::new(conn),
+        events,
+        audit_tx: Some(audit_tx),
+        allow_signup,
+        users_create_teams,
+        failed_logins: Default::default(),
+        // the same code across restarts until it is used (a service restarting doesn't change it)
+        setup_code: std::sync::Mutex::new(first_run.then(|| {
+            let kept = std::fs::read_to_string(&code_file).ok().map(|c| c.trim().to_string()).filter(|c| c.len() >= 6);
+            let code = kept.unwrap_or_else(api::setup_code);
+            write_private(&code_file, &code);
+            code
+        })),
+        setup_file: first_run.then(|| code_file.clone()),
+        team_url: if is_loopback_host(host) { None } else { lan_ip().map(|ip| format!("http://{ip}:{}", port)) },
+        notices: notices.into(),
+        notice_posts: Default::default(),
+        reset_ips: Default::default(),
+    });
+    Ok((state, audit_rx))
+}
+
 /// All routes: the API, MCP and (with the `web` feature) the web app.
 fn router(state: Arc<AppState>) -> Router {
     // Unauthenticated routes get a small body limit.
@@ -418,6 +437,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/admin/users/{id}/2fa", axum::routing::delete(api::admin_reset_2fa))
         .route("/admin/users/{id}/reset-code", post(reset::code_for))
         .route("/admin/reset-requests", get(reset::list))
+        .route("/admin/git-backup", get(gitbackup::get).put(gitbackup::put))
         .route("/admin/reset-requests/count", get(reset::count))
         .route("/admin/reset-requests/{id}/approve", post(reset::approve))
         .route("/admin/reset-requests/{id}", axum::routing::delete(reset::deny))
@@ -562,6 +582,69 @@ pub async fn start_local(data: std::path::PathBuf) -> Result<(String, String), S
     Ok((format!("http://{addr}"), token))
 }
 
+/// A team server started from the desktop app ("Host a team on this PC"). Stops when
+/// [`Hosted::stop`] is called or when it is dropped (the app closes).
+pub struct Hosted {
+    /// The address this PC uses: `http://127.0.0.1:PORT` (no setup code needed here).
+    pub local: String,
+    /// The address teammates use (`http://LAN-IP:PORT`), when this PC has one.
+    pub team: Option<String>,
+    /// The port it runs on: the one asked for, or the next free one when that was taken.
+    pub port: u16,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl Hosted {
+    pub fn stop(&mut self) {
+        if let Some(s) = self.stop.take() {
+            let _ = s.send(());
+        }
+    }
+}
+
+impl Drop for Hosted {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Run a full team server inside the desktop app: on every network address of this PC, on
+/// `port` (or the next free one of the 20 after it, when another program has it), data in `data` (its own folder, apart from "This computer"). Same server as
+/// `apiferry-server`: first-run admin account, invites, audit log, monitors.
+pub async fn start_hosted(data: std::path::PathBuf, want: u16) -> Result<Hosted, String> {
+    let mut found = None;
+    for port in want..=want.saturating_add(20) {
+        match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
+            Ok(l) => {
+                found = Some((l, port));
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+            Err(e) => return Err(format!("can't listen on port {port}: {e}")),
+        }
+    }
+    let Some((listener, port)) = found else {
+        return Err(format!("ports {want} to {} are all in use. Pick another port in Settings.", want.saturating_add(20)));
+    };
+    let (state, audit_rx) = open_state(&data, "0.0.0.0", port, false, true)?;
+    tokio::spawn(audit::writer(state.clone(), audit_rx));
+    tokio::spawn(monitors::scheduler(state.clone()));
+    tokio::spawn(gitbackup::worker(state.clone()));
+    let team = state.team_url.clone();
+    let app = router(state);
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let serve = axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
+            .with_graceful_shutdown(async {
+                let _ = rx.await;
+            });
+        if let Err(e) = serve.await {
+            eprintln!("hosted server stopped: {e}");
+        }
+    });
+    Ok(Hosted { local: format!("http://127.0.0.1:{port}"), team, port, stop: Some(tx) })
+}
+
 /// `apiferry-server --local`: the desktop app's built-in mode from a terminal.
 async fn run_local_cli(data: std::path::PathBuf) {
     match start_local(data.clone()).await {
@@ -573,6 +656,38 @@ async fn run_local_cli(data: std::path::PathBuf) {
             shutdown_signal().await;
         }
         Err(e) => die(&e),
+    }
+}
+
+#[cfg(test)]
+mod hosted_tests {
+    /// A plain HTTP GET over a socket (the server has no HTTP client of its own to test with).
+    async fn get(port: u16, path: &str) -> Option<String> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.ok()?;
+        s.write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").as_bytes()).await.ok()?;
+        let mut out = String::new();
+        s.read_to_string(&mut out).await.ok()?;
+        (!out.is_empty()).then_some(out)
+    }
+
+    #[tokio::test]
+    async fn a_hosted_server_serves_its_own_data_and_stops() {
+        let dir = std::env::temp_dir().join(format!("apiferry-hosted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let mut h = super::start_hosted(dir.clone(), port).await.expect("starts");
+        assert_eq!(h.local, format!("http://127.0.0.1:{port}"));
+        assert!(dir.join("apiferry.db").exists(), "its own data folder");
+        let mut next = super::start_hosted(dir.join("other"), port).await.expect("moves to a free port");
+        assert!(next.port > port && next.local.ends_with(&next.port.to_string()), "the next free port when it is taken");
+        next.stop();
+        let info = get(port, "/api/info").await.expect("answers");
+        assert!(info.contains("\"needs_setup\":true") && info.contains("\"setup_here\":true"), "{info}");
+        h.stop();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(get(port, "/api/info").await.is_none(), "stopped");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

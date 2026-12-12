@@ -19,6 +19,20 @@ pub struct App {
     shots: Option<crate::shots::Shots>,
 }
 
+/// Length of the startup fade, in seconds.
+const FADE: f32 = 0.18;
+
+/// Opacity `t` seconds into the fade (eased). Only the "Starting…" screen uses it, which shows
+/// only while the app is waiting anyway and whose spinner redraws every frame already: no extra
+/// frames, no delay.
+fn fade(t: f32, ctx: &egui::Context) -> f32 {
+    let x = (t / FADE).clamp(0.0, 1.0);
+    if x < 1.0 {
+        ctx.request_repaint();
+    }
+    1.0 - (1.0 - x).powi(3)
+}
+
 impl App {
     /// Build the app. `files`: collections or environments to open from the command line.
     pub fn new(cc: &eframe::CreationContext<'_>, start: Instant, files: Vec<String>) -> App {
@@ -259,7 +273,16 @@ impl App {
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.add_space(ui.available_height() * 0.4);
-                            ui.add(egui::Spinner::new().size(24.0).color(p().accent));
+                            // the mark fades in while loading (it never makes anyone wait)
+                            let t = fade(self.start.elapsed().as_secs_f32(), &ctx);
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
+                            ui.scope(|ui| {
+                                ui.set_opacity(t);
+                                ui::paint_gradient(ui.painter(), r, egui::CornerRadius::same(10), false);
+                                ui::icon_at(ui, "ws", r.shrink(8.0), p().on_accent);
+                            });
+                            ui.add_space(14.0);
+                            ui.add(egui::Spinner::new().size(18.0).color(p().accent));
                             ui.add_space(8.0);
                             ui.label(RichText::new(format!("{msg}…")).color(p().text_weak));
                         });
