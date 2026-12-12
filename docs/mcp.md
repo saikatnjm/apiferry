@@ -4,6 +4,8 @@ Apiferry has a built-in [MCP](https://modelcontextprotocol.io) server at `/mcp`.
 assistant and it can read your collections, write documentation, create requests, import specs
 and call your APIs, with your permissions.
 
+Overview page with the same setup: <https://saikatnjm.github.io/apiferry/ai.html>
+
 ## 1. Create an API token
 
 In the web app, click **Settings → AI / MCP · API tokens → Create**. In the desktop app, it is in your

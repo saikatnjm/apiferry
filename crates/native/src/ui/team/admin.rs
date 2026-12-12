@@ -134,6 +134,8 @@ fn people(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
             .striped(true)
             .spacing([14.0, 6.0])
             .show(ui, |ui| {
+                // names and emails on one line: wrapping lets the column shrink to a sliver
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 for u in &list {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&u.name).color(p().text));
@@ -202,6 +204,8 @@ fn requests(ui: &mut Ui, d: &mut AdminDlg, todo: &mut Vec<Job>) {
         .striped(true)
         .spacing([14.0, 8.0])
         .show(ui, |ui| {
+            // names and emails on one line: wrapping lets the column shrink to a sliver
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             for r in &list {
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&r.user.name).color(p().text));

@@ -2532,10 +2532,15 @@ pub fn load_admin(st: &mut State) {
 pub fn load_git(st: &mut State) {
     st.net.call::<Value>(Method::Get, "/admin/git-backup", None, |st, res| {
         if let Some(a) = admin(st) {
-            if let Ok(v) = &res {
-                a.git_cfg = serde_json::from_value(v["config"].clone()).unwrap_or_default();
-            }
-            a.git = Load::from(res);
+            a.git = match res {
+                Ok(v) => {
+                    a.git_cfg = serde_json::from_value(v["config"].clone()).unwrap_or_default();
+                    Load::Ready(v)
+                }
+                // a server from before this feature
+                Err(e) if e.status == 404 => Load::Failed("This server is too old for Git backup. Update the server to use it.".into()),
+                Err(e) => Load::Failed(e.msg),
+            };
         }
     });
 }

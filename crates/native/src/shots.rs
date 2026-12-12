@@ -26,6 +26,27 @@ pub struct Shots {
 fn clear(st: &mut State) {
     st.modal = None;
     st.console_open = false;
+    st.team.dialog = None;
+}
+
+/// Server admin with sample people (long names, so a squeezed column shows).
+fn admin(st: &mut State) {
+    clear(st);
+    let user = |id: &str, name: &str, email: &str, is_admin| apiferry_core::User {
+        id: id.into(),
+        name: name.into(),
+        email: email.into(),
+        is_admin,
+    };
+    st.team.dialog = Some(crate::team::Dialog::Admin(crate::team::AdminDlg {
+        users: crate::team::Load::Ready(vec![
+            user("1", "saikat", "njmsaikat@gmail.com", true),
+            user("2", "Shihab Ahmed", "ahmedshihab7@gmail.com", false),
+        ]),
+        requests: crate::team::Load::Ready(vec![]),
+        audit: crate::team::Load::Ready(vec![]),
+        ..Default::default()
+    }));
 }
 
 impl Shots {
@@ -99,6 +120,7 @@ impl Shots {
                     });
                 }
             }),
+            Step::Set("27-server-admin", admin),
             Step::Set("26-unsaved", |st| {
                 clear(st);
                 if let Some(tab) = st.active {

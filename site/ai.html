@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI integration: use Apiferry from Claude, Gemini, Cursor, Copilot and more</title>
+<meta name="description" content="Apiferry has a built-in MCP server. Connect Claude, Gemini CLI, Codex, Cursor, VS Code, Windsurf, Cline, Zed or LM Studio with one token: no plugin, no AI key, no AI cost from Apiferry.">
+<link rel="canonical" href="https://saikatnjm.github.io/apiferry/ai.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="AI integration: use Apiferry from Claude, Gemini, Cursor, Copilot and more">
+<meta property="og:description" content="Apiferry has a built-in MCP server. Connect Claude, Gemini CLI, Codex, Cursor, VS Code, Windsurf, Cline, Zed or LM Studio with one token: no plugin, no AI key, no AI cost from Apiferry.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/ai.html">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "AI integration: use Apiferry from Claude, Gemini, Cursor and more", "url": "https://saikatnjm.github.io/apiferry/ai.html", "dateModified": "2026-12-12", "inLanguage": "en"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does Apiferry send my data to an AI company?", "acceptedAnswer": {"@type": "Answer", "text": "No. Apiferry only answers when your AI tool asks, and only with what that tool requests through your token. What your AI tool then does with it is up to that tool and its provider."}}, {"@type": "Question", "name": "Does it cost anything, or need an AI key?", "acceptedAnswer": {"@type": "Answer", "text": "No. Apiferry stores no AI key and pays for no AI. Your AI tool uses its own subscription or model."}}, {"@type": "Question", "name": "Does it work with local models?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, through an MCP client. Any AI tool that speaks MCP can connect, whichever model it runs: Claude, GPT, Gemini or a local model. LM Studio is one example. Ollama runs models but is not an MCP client itself, so use it through LM Studio, Cline or Open WebUI."}}, {"@type": "Question", "name": "Can I use it from ChatGPT?", "acceptedAnswer": {"@type": "Answer", "text": "Not yet. ChatGPT connects to custom MCP servers only with OAuth sign-in, and only to servers reachable from the internet over HTTPS. Apiferry does not offer OAuth sign-in for MCP yet, so use one of the tools in the table."}}, {"@type": "Question", "name": "What can the assistant see and change?", "acceptedAnswer": {"@type": "Answer", "text": "What you can. The token acts as you: it sees your workspaces and has your roles. Editing needs the Editor role. Revoke the token and access stops."}}, {"@type": "Question", "name": "Does it work on my office network?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. A plain http:// address works for tools on your own network. Claude.ai connects from the internet, so it needs a server reachable over HTTPS."}}]}</script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/data.js" defer blocking="render"></script>
+<script src="assets/site.js" defer blocking="render"></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sky" aria-hidden="true"></div>
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="compare.html">Compare</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html">Why Rust</a><a href="blog/index.html">Blog</a><a href="ai.html" aria-current="page">AI tools</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
+  </div>
+</nav>
+<main class="wrap num" id="main">
+
+  <header class="page-hero">
+    <p class="eyebrow">ai integration</p>
+    <h1>Use Apiferry from <span class="grad">your AI tool.</span></h1>
+    <p class="lead">Apiferry has a built-in MCP server. Connect Claude, Gemini, Codex, Cursor and other AI tools to it. They can read your collections, write docs, create requests, import specs and call your APIs, with your permissions.</p>
+    <div class="toc"><a href="#what">What it is</a><a href="#can">What it can do</a><a href="#steps">Set it up</a><a href="#tools">Your tool</a><a href="#safe">Security</a><a href="#faq">Questions</a></div>
+  </header>
+
+  <section id="what" class="first">
+    <div class="sh rv"><p class="eyebrow">what it is</p><h2>A built-in MCP server</h2></div>
+    <div class="features">
+      <div class="feature rv"><h3>It lives in your server</h3><p>The address is <code>https://&lt;your server&gt;/mcp</code>. MCP is an open standard AI tools use to talk to other software.</p></div>
+      <div class="feature rv"><h3>No plugin, no install</h3><p>Nothing extra to download. If you run Apiferry, the MCP server is already there.</p></div>
+      <div class="feature rv"><h3>No AI key in Apiferry</h3><p>Apiferry stores no AI key and pays for no AI. Your AI tool uses its own subscription.</p></div>
+      <div class="feature rv"><h3>Any model</h3><p>Claude, GPT, Gemini or a local model. Any tool that speaks MCP can connect.</p></div>
+    </div>
+  </section>
+
+  <section id="can">
+    <div class="sh rv"><p class="eyebrow">what it can do</p><h2>What your assistant can do</h2><p class="sub">All of it with your own permissions. Editing needs the Editor role.</p></div>
+    <div class="features">
+      <div class="feature rv"><h3>Read</h3><p>Your workspaces, collections and request trees. Environments too.</p></div>
+      <div class="feature rv"><h3>Organise and edit</h3><p>Create and update collections, folders and requests. Move and delete items.</p></div>
+      <div class="feature rv"><h3>Import</h3><p>From a link (any API docs page) or pasted text: OpenAPI, Swagger, Postman, Insomnia, Hoppscotch, HAR, cURL.</p></div>
+      <div class="feature rv"><h3>Export</h3><p>Any collection as Postman v2.1 JSON.</p></div>
+      <div class="feature rv"><h3>Environments</h3><p>List and create environments. Set their variables.</p></div>
+      <div class="feature rv"><h3>Call your APIs</h3><p>Send a saved or ad-hoc request, with variables and inherited auth resolved.</p></div>
+      <div class="feature rv"><h3>Tell the team</h3><p>Post a note to a workspace's Team updates, linked to the request it is about. Teammates get a notification. The admin must have switched Team updates on.</p></div>
+    </div>
+    <p class="rv after">Try prompts like these:</p>
+    <ul class="rv">
+      <li>"Import https://petstore3.swagger.io into a new collection and write a description for every request."</li>
+      <li>"Log in with the Auth/Login request and store the token in the Dev environment."</li>
+      <li>"Send every GET request in Orders and tell me which ones fail."</li>
+      <li>"Add the new refresh_token field to the Login request's docs and tell the team what changed."</li>
+    </ul>
+  </section>
+
+  <section id="steps">
+    <div class="sh rv"><p class="eyebrow">set it up</p><h2>Three steps</h2></div>
+    <div class="card rv"><ol class="steps">
+      <li><h3>Create an API token</h3><p>Web app: <b>Settings → AI / MCP · API tokens → Create</b>. Desktop app: the account menu in the top bar, then <b>API tokens</b>. Copy the token. It starts with <code>af_</code> and is shown once.</p></li>
+      <li><h3>Pick your tool</h3><p>Every tool needs the same two things: the URL <code>https://&lt;your server&gt;/mcp</code> and the header <code>Authorization: Bearer af_...</code>. In the desktop app, pick your tool under <b>Copy setup for</b> and it fills both in.</p></li>
+      <li><h3>Paste it</h3><p>Paste the setup into your tool, using the table below. Then ask it about your collections.</p></li>
+    </ol></div>
+  </section>
+
+  <section id="tools">
+    <div class="sh rv"><p class="eyebrow">your tool</p><h2>Setup for each AI tool</h2><p class="sub">Formats checked against each tool's own docs on 2026-12-12. Replace <code>HOST</code> and <code>af_TOKEN</code>.</p></div>
+    <div class="scroll rv" tabindex="0" role="region" aria-label="Setup for each AI tool"><table class="cmp"><tr><td></td><th scope="col">Where</th><th scope="col">What to add</th></tr>
+<tr><td class="k">Claude Code</td><td>terminal</td><td><div class="cmdw"><pre class="cmd">claude mcp add --transport http apiferry https://HOST/mcp --header "Authorization: Bearer af_TOKEN"</pre></div></td></tr>
+<tr><td class="k">Claude.ai, Claude Desktop</td><td>Settings → Connectors → Add custom connector</td><td><p>URL <code>https://HOST/mcp</code>, sign-in <b>API key</b> sent as <code>Authorization: Bearer</code>, the token. Needs a server reachable from the internet over HTTPS</p></td></tr>
+<tr><td class="k">Gemini CLI</td><td>terminal</td><td><div class="cmdw"><pre class="cmd">gemini mcp add --transport http --header "Authorization: Bearer af_TOKEN" apiferry https://HOST/mcp</pre></div></td></tr>
+<tr><td class="k">OpenAI Codex CLI</td><td><code>~/.codex/config.toml</code></td><td><div class="cmdw"><pre class="cmd">[mcp_servers.apiferry]
+url = "https://HOST/mcp"
+http_headers = { "Authorization" = "Bearer af_TOKEN" }</pre></div></td></tr>
+<tr><td class="k">Cursor</td><td><code>~/.cursor/mcp.json</code></td><td><div class="cmdw"><pre class="cmd">{"mcpServers":{"apiferry":{"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}</pre></div></td></tr>
+<tr><td class="k">VS Code (Copilot)</td><td><code>.vscode/mcp.json</code></td><td><div class="cmdw"><pre class="cmd">{"servers":{"apiferry":{"type":"http","url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}</pre></div></td></tr>
+<tr><td class="k">Windsurf</td><td><code>~/.codeium/windsurf/mcp_config.json</code></td><td><div class="cmdw"><pre class="cmd">{"mcpServers":{"apiferry":{"serverUrl":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}</pre></div></td></tr>
+<tr><td class="k">Cline</td><td>MCP Servers → Configure</td><td><div class="cmdw"><pre class="cmd">{"mcpServers":{"apiferry":{"type":"streamableHttp","url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}</pre></div></td></tr>
+<tr><td class="k">Zed</td><td>settings file</td><td><div class="cmdw"><pre class="cmd">"context_servers": {"apiferry": {"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}</pre></div></td></tr>
+<tr><td class="k">LM Studio (local models)</td><td>Program → Install → Edit mcp.json</td><td><div class="cmdw"><pre class="cmd">{"mcpServers":{"apiferry":{"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}</pre></div></td></tr>
+<tr><td class="k">Tools without header support (JetBrains AI Assistant, older clients)</td><td>their MCP settings, as a command</td><td><div class="cmdw"><pre class="cmd">npx -y mcp-remote https://HOST/mcp --header "Authorization:Bearer af_TOKEN"</pre></div> <span class="small">(needs Node.js)</span></td></tr>
+</table></div>
+    <p class="rv after">Ollama runs models but isn't an MCP client itself. Use it through a tool above that supports it, for example LM Studio, Cline or Open WebUI.</p>
+    <p class="note rv"><b>ChatGPT:</b> it connects to custom MCP servers only by signing in with OAuth, and only to servers reachable from the internet over HTTPS. Apiferry doesn't offer OAuth sign-in for MCP yet, so use one of the tools above.</p>
+    <p class="note rv"><b>HTTP or HTTPS:</b> a plain <code>http://</code> address works for tools on your own network (all of them except Claude.ai, which connects from the internet). To put a server on the internet with free HTTPS, see <a href="connect.html#internet">Connect → over the internet</a>.</p>
+  </section>
+
+  <section id="safe">
+    <div class="sh rv"><p class="eyebrow">security</p><h2>The token acts as you</h2></div>
+    <div class="features">
+      <div class="feature rv"><h3>Your permissions</h3><p>The token sees your workspaces and has your roles. It can't do what you can't.</p></div>
+      <div class="feature rv"><h3>Revoke any time</h3><p>Delete the token in your account and the AI tool loses access at once.</p></div>
+      <div class="feature rv"><h3>Use HTTPS</h3><p>Over the internet, always use HTTPS so the token isn't sent in the clear. Keep the token as private as a password.</p></div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="sh rv"><p class="eyebrow">questions</p><h2>Questions people ask</h2></div>
+    <div class="faq rv"><details><summary>Does Apiferry send my data to an AI company?</summary><p>No. Apiferry only answers when your AI tool asks, and only with what that tool requests through your token. What your AI tool then does with it is up to that tool and its provider.</p></details><details><summary>Does it cost anything, or need an AI key?</summary><p>No. Apiferry stores no AI key and pays for no AI. Your AI tool uses its own subscription or model.</p></details><details><summary>Does it work with local models?</summary><p>Yes, through an MCP client. Any AI tool that speaks MCP can connect, whichever model it runs: Claude, GPT, Gemini or a local model. LM Studio is one example. Ollama runs models but is not an MCP client itself, so use it through LM Studio, Cline or Open WebUI.</p></details><details><summary>Can I use it from ChatGPT?</summary><p>Not yet. ChatGPT connects to custom MCP servers only with OAuth sign-in, and only to servers reachable from the internet over HTTPS. Apiferry does not offer OAuth sign-in for MCP yet, so use one of the tools in the table.</p></details><details><summary>What can the assistant see and change?</summary><p>What you can. The token acts as you: it sees your workspaces and has your roles. Editing needs the Editor role. Revoke the token and access stops.</p></details><details><summary>Does it work on my office network?</summary><p>Yes. A plain http:// address works for tools on your own network. Claude.ai connects from the internet, so it needs a server reachable over HTTPS.</p></details></div>
+    <p class="small rv">Full reference: <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">the MCP guide on GitHub</a>.</p>
+  </section>
+
+  <section>
+    <div class="sh rv"><p class="eyebrow">go deeper</p><h2>Compare it <span class="grad">yourself.</span></h2></div>
+    <div class="morelinks">
+      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b><span>Postman, Insomnia, Yaak and Apiferry, feature by feature, with sources.</span></a>
+      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
+      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
+      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
+      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b><span>Moving from Postman, self-hosting for a team, working offline, and honest comparisons.</span></a>
+      <a class="rv" href="ai.html"><i>ai.html</i><b>AI integration</b><span>Use Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.</span></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>A native window drawn in Rust: no Electron, no WebView, no garbage collector.</span></a>
+    </div>
+  </section>
+  <section id="get">
+    <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it in <span class="grad">one command.</span></h2></div>
+    <div class="setup">
+      <div class="term hud rv"><div class="tbar"><i class="led"></i><b>~/apiferry</b></div><pre class="tty" data-term="setup"><span class="l p">❯ ./apiferry-server</span>
+
+<span class="l ">  Apiferry server 0.1.0</span>
+<span class="l ">  local:  http://localhost:8080</span>
+<span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
+<span class="l ok">  ✓ ready · one file, nothing else to install</span>
+
+<span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
+<span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
+<span class="l p">❯ <span class="caret"></span></span></pre></div>
+      <div class="rv">
+        <ul class="pts">
+          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
+          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.</li>
+        </ul>
+        <div class="cta"><a class="btn primary" href="install.html">Install guide</a><a class="btn" href="connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  <p class="sbar"><b>NORMAL</b><span>ai.html</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+</footer>
+</body>
+</html>
