@@ -172,6 +172,42 @@ pub fn outline(ui: &Ui, rect: Rect, color: Color32) {
         .rect_stroke(rect, CornerRadius::same(theme::RADIUS), Stroke::new(1.0, color), StrokeKind::Inside);
 }
 
+/// A one-line box for a password, secret or token, hidden as dots, with Show / Hide beside it
+/// so the user can check what they typed or pasted. `width` covers the box and the button;
+/// `salt` tells it apart from other secret boxes in the same place (its label will do).
+pub fn secret_edit(
+    ui: &mut Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    value: &mut String,
+    width: f32,
+    hint: &str,
+    font: Option<egui::FontId>,
+) -> Response {
+    let key = ui.scope_id().with(("show-secret", salt));
+    let shown = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
+    ui.horizontal(|ui| {
+        let toggle_w = 52.0;
+        let mut te = egui::TextEdit::singleline(value)
+            .password(!shown)
+            .hint_text(hint)
+            .desired_width((width - toggle_w - ui.spacing().item_spacing.x).max(60.0));
+        if let Some(f) = font {
+            te = te.font(f);
+        }
+        let r = ui.add(te);
+        let word = if shown { "Hide" } else { "Show" };
+        if ui
+            .add_sized([toggle_w, r.rect.height()], egui::Button::new(word))
+            .on_hover_text(if shown { "Hide it" } else { "Show what is typed here" })
+            .clicked()
+        {
+            ui.data_mut(|d| d.insert_temp(key, !shown));
+        }
+        r
+    })
+    .inner
+}
+
 /// A one-line label no wider than `max_w`: a longer text ends in … (the whole text shows on
 /// hover), so a long name can't push the buttons after it out of the row.
 pub fn label_max(ui: &mut Ui, text: impl Into<egui::WidgetText>, max_w: f32) -> Response {

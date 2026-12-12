@@ -1292,3 +1292,87 @@ fn every_popup_fits_its_items() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// Every password or secret box has Show / Hide, so the user can check what they typed or
+/// pasted: request auth (Basic password), the proxy password in Settings, and the account
+/// dialog's passwords.
+#[test]
+fn every_secret_box_can_be_shown() {
+    use crate::state::ReqSection;
+    let cases: Vec<(&str, Box<dyn Fn(&mut State)>)> = vec![
+        (
+            "Basic auth password",
+            Box::new(|st| {
+                if let Some(t) = st.active.and_then(|k| st.tab_mut(k)) {
+                    t.section = ReqSection::Auth;
+                    t.draft.auth = Auth::Basic {
+                        username: "ada".into(),
+                        password: "hunter22".into(),
+                    };
+                }
+            }),
+        ),
+        (
+            "proxy password",
+            Box::new(|st| {
+                st.settings.prefs.proxy = crate::prefs::ProxyMode::Custom;
+                st.settings.prefs.proxy_pass = "hunter22".into();
+                st.extras.settings_page = ui::settings::Page::Proxy;
+                st.modal = Some(Modal::Settings);
+            }),
+        ),
+        (
+            "account password (temporary, must change)",
+            Box::new(|st| {
+                let mut me = me();
+                me.must_change = true;
+                st.me = Some(me);
+                st.team.dialog = Some(crate::team::Dialog::Account(crate::team::AccountDlg {
+                    current: "hunter22".into(),
+                    ..Default::default()
+                }));
+            }),
+        ),
+    ];
+    let mut bad = vec![];
+    for (name, setup) in cases {
+        let mut st = state();
+        st.screen = crate::state::Screen::Main;
+        st.open_item("r", false);
+        setup(&mut st);
+        let mut app = crate::app::App::for_test(st);
+        let ctx = Context::default();
+        crate::theme::apply(&ctx, crate::theme::ThemeKind::Dark);
+        let frame = |app: &mut crate::app::App, events: Vec<egui::Event>| {
+            let mut input = screen(1280.0, 800.0);
+            input.events = events;
+            let out = ctx.run_ui(input, |ui| app.frame(ui));
+            let s = flat_shapes(&out);
+            out.drop_without_applying_deltas();
+            s
+        };
+        frame(&mut app, vec![]);
+        let shapes = frame(&mut app, vec![]);
+        let shows = |shapes: &[egui::Shape], t: &str| {
+            shapes.iter().find_map(|s| match s {
+                egui::Shape::Text(x) if x.galley.job.text == t => Some(x.pos + egui::vec2(4.0, 6.0)),
+                _ => None,
+            })
+        };
+        if shows(&shapes, "hunter22").is_some() {
+            bad.push(format!("{name}: shown before Show was clicked"));
+            continue;
+        }
+        let Some(at) = shows(&shapes, "Show") else {
+            bad.push(format!("{name}: no Show button"));
+            continue;
+        };
+        frame(&mut app, click(at));
+        frame(&mut app, vec![]);
+        let shapes = frame(&mut app, vec![]);
+        if shows(&shapes, "hunter22").is_none() || shows(&shapes, "Hide").is_none() {
+            bad.push(format!("{name}: Show didn't show it"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

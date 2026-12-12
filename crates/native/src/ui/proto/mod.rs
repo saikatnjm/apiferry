@@ -637,13 +637,16 @@ pub fn ssl_setting(ui: &mut Ui, key: u64, v: &mut Option<bool>) -> bool {
 /// A labelled one-line text field in a settings grid. True when changed.
 pub fn grid_field(ui: &mut Ui, label: &str, hint: &str, value: &mut String, secret: bool) -> bool {
     ui.label(RichText::new(label).color(p().text_weak));
-    let r = ui.add(
-        egui::TextEdit::singleline(value)
-            .hint_text(hint)
-            .password(secret)
-            .desired_width(320.0)
-            .font(theme::mono(12.5)),
-    );
+    let r = if secret {
+        ui::secret_edit(ui, label, value, 320.0, hint, Some(theme::mono(12.5)))
+    } else {
+        ui.add(
+            egui::TextEdit::singleline(value)
+                .hint_text(hint)
+                .desired_width(320.0)
+                .font(theme::mono(12.5)),
+        )
+    };
     ui.end_row();
     r.changed()
 }

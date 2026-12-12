@@ -439,7 +439,7 @@ fn proxy(ui: &mut Ui, s: &mut Settings) {
         );
         ui.end_row();
         ui.label(RichText::new("Password").color(p().text_weak));
-        ui.add(egui::TextEdit::singleline(&mut pr.proxy_pass).password(true).desired_width(320.0));
+        ui::secret_edit(ui, "proxy-pass", &mut pr.proxy_pass, 320.0, "", None);
         ui.end_row();
         ui.label(RichText::new("Skip the proxy for").color(p().text_weak));
         ui.add(

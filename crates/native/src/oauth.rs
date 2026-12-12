@@ -304,13 +304,16 @@ fn heading(ui: &mut Ui, text: &str) {
 /// A label and a text box in a two-column grid. Returns (changed, lost focus).
 fn field(ui: &mut Ui, label: &str, value: &mut String, secret: bool, hint: &str) -> (bool, bool) {
     ui.label(RichText::new(label).color(p().text_weak));
-    let r = ui.add(
-        egui::TextEdit::singleline(value)
-            .password(secret)
-            .hint_text(hint)
-            .desired_width(380.0)
-            .font(theme::mono(12.5)),
-    );
+    let r = if secret {
+        crate::ui::secret_edit(ui, label, value, 380.0, hint, Some(theme::mono(12.5)))
+    } else {
+        ui.add(
+            egui::TextEdit::singleline(value)
+                .hint_text(hint)
+                .desired_width(380.0)
+                .font(theme::mono(12.5)),
+        )
+    };
     ui.end_row();
     (r.changed(), r.lost_focus())
 }

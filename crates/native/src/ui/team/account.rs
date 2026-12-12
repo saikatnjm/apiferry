@@ -56,24 +56,15 @@ pub fn show(ctx: &egui::Context, st: &State, d: &mut AccountDlg, todo: &mut Vec<
 }
 
 fn password(ui: &mut Ui, d: &mut AccountDlg, must: bool, todo: &mut Vec<Job>) {
-    ui.horizontal(|ui| {
-        ui.add(
-            egui::TextEdit::singleline(&mut d.current)
-                .password(true)
-                .hint_text(if must { "Temporary password" } else { "Current password" })
-                .desired_width(170.0),
-        );
-        ui.add(
-            egui::TextEdit::singleline(&mut d.new)
-                .password(true)
-                .hint_text("New password (8+ characters)")
-                .desired_width(200.0),
-        );
-        let ok = !d.busy && !d.current.is_empty() && d.new.chars().count() >= 8;
-        if accent_if(ui, ok, "Change password") {
-            todo.push(Box::new(team::change_password));
-        }
-    });
+    // one box per line, each with Show / Hide, so a pasted temporary password can be checked
+    let current_hint = if must { "Temporary password" } else { "Current password" };
+    ui::secret_edit(ui, "current-password", &mut d.current, 320.0, current_hint, None);
+    let r = ui::secret_edit(ui, "new-password", &mut d.new, 320.0, "New password (8+ characters)", None);
+    let ok = !d.busy && !d.current.is_empty() && d.new.chars().count() >= 8;
+    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    if accent_if(ui, ok, "Change password") || (enter && ok) {
+        todo.push(Box::new(team::change_password));
+    }
     hint(ui, "Changing it signs you out everywhere else.");
 }
 

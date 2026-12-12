@@ -429,12 +429,11 @@ fn new_auth(label: &str) -> Auth {
 
 fn field(ui: &mut Ui, label: &str, value: &mut String, secret: bool) -> bool {
     ui.label(RichText::new(label).color(p().text_weak));
-    let r = ui.add(
-        egui::TextEdit::singleline(value)
-            .password(secret)
-            .desired_width(360.0)
-            .font(theme::mono(12.5)),
-    );
+    let r = if secret {
+        ui::secret_edit(ui, label, value, 360.0, "", Some(theme::mono(12.5)))
+    } else {
+        ui.add(egui::TextEdit::singleline(value).desired_width(360.0).font(theme::mono(12.5)))
+    };
     ui.end_row();
     r.changed()
 }
