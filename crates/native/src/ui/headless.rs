@@ -745,8 +745,12 @@ const LONG: &str = "Payments and refunds API for the merchant dashboard, version
 #[test]
 fn main_window_fits_at_every_size() {
     let mut bad = vec![];
-    for (w, h) in [(900.0, 560.0), (900.0, 600.0), (1024.0, 700.0), (1828.0, 845.0), (1920.0, 1080.0)] {
+    let sizes = [(900.0, 560.0), (900.0, 600.0), (1024.0, 700.0), (1828.0, 845.0), (1920.0, 1080.0)];
+    // each size plain, and with the console open and the response beside the request
+    for (w, h, busy) in sizes.iter().flat_map(|&(w, h)| [(w, h, false), (w, h, true)]) {
         let mut st = state();
+        st.console_open = busy;
+        st.settings.two_pane = busy;
         st.screen = crate::state::Screen::Main;
         let mut me = me();
         me.workspaces[0].name = LONG.into();
@@ -790,7 +794,7 @@ fn main_window_fits_at_every_size() {
             }
             out.drop_without_applying_deltas();
         }
-        let tag = format!("{w}x{h}");
+        let tag = format!("{w}x{h}{}", if busy { " with console, side by side" } else { "" });
         if used[4..].iter().any(|r| (r.size() - used[7].size()).length() > 0.5) {
             bad.push(format!(
                 "{tag}: the layout keeps changing: {:?}",
