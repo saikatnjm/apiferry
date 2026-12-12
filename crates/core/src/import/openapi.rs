@@ -74,6 +74,10 @@ pub fn import(spec: &Value, source_url: Option<&str>) -> Result<ImportResult, St
                 url_path.push('/');
                 url_path.push_str(&seg.replace('{', "{{").replace('}', "}}"));
             }
+            // keep a trailing slash: many backends (Django, for one) treat /audit/ and /audit differently
+            if path.ends_with('/') && !url_path.is_empty() {
+                url_path.push('/');
+            }
             let mut query = vec![];
             let mut headers = vec![];
             for p in &params {
@@ -396,6 +400,15 @@ mod tests {
         let ItemData::Request(put) = &folder.children[1].data else { panic!() };
         let Body::Raw { text, .. } = &put.body else { panic!() };
         assert!(text.contains("\"Rex\""));
+    }
+
+    #[test]
+    fn keeps_trailing_slash() {
+        let spec = r#"{"openapi":"3.0.1","info":{"title":"T"},"paths":{"/audit/":{"post":{}},"/audit/{id}":{"get":{}}}}"#;
+        let r = import(&serde_json::from_str(spec).unwrap(), None).unwrap();
+        let urls: Vec<String> = r.collections[0].items.iter().filter_map(|i| match &i.data { ItemData::Request(q) => Some(q.url.clone()), _ => None }).collect();
+        assert!(urls.contains(&"{{baseUrl}}/audit/".to_string()), "{urls:?}");
+        assert!(urls.contains(&"{{baseUrl}}/audit/{{id}}".to_string()), "{urls:?}");
     }
 }
 
