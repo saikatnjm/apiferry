@@ -136,7 +136,7 @@ def flow():
          ("Live connections", "WebSocket · Socket.IO · MQTT")]
     R = [("Your team, live", "self-hosted sync · roles · comments"),
          ("pm.* scripts &amp; tests", "Postman's scripting, sandboxed"),
-         ("Built for AI", "MCP server · Claude can send requests")]
+         ("Built for AI", "MCP server · any AI tool can send requests")]
     ys = (75, 200, 325)
     wires = ""
     for i, y in enumerate(ys):
@@ -276,7 +276,7 @@ GET = '''
           <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
           <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
           <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
-          <li><b>AI?</b> Create a token and connect Claude over MCP.</li>
+          <li><b>AI?</b> Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.</li>
         </ul>
         <div class="cta"><a class="btn primary" href="install.html">Install guide</a><a class="btn" href="connect.html">Connect to a server</a><a class="btn" href="[[REPO]]">Star on GitHub</a><a class="btn" href="[[REPO]]/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="[[REPO]]/blob/main/docs/single-user.md">Use it alone</a></div>
       </div>
@@ -358,7 +358,7 @@ def page(file, title, desc, body, num=True, kind="website", ld=None):
 {body}
 </main>
 <footer class="wrap">
-  <p class="sbar"><b>NORMAL</b><span>{file}</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="{REPO}">GitHub</a><a href="{REPO}/blob/main/docs/mcp.md">Connect Claude (MCP)</a><a href="{REPO}/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">{CUP} Buy me a coffee</a></p>
+  <p class="sbar"><b>NORMAL</b><span>{file}</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="{REPO}">GitHub</a><a href="{REPO}/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="{REPO}/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">{CUP} Buy me a coffee</a></p>
   <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
 </footer>
 </body>
@@ -619,7 +619,7 @@ page("index.html", "Apiferry — open-source Postman alternative, written in Rus
       <div class="feature rv"><h3>Teams &amp; workspaces</h3><p>Organised like Postman: create a team, give it as many workspaces as it needs, keep some private to chosen people. Add a teammate by typing their email.</p></div>
       <div class="feature rv"><h3>Tell the team what changed</h3><p>Changed <code>/login</code>? Click <b>Notify team</b> on the request. Teammates get a notification and open it in one click. No separate chat channel needed.</p></div>
       <div class="feature rv"><h3>Autosave, if you want it</h3><p>Off by default, like Postman. Switch it on, pick the delay, and it still never overwrites a teammate's newer version.</p></div>
-      <div class="feature rv"><h3>Built for AI</h3><p>A built-in MCP server lets Claude read, document, import and send your requests, and tell the team what it changed.</p></div>
+      <div class="feature rv"><h3>Built for AI</h3><p>A built-in MCP server lets your AI tool (Claude, Gemini CLI, Codex, Cursor, VS Code and others) read, document, import and send your requests, and tell the team what it changed.</p></div>
     </div>
   </section>
 ''' + MORE + GET.replace('<div class="setup">', GET_HOME_DL + '<div class="setup">', 1))
@@ -748,7 +748,7 @@ page("vs-postman.html", "Apiferry vs Postman — an open-source Postman alternat
       <tr><td class="k">Source code</td><td class="us">Open source (MIT)</td><td>Proprietary</td></tr>
       <tr><td class="k">Save a token from a login response</td><td class="us">Click it. Or keep your <code>pm.environment.set</code> line</td><td>Write a post-response script</td></tr>
       <tr><td class="k">Import from a docs link</td><td class="us">Swagger UI / Redoc / raw spec URL, plus a security check</td><td>Spec URL import</td></tr>
-      <tr><td class="k">AI assistants</td><td class="us">Built-in MCP server, works with Claude</td><td>Postman's own AI features</td></tr>
+      <tr><td class="k">AI assistants</td><td class="us">Built-in MCP server, works with any MCP tool</td><td>Postman's own AI features</td></tr>
       <tr><td class="k">Collections, folders, environments, shortcuts</td><td class="us">Same model, same names, Postman v2.1 import/export</td><td>The original</td></tr>
     </table></div>
   </section>
@@ -1020,10 +1020,10 @@ page("connect.html", "Connect to an Apiferry server — office network, internet
   </section>
 
   <section id="ai">
-    ''' + head("Claude / AI", "7 · Connect Claude and other AI tools") + '''
-    <div class="card rv"><p>Create a token under your account's <b>API tokens</b> (desktop app: user menu → <b>Account and API tokens</b>; web UI: <b>Settings → AI / MCP · API tokens</b>). Apiferry shows the exact command, for example:</p>
+    ''' + head("AI tools", "7 · Connect Claude, Gemini, Codex, Cursor and other AI tools") + '''
+    <div class="card rv"><p>Create a token under your account's <b>API tokens</b> (desktop app: user menu → <b>Account and API tokens</b>; web UI: <b>Settings → AI / MCP · API tokens</b>). pick your tool under <b>Copy setup for</b> and paste. For Claude Code, for example:</p>
       <pre class="cmd">claude mcp add --transport http apiferry https://your-server/mcp --header "Authorization: Bearer af_…"</pre>
-      <p class="small">More: <a href="[[REPO]]/blob/main/docs/mcp.md">MCP guide</a>.</p></div>
+      <p class="small">Any tool that speaks MCP works the same way: the address <code>/mcp</code> and the token as an <code>Authorization</code> header. Setups for each tool: <a href="[[REPO]]/blob/main/docs/mcp.md">MCP guide</a>.</p></div>
   </section>
 
   <section id="trouble" class="faq">

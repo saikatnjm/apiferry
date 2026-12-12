@@ -105,7 +105,10 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
                     Page::General => general(ui, &mut st.settings),
                     Page::Themes => themes(ui, &mut st.settings),
                     Page::Shortcuts => ui::modals::shortcuts_table(ui),
-                    Page::Data => act = data(ui, st.collections.len(), st.envs.len()),
+                    Page::Data => {
+                        act = data(ui, st.collections.len(), st.envs.len());
+                        git_backup(ui, &mut st.settings.git_backup, &st.backup.status());
+                    }
                     Page::Certificates => certificates(ui, &mut st.settings),
                     Page::Proxy => proxy(ui, &mut st.settings),
                     Page::About => act = about(ui),
@@ -269,6 +272,72 @@ fn themes(ui: &mut Ui, s: &mut Settings) {
             .color(p().text_faint)
             .small(),
     );
+}
+
+/// Settings → Data → Back up to Git (personal workspaces; off by default).
+fn git_backup(ui: &mut Ui, g: &mut crate::gitbackup::GitBackup, status: &str) {
+    ui.add_space(12.0);
+    heading(ui, "Back up to Git");
+    ui.label(
+        RichText::new(
+            "Keep a history of your personal workspaces in a Git folder: one readable file per collection and environment, committed a few seconds after you stop editing. Team workspaces are not included (the team server keeps their history).",
+        )
+        .color(p().text_weak),
+    );
+    ui.add_space(6.0);
+    if !crate::gitbackup::git_found() {
+        ui.label(RichText::new("Git isn't installed on this computer, so this is off.").color(p().warn));
+        return;
+    }
+    ui.checkbox(&mut g.on, "Back up personal workspaces");
+    if !g.on {
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Folder").color(p().text_weak));
+        ui.add(
+            egui::TextEdit::singleline(&mut g.folder)
+                .hint_text("~/apiferry-backup")
+                .desired_width(380.0),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Push to").color(p().text_weak));
+        ui.add(
+            egui::TextEdit::singleline(&mut g.remote)
+                .hint_text("optional: git@github.com:you/apiferry-backup.git")
+                .desired_width(368.0),
+        );
+    });
+    ui.label(
+        RichText::new(
+            "Use a private repository. Pushing uses the Git sign-in already set up on this computer (an SSH key or a saved login).",
+        )
+        .small()
+        .color(p().text_faint),
+    );
+    ui.checkbox(&mut g.secrets, "Include tokens, passwords and secret variables");
+    if g.secrets {
+        ui.label(
+            RichText::new("Anyone who can read the folder or the repository can use them.")
+                .small()
+                .color(p().warn),
+        );
+    } else {
+        ui.label(
+            RichText::new("Left out: they are written empty, and {{variable}} references are kept.")
+                .small()
+                .color(p().text_faint),
+        );
+    }
+    ui.label(
+        RichText::new("To restore, Import a collection or environment file from the folder.")
+            .small()
+            .color(p().text_faint),
+    );
+    if !status.is_empty() {
+        ui.label(RichText::new(status).small().color(p().text_weak));
+    }
 }
 
 fn data(ui: &mut Ui, collections: usize, envs: usize) -> Option<Act> {

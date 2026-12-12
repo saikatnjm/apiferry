@@ -12,14 +12,37 @@ The token acts as you: it sees your workspaces and has your roles. Revoke it any
 
 ## 2. Connect
 
-**Claude Code**
+Any AI tool that speaks MCP can connect, whichever model it runs: Claude, GPT, Gemini, or a local
+model. The token is Apiferry's own (`af_...`), not a key from an AI company. Every client needs the
+same two things: the URL `https://<your server>/mcp` and the header `Authorization: Bearer af_...`.
+The desktop app fills both in for you: after **Create**, pick your tool under **Copy setup for** and
+paste.
 
-```bash
-claude mcp add --transport http apiferry https://api.example.com/mcp --header "Authorization: Bearer af_..."
-```
+Formats checked against each tool's own docs on 2026-12-12. Replace `HOST` and `af_TOKEN`.
 
-**Other MCP clients** (Claude Desktop, Cursor and others): add a "streamable HTTP" server with URL
-`https://<your server>/mcp` and the header `Authorization: Bearer af_...`.
+| Tool | Where | What to add |
+|---|---|---|
+| Claude Code | terminal | `claude mcp add --transport http apiferry https://HOST/mcp --header "Authorization: Bearer af_TOKEN"` |
+| Claude.ai, Claude Desktop | Settings → Connectors → Add custom connector | URL `https://HOST/mcp`, sign-in **API key** sent as `Authorization: Bearer`, the token. Needs a server reachable from the internet over HTTPS |
+| Gemini CLI | terminal | `gemini mcp add --transport http --header "Authorization: Bearer af_TOKEN" apiferry https://HOST/mcp` |
+| OpenAI Codex CLI | `~/.codex/config.toml` | `[mcp_servers.apiferry]` then `url = "https://HOST/mcp"` and `http_headers = { "Authorization" = "Bearer af_TOKEN" }` |
+| Cursor | `~/.cursor/mcp.json` | `{"mcpServers":{"apiferry":{"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}` |
+| VS Code (Copilot) | `.vscode/mcp.json` | `{"servers":{"apiferry":{"type":"http","url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` | `{"mcpServers":{"apiferry":{"serverUrl":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}` |
+| Cline | MCP Servers → Configure | `{"mcpServers":{"apiferry":{"type":"streamableHttp","url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}` |
+| Zed | settings file | `"context_servers": {"apiferry": {"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}` |
+| LM Studio (local models) | Program → Install → Edit mcp.json | `{"mcpServers":{"apiferry":{"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}` |
+| Tools without header support (JetBrains AI Assistant, older clients) | their MCP settings, as a command | `npx -y mcp-remote https://HOST/mcp --header "Authorization:Bearer af_TOKEN"` (needs Node.js) |
+
+Ollama runs models but isn't an MCP client itself: use it through a tool above that supports it
+(for example LM Studio, Cline or Open WebUI).
+
+**ChatGPT** connects to custom MCP servers only by signing in with OAuth, and only to servers
+reachable from the internet over HTTPS. Apiferry doesn't offer OAuth sign-in for MCP yet, so use
+one of the tools above.
+
+A plain `http://` address works for tools on your own network (all of them except Claude.ai and
+ChatGPT, which connect from the internet).
 
 ## 3. What it can do
 

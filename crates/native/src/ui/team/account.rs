@@ -51,7 +51,7 @@ pub fn show(ctx: &egui::Context, st: &State, d: &mut AccountDlg, todo: &mut Vec<
             password(ui, d, false, todo);
             two_step(ui, d, todo);
         }
-        tokens(ui, d, todo);
+        tokens(ui, d, todo, &st.net.base(), local);
     })
 }
 
@@ -122,7 +122,7 @@ fn two_step(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>) {
     }
 }
 
-fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>) {
+fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>, base: &str, local: bool) {
     section(ui, "API tokens");
     hint(
         ui,
@@ -134,6 +134,7 @@ fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>) {
         if copy_line(ui, &t) {
             todo.push(Box::new(|st| st.toast("Token copied")));
         }
+        setup_picker(ui, base, &t, local, todo);
     }
     ui.horizontal(|ui| {
         ui.add(
@@ -179,4 +180,82 @@ fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>) {
                 ui.end_row();
             }
         });
+}
+
+/// AI tools the token can be set up for, and how (formats from each tool's docs; see docs/mcp.md).
+const CLIENTS: [&str; 10] = [
+    "Claude Code",
+    "Gemini CLI",
+    "OpenAI Codex CLI",
+    "Cursor",
+    "VS Code (Copilot)",
+    "Windsurf",
+    "Cline",
+    "Zed",
+    "LM Studio",
+    "Other (mcp-remote)",
+];
+
+/// The text to paste into `client`'s settings (or terminal) to connect it to this server.
+pub(crate) fn mcp_setup(client: &str, base: &str, token: &str) -> String {
+    let url = format!("{}/mcp", base.trim_end_matches('/'));
+    let auth = format!("Bearer {token}");
+    let json = |shape: &str| shape.replace("URL", &url).replace("AUTH", &auth);
+    match client {
+        "Claude Code" => format!("claude mcp add --transport http apiferry {url} --header \"Authorization: {auth}\""),
+        "Gemini CLI" => format!("gemini mcp add --transport http --header \"Authorization: {auth}\" apiferry {url}"),
+        "OpenAI Codex CLI" => format!(
+            "# ~/.codex/config.toml\n[mcp_servers.apiferry]\nurl = \"{url}\"\nhttp_headers = {{ \"Authorization\" = \"{auth}\" }}\n"
+        ),
+        "Cursor" | "LM Studio" => json(r#"{"mcpServers":{"apiferry":{"url":"URL","headers":{"Authorization":"AUTH"}}}}"#),
+        "VS Code (Copilot)" => json(r#"{"servers":{"apiferry":{"type":"http","url":"URL","headers":{"Authorization":"AUTH"}}}}"#),
+        "Windsurf" => json(r#"{"mcpServers":{"apiferry":{"serverUrl":"URL","headers":{"Authorization":"AUTH"}}}}"#),
+        "Cline" => json(r#"{"mcpServers":{"apiferry":{"type":"streamableHttp","url":"URL","headers":{"Authorization":"AUTH"}}}}"#),
+        "Zed" => json(r#""context_servers": {"apiferry": {"url":"URL","headers":{"Authorization":"AUTH"}}}"#),
+        _ => format!("npx -y mcp-remote {url} --header \"Authorization:{auth}\""),
+    }
+}
+
+/// "Copy setup for [tool]": the new token, ready to paste into an AI tool.
+fn setup_picker(ui: &mut Ui, base: &str, token: &str, local: bool, todo: &mut Vec<Job>) {
+    let id = egui::Id::unique("mcp-setup-client");
+    let mut pick: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Copy setup for").color(p().text_weak));
+        egui::ComboBox::from_id_salt(id).selected_text(CLIENTS[pick]).show_ui(ui, |ui| {
+            for (i, c) in CLIENTS.iter().enumerate() {
+                ui.selectable_value(&mut pick, i, *c);
+            }
+        });
+        if ui::button(ui, "Copy").clicked() {
+            ui.ctx().copy_text(mcp_setup(CLIENTS[pick], base, token));
+            let name = CLIENTS[pick];
+            todo.push(Box::new(move |st| st.toast(format!("Setup for {name} copied"))));
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, pick));
+    hint(
+        ui,
+        if local {
+            "Works while this app is open. Any MCP tool works the same way: the address /mcp and this token as an Authorization header."
+        } else {
+            "Any MCP tool works the same way: the address /mcp and this token as an Authorization header. Claude.ai and ChatGPT need a server reachable from the internet."
+        },
+    );
+}
+
+#[cfg(test)]
+mod setup_tests {
+    use super::{mcp_setup, CLIENTS};
+
+    #[test]
+    fn every_client_gets_the_url_and_token() {
+        for c in CLIENTS {
+            let s = mcp_setup(c, "http://10.0.0.5:8080/", "af_x");
+            assert!(s.contains("http://10.0.0.5:8080/mcp") && s.contains("Bearer af_x"), "{c}: {s}");
+            if s.starts_with('{') {
+                serde_json::from_str::<serde_json::Value>(&s).unwrap_or_else(|e| panic!("{c}: {e}"));
+            }
+        }
+    }
 }

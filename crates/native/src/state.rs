@@ -316,6 +316,8 @@ pub fn parent_key(it: &Item) -> String {
 
 pub struct State {
     pub net: Net,
+    /// Back up to Git: what was done, what's waiting (gitbackup.rs).
+    pub backup: crate::gitbackup::Backup,
     pub screen: Screen,
     pub conn: Conn,
     pub servers: Servers,
@@ -381,6 +383,7 @@ impl State {
             conn: Conn::None,
             servers: Servers::load(),
             settings,
+            backup: Default::default(),
             signin: SignIn::default(),
             me: None,
             online: false,

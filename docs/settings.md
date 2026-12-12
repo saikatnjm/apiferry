@@ -33,6 +33,9 @@ The list of [keyboard shortcuts](shortcuts.md).
 - **Export all data** saves every collection and environment of the workspace in one file, in Postman's
   data format. Any Apiferry, and Postman, can import it.
 - **Import** opens the [Import](switch-from-postman.md#2-import-into-apiferry) dialog.
+- **Back up to Git** (off by default): a history of your personal workspaces in a Git folder,
+  optionally pushed to a private repository, with secrets left out. See
+  [Back up to Git](single-user.md#back-up-to-git).
 
 ### Certificates
 

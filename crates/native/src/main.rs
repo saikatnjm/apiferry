@@ -23,6 +23,7 @@ mod chat;
 mod codegen;
 mod cookiejar;
 mod extras;
+mod gitbackup;
 mod local;
 mod localdata;
 mod net;

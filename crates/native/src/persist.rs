@@ -147,6 +147,8 @@ pub struct Settings {
     pub env: HashMap<String, String>,
     /// Proxy, certificates, extra headers, response size, cookies for scripts, code snippets.
     pub prefs: crate::prefs::Prefs,
+    /// Settings → Data → Back up to Git (off by default).
+    pub git_backup: crate::gitbackup::GitBackup,
 }
 
 impl Default for Settings {
@@ -164,6 +166,7 @@ impl Default for Settings {
             recent_workspaces: HashMap::new(),
             env: HashMap::new(),
             prefs: Default::default(),
+            git_backup: Default::default(),
         }
     }
 }
