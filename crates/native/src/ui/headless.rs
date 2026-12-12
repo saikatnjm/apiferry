@@ -96,12 +96,54 @@ fn settings_window_keeps_its_size() {
         let out = ctx.run_ui(input, |ui| ui::modals::show(&ui.ctx().clone(), &mut st, None, None));
         out.drop_without_applying_deltas();
         // the window's own area (not the dark backdrop over the whole screen)
-        let area = ctx.memory(|m| m.area_rect(egui::Id::unique("modal"))).expect("the settings window was drawn");
+        let area = ctx
+            .memory(|m| m.area_rect(egui::Id::unique("modal")))
+            .expect("the settings window was drawn");
         heights.push(area.height());
     }
     let settled = heights[4];
-    assert!(heights[4..].iter().all(|h| (h - settled).abs() < 0.5), "the window keeps growing: {heights:?}");
+    assert!(
+        heights[4..].iter().all(|h| (h - settled).abs() < 0.5),
+        "the window keeps growing: {heights:?}"
+    );
     assert!(settled > 300.0 && settled < 800.0, "the window fits the screen: {heights:?}");
+}
+
+/// Menus are as wide as their longest item, not the widest a menu may be.
+#[test]
+fn a_menu_is_as_wide_as_its_longest_item() {
+    let ctx = Context::default();
+    crate::theme::apply(&ctx, crate::theme::ThemeKind::Dark);
+    let items = [
+        "Add request",
+        "Add folder",
+        "Run collection",
+        "Rename",
+        "Pull or merge changes",
+        "Delete",
+    ];
+    let id = egui::Id::new("menu-width-test");
+    let mut widths = vec![];
+    for _ in 0..6 {
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))),
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, |ui| {
+            egui::Area::new(id).show(ui.ctx(), |ui| {
+                egui::Frame::menu(ui.style()).show(ui, |ui| {
+                    for it in items {
+                        ui::menu_item(ui, "rename", it);
+                    }
+                });
+            });
+        });
+        out.drop_without_applying_deltas();
+        widths.push(ctx.memory(|m| m.area_rect(id)).map(|r| r.width()).unwrap_or(0.0));
+    }
+    let w = widths[5];
+    assert!(w > 150.0 && w < 280.0, "menu width {w}: {widths:?}");
+    assert!((widths[2] - w).abs() < 0.5, "the menu keeps changing width: {widths:?}");
 }
 
 #[test]

@@ -174,7 +174,11 @@ pub fn outline(ui: &Ui, rect: Rect, color: Color32) {
 
 /// A menu entry with a leading icon. Returns true when clicked (the menu closes itself).
 pub fn menu_item(ui: &mut Ui, icon: &str, text: &str) -> bool {
-    let w = ui.available_width().max(180.0);
+    // As wide as the words need (icon + text + padding), or the widest item so far, so the
+    // highlight lines up. Not `available_width()`: in a menu that is the largest width a menu may
+    // have, so every item claimed it and menus came out far too wide.
+    let text_w = ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), theme::body(13.0), Color32::WHITE).size().x);
+    let w = (30.0 + text_w + 18.0).max(150.0).max(ui.min_rect().width());
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_SM), p().border);
