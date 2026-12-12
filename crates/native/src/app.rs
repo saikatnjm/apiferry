@@ -228,6 +228,11 @@ impl App {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn state(&mut self) -> &mut State {
+        &mut self.st
+    }
+
     /// One frame of the whole window.
     pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
