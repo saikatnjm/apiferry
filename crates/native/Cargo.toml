@@ -1,6 +1,6 @@
 [package]
 name = "apiferry-native"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 license = "MIT"
 description = "Apiferry desktop app: a native (egui) API client for you and your team. No Electron, no WebView."
