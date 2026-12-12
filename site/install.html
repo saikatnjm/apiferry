@@ -115,12 +115,41 @@
 
   <section id="update">
     <div class="sh rv"><p class="eyebrow">later</p><h2>Update &amp; uninstall</h2></div>
-    <div class="guide-grid">
-      <div class="card rv" id="first-signin"><h3>First sign-in</h3><p class="small"><b>Create the admin account</b> appears only while the server has no accounts; it needs the setup code the server prints at start (<code>journalctl --user -u apiferry | grep "Setup code"</code> with <code>--service</code>). Then everyone else gets in through you: <b>Workspaces → + Create team</b>, then add them by email in <b>Members &amp; invites</b> (you are shown a temporary password once to pass on), or send an invite link. Already accounts there that you can't sign in to, from testing? Stop the server, move <code>apiferry.db*</code> out of the data folder, start it again, and you're back at <b>Create the admin account</b>.</p></div>
-      <div class="card rv" id="forgot"><h3>Forgot a password?</h3><p class="small">No email server needed. On the sign-in screen: <b>Forgot password?</b> → <b>Ask my admins</b>. An admin sees it in <b>Server admin → Requests</b>, checks with you, clicks <b>Approve</b> and tells you a one-time code like <code>K7M-P2X</code> (it works once, for 15 minutes). Type it with a new password and you're in. The only admin? On the server PC: <code>apiferry-server --reset-password you@example.com</code>. <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/teams.md#forgot-your-password">How it works</a></p></div>
-      <div class="card rv"><h3>Update</h3><p class="small"><b>Desktop app:</b> run the one-line installer again, or download the new file. <b>Server:</b> run its install command again, then restart it (with <code>--service</code> it restarts by itself). Docker: <code>docker pull ghcr.io/saikatnjm/apiferry</code> and recreate the container (Compose: <code>docker compose pull &amp;&amp; docker compose up -d</code>). Your data stays where it is.</p></div>
-      <div class="card rv"><h3>Back up</h3><p class="small">A server's data is one file, <code>apiferry.db</code>, in the data folder (the server prints it as <code>data:</code>): Linux <code>~/.local/share/apiferry</code>, macOS <code>~/Library/Application Support/Apiferry</code>, Windows <code>%LOCALAPPDATA%\Apiferry</code>. Copy it while the server is stopped.</p></div>
-      <div class="card rv"><h3>Uninstall</h3><p class="small"><b>Desktop app:</b> <code>curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh -s -- --uninstall</code> (Windows: delete <code>Apiferry.exe</code> from <code>%LOCALAPPDATA%\Programs\Apiferry</code> and the Start menu entry). <b>Server</b> with <code>--service</code>, first: <code>systemctl --user disable --now apiferry &amp;&amp; rm ~/.config/systemd/user/apiferry.service</code>. Then delete <code>apiferry-server</code> (Linux/macOS: <code>~/.local/bin</code>, Windows: <code>%LOCALAPPDATA%\Programs\Apiferry</code>) and the data folder.</p></div>
+    <div class="guide-grid wide">
+      <div class="card rv" id="first-signin"><h3>First sign-in</h3>
+        <p class="small">The first account is the admin. <b>Create the admin account</b> asks for the setup code the server printed when it started. Running it as a service? Find the code with:</p>
+        <div class="cmdw"><pre class="cmd">journalctl --user -u apiferry | grep "Setup code"</pre></div>
+        <p class="small">Then add your team: <b>Workspaces → + Create team</b>, then <b>Members &amp; invites</b>. Add people by email (you see a temporary password once, to pass on) or send an invite link.</p>
+        <p class="small muted">Locked out of a test server? Stop it, move <code>apiferry.db*</code> out of the data folder and start it again.</p></div>
+      <div class="card rv" id="forgot"><h3>Forgot a password?</h3>
+        <ol class="do">
+          <li>On the sign-in screen: <b>Forgot password? → Ask my admins</b>.</li>
+          <li>An admin opens <b>Server admin → Requests</b>, checks it's you and clicks <b>Approve</b>.</li>
+          <li>They tell you a one-time code like <code>K7M-P2X</code> (works once, for 15 minutes). Enter it with a new password.</li>
+        </ol>
+        <p class="small">No email server needed. The only admin? On the server PC:</p>
+        <div class="cmdw"><pre class="cmd">apiferry-server --reset-password you@example.com</pre></div>
+        <p class="small"><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/teams.md#forgot-your-password">How it works</a></p></div>
+      <div class="card rv"><h3>Update</h3>
+        <p class="small"><b>Desktop app:</b> run the one-line installer again, or download the new file and open it.</p>
+        <p class="small"><b>Server:</b> run its install command again. With <code>--service</code> it restarts by itself.</p>
+        <p class="small"><b>Docker Compose:</b></p>
+        <div class="cmdw"><pre class="cmd">docker compose pull &amp;&amp; docker compose up -d</pre></div>
+        <p class="small muted">Your data stays where it is.</p></div>
+      <div class="card rv"><h3>Back up</h3>
+        <p class="small">A server's data is one file, <code>apiferry.db</code>, in its data folder (the server prints it as <code>data:</code> at start). Copy it while the server is stopped.</p>
+        <dl class="paths small">
+          <dt>Linux</dt><dd><code>~/.local/share/apiferry</code></dd>
+          <dt>macOS</dt><dd><code>~/Library/Application Support/Apiferry</code></dd>
+          <dt>Windows</dt><dd><code>%LOCALAPPDATA%\Apiferry</code></dd>
+        </dl></div>
+      <div class="card rv"><h3>Uninstall</h3>
+        <p class="small"><b>Desktop app</b> (Linux, macOS):</p>
+        <div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh -s -- --uninstall</pre></div>
+        <p class="small muted">Windows: delete <code>Apiferry.exe</code> from <code>%LOCALAPPDATA%\Programs\Apiferry</code> and its Start menu entry.</p>
+        <p class="small"><b>Server</b> installed with <code>--service</code>, stop it first:</p>
+        <div class="cmdw"><pre class="cmd">systemctl --user disable --now apiferry &amp;&amp; rm ~/.config/systemd/user/apiferry.service</pre></div>
+        <p class="small">Then delete <code>apiferry-server</code> (in <code>~/.local/bin</code>, or <code>%LOCALAPPDATA%\Programs\Apiferry</code> on Windows) and the data folder.</p></div>
     </div>
   </section>
 
