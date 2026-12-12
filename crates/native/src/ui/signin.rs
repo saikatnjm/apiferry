@@ -166,7 +166,26 @@ fn form(ui: &mut Ui, f: &mut crate::state::SignIn, mode: SignMode) -> bool {
         line(ui, "Name", &mut f.name, false);
     }
     line(ui, "Email", &mut f.email, false);
-    line(ui, "Password", &mut f.password, true);
+    // password, with Show / Hide beside it
+    let mut pw_enter = false;
+    ui.label(RichText::new("Password").color(p().text_weak).small());
+    ui.horizontal(|ui| {
+        let toggle_w = 52.0;
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut f.password)
+                .password(!f.show_password)
+                .desired_width(ui.available_width() - toggle_w - 8.0),
+        );
+        pw_enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let word = if f.show_password { "Hide" } else { "Show" };
+        if ui
+            .add_sized([toggle_w, r.rect.height()], egui::Button::new(word))
+            .on_hover_text("Show or hide the password")
+            .clicked()
+        {
+            f.show_password = !f.show_password;
+        }
+    });
     if mode == SignMode::Setup && !setup_here {
         line(ui, "Setup code (printed by the server when it started)", &mut f.setup_code, false);
     }
@@ -180,5 +199,29 @@ fn form(ui: &mut Ui, f: &mut crate::state::SignIn, mode: SignMode) -> bool {
         (SignMode::Register, _) => "Create account",
         (SignMode::Setup, _) => "Create admin account",
     };
-    ui::accent_button(ui, label, 160.0).clicked() || enter
+    let submitted = ui::accent_button(ui, label, 160.0).clicked() || enter || pw_enter;
+    if mode == SignMode::Login {
+        forgot(ui);
+    }
+    submitted
+}
+
+/// Forgot your password? Plain steps, with the command ready to copy.
+fn forgot(ui: &mut Ui) {
+    ui.add_space(8.0);
+    egui::CollapsingHeader::new(RichText::new("Forgot your password?").color(p().text_weak).small())
+        .id_salt("forgot-password")
+        .show(ui, |ui| {
+            ui.label(RichText::new("Ask your server's admin: Users (admin) → your name → Reset password. You get a temporary password and choose your own after signing in.").small().color(p().text_weak));
+            ui.add_space(4.0);
+            ui.label(RichText::new("You are the admin? On the server computer, run:").small().color(p().text_weak));
+            ui.horizontal(|ui| {
+                let cmd = "apiferry-server --reset-password you@example.com";
+                ui.add(egui::Label::new(RichText::new(cmd).monospace().small().color(p().text)).selectable(true));
+                if ui.small_button("Copy").clicked() {
+                    ui.ctx().copy_text(cmd.to_string());
+                }
+            });
+            ui.label(RichText::new("Use your own email; it prints a temporary password. With Docker Compose: docker compose exec apiferry apiferry-server --reset-password you@example.com").small().color(p().text_weak));
+        });
 }

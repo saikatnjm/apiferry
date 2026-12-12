@@ -86,7 +86,8 @@ fn where_label(st: &State) -> String {
 fn workspace_switcher(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
     let name = st.workspace().map(|w| w.name.clone()).unwrap_or_else(|| "Workspace".into());
     let btn = ui.add(
-        egui::Button::new(RichText::new(format!("{name}    ")).color(p().text))
+        // a long name is cut short, so it can't push the search box and buttons out of the header
+        egui::Button::new(RichText::new(format!("{}    ", ui::shorten(&name, 28))).color(p().text))
             .fill(egui::Color32::TRANSPARENT)
             .min_size(vec2(0.0, 28.0)),
     );
@@ -272,12 +273,13 @@ fn account(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
         if ui::menu_item(ui, "external-link", "Buy me a coffee") {
             ui.ctx().open_url(egui::OpenUrl::new_tab("https://buymeacoffee.com/njmsaikat"));
         }
-        let text = if st.servers.active == LOCAL || st.conn == Conn::Scratch {
-            "Switch to a team server"
+        // a globe for moving to a server, not an X that reads as "close this menu"
+        let (icon, text) = if st.servers.active == LOCAL || st.conn == Conn::Scratch {
+            ("globe", "Switch to a team server")
         } else {
-            "Sign out"
+            ("export", "Sign out")
         };
-        if ui::menu_item(ui, "close", text) {
+        if ui::menu_item(ui, icon, text) {
             acts.push(Act::SignOut);
         }
     });

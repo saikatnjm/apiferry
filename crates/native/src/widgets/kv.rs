@@ -416,7 +416,15 @@ impl<'a> KvTable<'a> {
                         new_drag = Some(i);
                     }
                 }
-                // enable box
+                // enable box; the empty last row shows a faint one too, so its cells line up
+                // with the rows above instead of leaving a gap at the start of the row
+                if is_ph && !read_only {
+                    let mut on = true;
+                    ui.put(Rect::from_center_size(chk.center(), Vec2::splat(18.0)), |ui: &mut Ui| {
+                        ui.add_enabled(false, egui::Checkbox::without_text(&mut on))
+                    })
+                    .on_disabled_hover_text("Type a key or value to add a row");
+                }
                 if !is_ph {
                     let mut en = row.enabled;
                     let r = ui.put(
@@ -608,8 +616,9 @@ fn cell_edit(
         let buf: &mut dyn TextBuffer = if read_only { &mut ro } else { &mut *s };
         let mut te = egui::TextEdit::singleline(buf)
             .id(id)
-            .frame(Frame::NONE)
-            .margin(Margin::symmetric(8, 5))
+            // The padding goes in the frame: with a frame of its own, egui 0.38 ignores
+            // `.margin()`, and the text sat right on the cell's edge and its focus outline.
+            .frame(Frame::NONE.inner_margin(Margin::symmetric(8, 5)))
             .hint_text(hint)
             .desired_width(rect.width())
             .text_color(color)

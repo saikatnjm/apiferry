@@ -87,3 +87,26 @@ cd crates/native && cargo build --release
 
 `APIFERRY_BENCH_ROUNDS=3 APIFERRY_BENCH_OUT=/tmp/out.txt` makes it send every request 3 times by itself (for
 measuring memory while in use).
+
+## Before tagging a release: look at it
+
+Headless tests (`src/ui/headless.rs`) measure: every dialog keeps its size and fits the screen,
+every text box takes typing and paste, Esc closes dialogs, menus fit their items, needed build
+features stay on. They can't tell whether something *looks* wrong (an icon on top of a word, a
+blank title-bar button). So before each tag, open every screen in the real window and look:
+
+```sh
+cd crates/native
+cargo build --features shots
+# a copy of your data, so nothing real changes
+H=$(mktemp -d); mkdir -p $H/.config $H/.local/share
+cp -r ~/.config/apiferry-native $H/.config/; cp -r ~/.local/share/apiferry-native $H/.local/share/
+HOME=$H APIFERRY_SHOTS=/tmp/shots \
+  APIFERRY_SHOTS_CLICKS="collection-menu:170,139,r;method:488,157" \
+  target/debug/apiferry-native
+```
+
+The window opens each screen and dialog, saves `/tmp/shots/*.ppm` and closes by itself (about a
+minute). `APIFERRY_SHOTS_CLICKS` adds `name:x,y` clicks (`,r` for a right click) to picture menus.
+Also check the title bar's minimise, maximise and close buttons on GNOME by eye: they are drawn
+outside the app's own picture.

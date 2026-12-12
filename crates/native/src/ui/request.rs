@@ -90,11 +90,14 @@ pub fn show(ui: &mut Ui, st: &mut State, key: u64) {
 fn title_row(ui: &mut Ui, t: &mut Tab, crumbs: &[String], act: &mut Actions) {
     ui.horizontal(|ui| {
         ui.set_min_height(30.0);
+        // Long names end in … so Save stays in the row (room kept for it and the labels after)
+        let keep = if t.item_id.is_none() { 290.0 } else { 200.0 };
+        let crumb_w = ((ui.available_width() - keep) * 0.25).clamp(60.0, 200.0);
         for c in crumbs {
-            ui.label(RichText::new(c).color(p().text_weak));
+            ui::label_max(ui, RichText::new(c).color(p().text_weak), crumb_w);
             ui.label(RichText::new("/").color(p().text_faint));
         }
-        ui.label(RichText::new(&t.name).color(p().text).strong());
+        ui::label_max(ui, RichText::new(&t.name).color(p().text).strong(), ui.available_width() - keep);
         if t.item_id.is_none() {
             ui.label(RichText::new("not saved yet").color(p().text_faint).small());
         }
@@ -426,12 +429,11 @@ fn new_auth(label: &str) -> Auth {
 
 fn field(ui: &mut Ui, label: &str, value: &mut String, secret: bool) -> bool {
     ui.label(RichText::new(label).color(p().text_weak));
-    let r = ui.add(
-        egui::TextEdit::singleline(value)
-            .password(secret)
-            .desired_width(360.0)
-            .font(theme::mono(12.5)),
-    );
+    let r = if secret {
+        ui::secret_edit(ui, label, value, 360.0, "", Some(theme::mono(12.5)))
+    } else {
+        ui.add(egui::TextEdit::singleline(value).desired_width(360.0).font(theme::mono(12.5)))
+    };
     ui.end_row();
     r.changed()
 }

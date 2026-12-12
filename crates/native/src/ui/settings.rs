@@ -41,6 +41,9 @@ enum Act {
     UnderTheHood,
 }
 
+/// Height of the page area: the same on every page, so the window doesn't jump or grow.
+const PAGE_H: f32 = 440.0;
+
 /// The dialog's body. Sets `close` when Done is clicked.
 pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
     let mut act = None;
@@ -60,11 +63,23 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
             ui.set_width(150.0);
             for (pg, icon, label) in PAGES {
                 let on = page == pg;
-                let r = ui.add(
-                    egui::Button::new(RichText::new(label).color(if on { p().text } else { p().text_weak }))
-                        .fill(if on { p().raised } else { egui::Color32::TRANSPARENT })
-                        .min_size(egui::vec2(150.0, 28.0)),
+                // Drawn by hand: a Button puts its text at its left edge, under the icon.
+                let (rect, r) = ui.allocate_exact_size(egui::vec2(150.0, 28.0), egui::Sense::click());
+                if on || r.hovered() {
+                    ui.painter().rect_filled(
+                        rect,
+                        egui::CornerRadius::same(theme::RADIUS_SM),
+                        if on { p().raised } else { p().border },
+                    );
+                }
+                ui.painter().text(
+                    egui::pos2(rect.min.x + 30.0, rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    label,
+                    theme::body(13.0),
+                    if on { p().text } else { p().text_weak },
                 );
+                let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
                 ui::icon_at(
                     ui,
                     icon,
@@ -76,14 +91,16 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
                 }
             }
         });
-        ui.separator();
+        // A fixed-height line: a plain separator in a row takes all the height there is, and in a
+        // window that sizes itself to its content that made the window grow every frame, forever.
+        ui.add_sized([9.0, PAGE_H], egui::Separator::default().vertical());
         ui.vertical(|ui| {
             ui.set_width(540.0);
-            ui.set_min_height(380.0);
+            ui.set_height(PAGE_H);
             egui::ScrollArea::vertical()
                 .id_salt("settings-page")
-                .max_height(460.0)
-                .auto_shrink([false, true])
+                .max_height(PAGE_H)
+                .auto_shrink([false, false])
                 .show(ui, |ui| match page {
                     Page::General => general(ui, &mut st.settings),
                     Page::Themes => themes(ui, &mut st.settings),
@@ -99,7 +116,7 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
         st.settings.save();
     }
     ui.add_space(8.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui::right_row(ui, |ui| {
         if ui::button(ui, "Done").clicked() {
             *close = true;
         }
@@ -434,7 +451,7 @@ fn proxy(ui: &mut Ui, s: &mut Settings) {
         );
         ui.end_row();
         ui.label(RichText::new("Password").color(p().text_weak));
-        ui.add(egui::TextEdit::singleline(&mut pr.proxy_pass).password(true).desired_width(320.0));
+        ui::secret_edit(ui, "proxy-pass", &mut pr.proxy_pass, 320.0, "", None);
         ui.end_row();
         ui.label(RichText::new("Skip the proxy for").color(p().text_weak));
         ui.add(

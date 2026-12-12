@@ -13,7 +13,7 @@ use eframe::egui::{self, RichText, Ui};
 fn foot(ui: &mut Ui, label: &str, on: bool, close: &mut bool) -> bool {
     let mut go = false;
     ui.add_space(10.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui::right_row(ui, |ui| {
         go = accent_if(ui, on, label);
         if ui::button(ui, "Close").clicked() {
             *close = true;

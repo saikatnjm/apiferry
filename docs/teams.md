@@ -70,6 +70,27 @@ person out everywhere and removes their API tokens.
 
 While an account still has a password someone else chose, it can't create API tokens.
 
+### Forgot your password?
+
+- **You are a member:** ask the server's admin to reset it in **Users (admin)**. You get a temporary
+  password and choose your own after signing in.
+- **You are the admin (or the only person):** on the computer that runs the server, run:
+
+  ```sh
+  apiferry-server --reset-password you@example.com
+  ```
+
+  Use your own email. It prints a temporary password; sign in with it and choose your own. Add
+  `--data DIR` if the server keeps its data somewhere other than the default. It is safe while the
+  server is running.
+
+  - Installed as a service by the one-line installer: `~/.local/bin/apiferry-server --reset-password you@example.com`
+  - Installed as root (system service): `sudo /usr/local/bin/apiferry-server --reset-password you@example.com --data /var/lib/apiferry`
+  - Docker Compose: `docker compose exec apiferry apiferry-server --reset-password you@example.com`
+
+The sign-in screen has the same steps under **Forgot your password?**, and a **Show** button to
+check what you typed.
+
 ## Team updates
 
 When someone changes an API, the team needs to hear about it. Instead of writing in a separate

@@ -232,9 +232,12 @@ fn row_text(ui: &Ui, rect: Rect, x: f32, text: &str, color: Color32, italic: boo
         font.size = 12.5;
     }
     let clip = Rect::from_min_max(pos2(x, rect.min.y), pos2(rect.max.x - 28.0, rect.max.y));
-    ui.painter()
-        .with_clip_rect(clip)
-        .text(pos2(x, rect.center().y), Align2::LEFT_CENTER, text, font, color);
+    // a long name ends in … in the room there is, instead of being cut mid-letter
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(clip.width().max(1.0));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let at = pos2(x, rect.center().y - galley.size().y / 2.0);
+    ui.painter().with_clip_rect(clip).galley(at, galley, color);
 }
 
 fn chevron(ui: &Ui, x: f32, rect: Rect, open: bool) {

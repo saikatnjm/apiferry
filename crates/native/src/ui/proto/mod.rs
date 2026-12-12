@@ -115,11 +115,14 @@ pub fn title_row(ui: &mut Ui, t: &Tab, crumbs: &[String], kind_label: &str) -> T
     let mut act = TitleAct::default();
     ui.horizontal(|ui| {
         ui.set_min_height(30.0);
+        // Long names end in … so Save stays in the row (room kept for it and the labels after)
+        let keep = if t.item_id.is_none() { 360.0 } else { 270.0 };
+        let crumb_w = ((ui.available_width() - keep) * 0.25).clamp(60.0, 200.0);
         for c in crumbs {
-            ui.label(RichText::new(c).color(p().text_weak));
+            ui::label_max(ui, RichText::new(c).color(p().text_weak), crumb_w);
             ui.label(RichText::new("/").color(p().text_faint));
         }
-        ui.label(RichText::new(&t.name).color(p().text).strong());
+        ui::label_max(ui, RichText::new(&t.name).color(p().text).strong(), ui.available_width() - keep);
         ui.label(RichText::new(kind_label).color(p().text_faint).small());
         if t.item_id.is_none() {
             ui.label(RichText::new("not saved yet").color(p().text_faint).small());
@@ -634,13 +637,16 @@ pub fn ssl_setting(ui: &mut Ui, key: u64, v: &mut Option<bool>) -> bool {
 /// A labelled one-line text field in a settings grid. True when changed.
 pub fn grid_field(ui: &mut Ui, label: &str, hint: &str, value: &mut String, secret: bool) -> bool {
     ui.label(RichText::new(label).color(p().text_weak));
-    let r = ui.add(
-        egui::TextEdit::singleline(value)
-            .hint_text(hint)
-            .password(secret)
-            .desired_width(320.0)
-            .font(theme::mono(12.5)),
-    );
+    let r = if secret {
+        ui::secret_edit(ui, label, value, 320.0, hint, Some(theme::mono(12.5)))
+    } else {
+        ui.add(
+            egui::TextEdit::singleline(value)
+                .hint_text(hint)
+                .desired_width(320.0)
+                .font(theme::mono(12.5)),
+        )
+    };
     ui.end_row();
     r.changed()
 }

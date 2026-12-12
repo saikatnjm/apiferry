@@ -121,7 +121,7 @@ async fn check_password_async(pw: String, hash: String) -> bool {
     tokio::task::spawn_blocking(move || check_password(&pw, &hash)).await.unwrap_or(false)
 }
 
-fn hash_password(pw: &str) -> Result<String, ApiError> {
+pub(crate) fn hash_password(pw: &str) -> Result<String, ApiError> {
     let mut raw = [0u8; 16];
     getrandom::getrandom(&mut raw).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "random"))?;
     let salt = SaltString::encode_b64(&raw).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "salt"))?;
@@ -503,7 +503,7 @@ async fn create_account(st: &AppState, name: &str, email: &str, password: &str, 
 }
 
 /// 12 characters without look-alikes (about 69 bits): easy to read out or paste once.
-fn temp_password() -> Result<String, ApiError> {
+pub(crate) fn temp_password() -> Result<String, ApiError> {
     const A: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
     let mut out = String::with_capacity(12);
     let mut buf = [0u8; 32];

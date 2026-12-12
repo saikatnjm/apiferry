@@ -57,6 +57,8 @@ pub struct SignIn {
     pub name: String,
     pub email: String,
     pub password: String,
+    /// The eye button: show the password as typed.
+    pub show_password: bool,
     pub setup_code: String,
     pub otp: String,
     pub need_code: bool,

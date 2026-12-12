@@ -101,7 +101,7 @@ fn title(ui: &mut Ui, t: &str) {
 fn buttons(ui: &mut Ui, label: &str, close: &mut bool) -> bool {
     let mut go = false;
     ui.add_space(10.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui::right_row(ui, |ui| {
         go = ui::accent_button(ui, label, 90.0).clicked();
         if ui::button(ui, "Cancel").clicked() {
             *close = true;
@@ -254,9 +254,16 @@ const SHORTCUTS: [(&str, &str); 17] = [
 
 fn shortcuts(ui: &mut Ui, close: &mut bool) {
     title(ui, "Keyboard shortcuts");
-    shortcuts_table(ui);
+    // scrolls in a small window, so the title and Done stay on the screen
+    let room = (ui.ctx().content_rect().height() - 150.0).max(160.0);
+    egui::ScrollArea::vertical()
+        .id_salt("shortcuts-list")
+        .max_height(room)
+        // as tall as the list (up to `room`) from the first frame, not a step taller each frame
+        .min_scrolled_height(room)
+        .show(ui, shortcuts_table);
     ui.add_space(10.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui::right_row(ui, |ui| {
         if ui::button(ui, "Done").clicked() {
             *close = true;
         }
@@ -268,6 +275,8 @@ pub fn shortcuts_table(ui: &mut Ui) {
     egui::Grid::new("keys")
         .num_columns(2)
         .striped(true)
+        // the stripes run the whole width of the dialog, not stop where the longest line ends
+        .min_col_width(ui.available_width() / 2.0 - 24.0)
         .spacing([24.0, 6.0])
         .show(ui, |ui| {
             for (k, what) in SHORTCUTS {
@@ -328,7 +337,7 @@ fn under_the_hood(ui: &mut Ui, mem_mb: Option<u64>, started_s: Option<f32>, clos
         ui.hyperlink_to("Buy me a coffee", "https://buymeacoffee.com/njmsaikat");
     });
     ui.add_space(10.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui::right_row(ui, |ui| {
         if ui::button(ui, "Close").clicked() {
             *close = true;
         }
