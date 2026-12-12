@@ -79,6 +79,21 @@ impl Drop for Inner {
     }
 }
 
+/// Sent with every call to the team server. Some proxies refuse requests without one
+/// (Cloudflare's browser check answers 403).
+const USER_AGENT: &str = concat!("Apiferry/", env!("CARGO_PKG_VERSION"));
+
+/// The live-updates connection request, with the same User-Agent.
+fn ws_request(url: &str) -> tokio_tungstenite::tungstenite::http::Request<()> {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut req = url.into_client_request().unwrap_or_default();
+    req.headers_mut().insert(
+        "user-agent",
+        tokio_tungstenite::tungstenite::http::HeaderValue::from_static(USER_AGENT),
+    );
+    req
+}
+
 impl Net {
     pub fn set_ctx(&self, ctx: &egui::Context) {
         let _ = self.inner.ctx.set(ctx.clone());
@@ -99,6 +114,7 @@ impl Net {
     fn http(&self) -> &reqwest::Client {
         self.inner.http.get_or_init(|| {
             reqwest::Client::builder()
+                .user_agent(USER_AGENT)
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(120))
                 .build()
@@ -217,7 +233,8 @@ impl Net {
             let mut pause = 1u64;
             loop {
                 let mut stop = false;
-                if let Ok(Ok((ws, _))) = tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(url.as_str())).await
+                if let Ok(Ok((ws, _))) =
+                    tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(ws_request(&url))).await
                 {
                     let (mut tx, mut rx) = ws.split();
                     if tx.send(Message::Text(token.clone().into())).await.is_ok() {
