@@ -60,12 +60,20 @@
       <p class="small">The installer picks the right file for your system, checks it against the release's <code>SHA256SUMS</code>, and installs it without admin rights. Run the same line again to update.</p>
       <input class="os" type="radio" name="app" id="app-linux" data-os="linux" checked><input class="os" type="radio" name="app" id="app-mac" data-os="mac"><input class="os" type="radio" name="app" id="app-windows" data-os="windows"><div class="ostabs"><label for="app-linux" data-os="linux">Linux</label><label for="app-mac" data-os="mac">macOS</label><label for="app-windows" data-os="windows">Windows</label></div>
       <div class="ospanel" data-os="linux"><div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh</pre></div>
-        <p class="small">Installs <code>~/.local/bin/apiferry</code> with a menu entry and icon. Prefer a package? <code>sudo apt install ./Apiferry-linux-x86_64.deb</code> (Ubuntu 22.04+, Debian 12+, Mint 21+), or unpack the <code>.tar.gz</code> on any x86_64 distro and run <code>./apiferry</code>. Needs a desktop session (X11 or Wayland) with OpenGL, which every desktop Linux has.</p></div>
+        <p class="small">Works on any distro. Installs <code>~/.local/bin/apiferry</code> with a menu entry and icon.</p>
+        <dl class="paths small">
+          <dt>Ubuntu, Mint, Debian</dt><dd>Or download the <code>.deb</code> and double-click it, or: <code>sudo apt install ./Apiferry-linux-x86_64.deb</code></dd>
+          <dt>Fedora, Arch, others</dt><dd>Use the line above, or unpack the <code>.tar.gz</code> and run <code>./apiferry</code></dd>
+        </dl>
+        <p class="small muted">Needs a desktop session (X11 or Wayland), which every desktop Linux has.</p></div>
       <div class="ospanel" data-os="mac"><div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh</pre></div>
-        <p class="small">Installs <code>Apiferry.app</code> into <code>/Applications</code> (or <code>~/Applications</code>), for Apple Silicon or Intel. Using the <code>.dmg</code> instead? Drag Apiferry to Applications; the app isn't notarized yet, so the first time, <b>right-click → Open</b>. If macOS says it's damaged:</p>
+        <p class="small">Installs <code>Apiferry.app</code> into <code>/Applications</code>, for Apple Silicon or Intel.</p>
+        <p class="small"><b>Using the .dmg instead?</b> Drag Apiferry to Applications. The first time, <b>right-click → Open</b> (the app isn't notarized yet). If macOS says it's damaged:</p>
         <div class="cmdw"><pre class="cmd">xattr -dr com.apple.quarantine /Applications/Apiferry.app</pre></div></div>
       <div class="ospanel" data-os="windows"><div class="cmdw"><pre class="cmd ps">irm https://saikatnjm.github.io/apiferry/app.ps1 | iex</pre></div>
-        <p class="small">In PowerShell, no admin needed. Installs <code>%LOCALAPPDATA%\Programs\Apiferry\Apiferry.exe</code> with a Start menu entry. The downloaded <code>Apiferry-windows-x64.exe</code> is the same program: nothing to install, just run it. It isn't code-signed yet, so SmartScreen may say "Windows protected your PC": click <b>More info → Run anyway</b>. The one-line installer doesn't hit this warning.</p></div>
+        <p class="small">Paste it in <b>PowerShell</b>, no admin needed. It adds Apiferry to the Start menu.</p>
+        <p class="small"><b>Downloaded the .exe instead?</b> It's the same program: just run it, nothing to install.</p>
+        <p class="small muted">"Windows protected your PC"? Click <b>More info → Run anyway</b> (the app isn't code-signed yet). The one-line installer avoids this.</p></div>
     </div>
     <div class="guide-grid gap">
       <div class="card rv"><h3>Open it</h3><p class="small">Start <b>Apiferry</b> from your app menu. Pick <b>This computer</b> to work alone, or <b>Team server</b>, paste the address and click <b>Connect</b>. <a href="connect.html#app">Details →</a></p></div>
@@ -84,9 +92,10 @@
           <p>Want it running in the background and starting by itself after a reboot? Add <code>--service</code> (needs systemd, which Ubuntu, Mint, Debian and Fedora have):</p>
           <div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh -s -- --service</pre></div></li>
         <li><h3>Start it</h3><div class="cmdw"><pre class="cmd">apiferry-server</pre></div><p>It prints a local address, a <b>team address</b> to share, and a one-time <b>setup code</b>.</p></li>
-        <li><h3>Create the admin account</h3><p>On the server PC, open <code>http://localhost:8080</code>. A new server shows <b>Create the admin account</b>: enter your name, email and a password. That account is the admin. No setup code is needed on the server PC itself. Creating it from another computer asks for the <b>setup code</b>; to see it on the server PC, run:</p>
+        <li><h3>Create the admin account</h3><p>On the server PC, open <code>http://localhost:8080</code> and fill in <b>Create the admin account</b>. That account is the admin.</p>
+          <p class="small">From another computer it also asks for the <b>setup code</b>. To see it on the server PC:</p>
           <div class="cmdw"><pre class="cmd">apiferry-server --setup-code</pre></div>
-          <p class="small">It asks you to <b>sign in</b> instead? Then this server already has accounts, for example from an earlier install, whose data is kept on update. Sign in with that admin account, or see <a href="#first-signin">First sign-in</a>.</p></li>
+          <p class="small muted">It asks you to sign in instead? This server already has accounts (kept from an earlier install). Sign in with that admin, or see <a href="#first-signin">First sign-in</a>.</p></li>
       </ol></div>
       <div class="ospanel" data-os="mac"><ol class="steps">
         <li><h3>Install</h3><p>Works on Apple Silicon and Intel Macs.</p><div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh</pre></div></li>
@@ -110,7 +119,14 @@
         <li><h3>Create the admin account</h3><p>Open <code>http://&lt;server&gt;:8080</code>. Your data lives in the volume <code>apiferry-data</code>.</p></li>
       </ol></div>
     </div>
-    <p class="small rv after">Options: <code>--port 8080</code>, <code>--host 127.0.0.1</code> (only this PC), <code>--data &lt;folder&gt;</code>, <code>--allow-signup</code>. Running it as a system service, backups and HTTPS: <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">self-hosting guide</a>, or the walk-through <a href="blog/self-hosted-postman-alternative.html">Self-host an API client for your team</a>.</p>
+    <div class="card rv after"><h3>Options</h3>
+      <dl class="paths small">
+        <dt><code>--port 8080</code></dt><dd>The port to listen on.</dd>
+        <dt><code>--host 127.0.0.1</code></dt><dd>Only this PC can connect (use it behind a tunnel or proxy).</dd>
+        <dt><code>--data &lt;folder&gt;</code></dt><dd>Where the data is kept.</dd>
+        <dt><code>--allow-signup</code></dt><dd>Let people make their own accounts.</dd>
+      </dl>
+      <p class="small">Running it as a service, backups and HTTPS: the <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">self-hosting guide</a>, or the walk-through <a href="blog/self-hosted-postman-alternative.html">Self-host an API client for your team</a>.</p></div>
   </section>
 
   <section id="update">
