@@ -44,6 +44,10 @@ fn admin(st: &mut State) {
             user("2", "Shihab Ahmed", "ahmedshihab7@gmail.com", false),
         ]),
         requests: crate::team::Load::Ready(vec![]),
+        access: vec![crate::team::AccessReq {
+            created_at: crate::team::now_s() - 600,
+            user: user("3", "Diureza", "diureza@gmail.com", false),
+        }],
         audit: crate::team::Load::Ready(vec![]),
         ..Default::default()
     }));
@@ -121,6 +125,12 @@ impl Shots {
                 }
             }),
             Step::Set("27-server-admin", admin),
+            Step::Set("27b-admin-requests", |st| {
+                admin(st);
+                if let Some(crate::team::Dialog::Admin(a)) = st.team.dialog.as_mut() {
+                    a.page = crate::team::AdminPage::Requests;
+                }
+            }),
             Step::Set("26-unsaved", |st| {
                 clear(st);
                 if let Some(tab) = st.active {

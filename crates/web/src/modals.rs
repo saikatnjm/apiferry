@@ -1099,12 +1099,15 @@ fn UsersDialog() -> impl IntoView {
     // (name, email, code, minutes) of a reset code just made, and the requests waiting
     let code = RwSignal::new(None::<(String, String, String, i64)>);
     let reqs = RwSignal::new(Vec::<serde_json::Value>::new());
+    let access = RwSignal::new(Vec::<serde_json::Value>::new());
     let load_reqs = move || {
         spawn_local(async move {
             if let Ok(v) = api::get::<serde_json::Value>("/admin/reset-requests").await {
                 let r = v["requests"].as_array().cloned().unwrap_or_default();
-                s.pending_resets.set(r.len() as i64);
+                let a = v["access"].as_array().cloned().unwrap_or_default();
+                s.pending_resets.set((r.len() + a.len()) as i64);
                 reqs.set(r);
+                access.set(a);
             }
         })
     };
@@ -1169,8 +1172,54 @@ fn UsersDialog() -> impl IntoView {
             <p class="muted small">"Only the email is needed: a temporary password is made, and the person chooses their own at first sign-in. No limit on users. Each gets a personal \"My Workspace\"; add them to a team from Workspaces → the team's Members & invites."</p>
             {move || fresh.get().map(|(em, pw)| view! { <TempPassword email=em password=pw /> })}
             {move || code.get().map(|(n, e, c, m)| view! { <ResetCode name=n email=e code=c minutes=m done=Callback::new(move |_| code.set(None)) /> })}
+            <When when=rx(move || !access.with(|r| r.is_empty()))>
+                <div class="sub-label">"TEAM ACCESS"</div>
+                <p class="muted small">"They have an account but no team yet, so they see no team workspaces. Add them if you know them: they join as editors (change it in the team's Members)."</p>
+                <table class="kv readonly fit">
+                    <thead><tr><th>"Name"</th><th>"Email"</th><th>"Asked"</th><th></th></tr></thead>
+                    <tbody>
+                        {each(move || access.get(), |r| r["user"]["id"].as_str().unwrap_or_default().to_string(), move |r| {
+                            let uid = r["user"]["id"].as_str().unwrap_or_default().to_string();
+                            let em = r["user"]["email"].as_str().unwrap_or_default().to_string();
+                            let team = s.me.with_untracked(|m| m.as_ref().and_then(|m| m.teams.iter().find(|t| t.role.can_manage()).cloned()));
+                            let uid2 = uid.clone();
+                            let em2 = em.clone();
+                            view! {
+                                <tr>
+                                    <td>{r["user"]["name"].as_str().unwrap_or_default().to_string()}</td>
+                                    <td>{em}</td>
+                                    <td>{format!("asked {}", crate::util::ago(r["created_at"].as_i64().unwrap_or(0)))}</td>
+                                    <td class="actions">
+                                        {team.map(|t| {
+                                            let label = format!("Add to {}", t.name);
+                                            view! {
+                                                <button class="btn small primary" on:click=ev_fn(leptos::ev::click, move |_| {
+                                                    let path = format!("/teams/{}/members", t.id);
+                                                    let body = serde_json::json!({ "email": em2, "role": "editor" });
+                                                    let (em3, tn) = (em2.clone(), t.name.clone());
+                                                    spawn_local(async move {
+                                                        match api::post::<serde_json::Value>(&path, &body).await {
+                                                            Ok(_) => s.toast(format!("{em3} is in {tn} now")),
+                                                            Err(e) => s.error(e.msg),
+                                                        }
+                                                        load_reqs();
+                                                    });
+                                                })>{label}</button>
+                                            }
+                                        })}
+                                        <button class="btn small" on:click=ev_fn(leptos::ev::click, move |_| {
+                                            let path = format!("/admin/access-requests/{uid2}");
+                                            spawn_local(async move { if let Err(e) = api::del(&path).await { s.error(e.msg) } load_reqs() });
+                                        })>"Turn down"</button>
+                                    </td>
+                                </tr>
+                            }
+                        })}
+                    </tbody>
+                </table>
+            </When>
             <When when=rx(move || !reqs.with(|r| r.is_empty()))>
-                <div class="sub-label">"PASSWORD RESET REQUESTS"</div>
+                <div class="sub-label">{move || if access.with(|a| a.is_empty()) { "PASSWORD RESET REQUESTS" } else { "PASSWORD RESETS" }}</div>
                 <p class="muted small">"Approve only if you know they asked (check with them): you get a code to tell them, and only someone who has the code can set a new password."</p>
                 <table class="kv readonly fit">
                     <thead><tr><th>"Name"</th><th>"Email"</th><th>"Asked"</th><th>"From"</th><th></th></tr></thead>

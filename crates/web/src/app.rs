@@ -516,10 +516,18 @@ fn Workspace() -> impl IntoView {
     });
     // Rebuild the editor only when the active tab changes, not on every tab-list change.
     let active = Memo::new(move |_| s.active.get());
+    let wait_gone = RwSignal::new(false);
+    let waiting = Memo::new(move |_| !wait_gone.get() && s.me.with(|m| m.as_ref().is_some_and(|m| m.waiting_for_team && m.teams.is_empty())));
 
     view! {
         <div class="shell">
             <Header />
+            <When when=rx(move || waiting.get())>
+                <div class="toast" style="position:fixed;bottom:36px;left:16px;z-index:150;display:flex;gap:10px;align-items:flex-start">
+                    <span>"You're not in a team yet. An admin has been asked to add you: the team's workspaces appear here as soon as they do."</span>
+                    <button class="btn small" title="Dismiss" on:click=ev_fn(leptos::ev::click, move |_| wait_gone.set(true))>"Dismiss"</button>
+                </div>
+            </When>
             <div class="main">
                 <When when=rx(move || !s.sidebar_hidden.get())><Sidebar /></When>
                 <section class="editor">

@@ -441,6 +441,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/admin/reset-requests/count", get(reset::count))
         .route("/admin/reset-requests/{id}/approve", post(reset::approve))
         .route("/admin/reset-requests/{id}", axum::routing::delete(reset::deny))
+        .route("/admin/access-requests/{uid}", axum::routing::delete(reset::deny_access))
         .route("/me/2fa", get(signin::totp_status))
         .route("/me/2fa/setup", post(signin::totp_setup))
         .route("/me/2fa/enable", post(signin::totp_enable))

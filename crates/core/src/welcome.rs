@@ -23,18 +23,19 @@ pub fn message(team: Option<&str>, server: &str, access: Access) -> String {
         None => "Join our team on Apiferry, the API client we use (free, works like Postman).".to_string(),
     };
     let last = match access {
+        // email, password and link each alone on a line, so selecting a line copies just that
         Access::Account { email, password } => format!(
-            "4. Sign in with {email} and the temporary password {password}\n   You choose your own password right after."
+            "4. Sign in (you choose your own password right after):\n\nEmail:\n{email}\n\nTemporary password:\n{password}"
         ),
         Access::Invite { link } => format!(
-            "4. Open this invite link to make your account and join: {link}\n   Then sign in in the app with that email and password."
+            "4. Open this invite link to make your account and join, then sign in with that email and password:\n\n{link}"
         ),
     };
     format!(
         "{head}\n\n\
          1. Install it (skip if you have it): {INSTALL_PAGE}\n\
          2. Open it and choose Team server. Already using it? Workspaces menu > Add a team server.\n\
-         3. Server address: {server}\n\
+         3. Server address:\n\n{server}\n\n\
          {last}\n"
     )
 }
@@ -47,9 +48,11 @@ mod tests {
     fn account_and_invite_messages() {
         let m = message(Some("mnt-dev"), "http://10.0.0.5:8080/", Access::Account { email: "a@x.test", password: "pw-123" });
         assert!(m.starts_with("Join the mnt-dev team"));
-        for s in [INSTALL_PAGE, "Server address: http://10.0.0.5:8080\n", "a@x.test", "pw-123"] {
+        for s in [INSTALL_PAGE, "\nhttp://10.0.0.5:8080\n", "\na@x.test\n"] {
             assert!(m.contains(s), "{s}");
         }
+        // the password alone on its line: copying the line copies nothing else
+        assert!(m.lines().any(|l| l == "pw-123"), "{m}");
         let m = message(None, "http://h:8080", Access::Invite { link: "http://h:8080/join/abc" });
         assert!(m.starts_with("Join our team") && m.contains("http://h:8080/join/abc"));
     }

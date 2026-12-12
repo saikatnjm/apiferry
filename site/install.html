@@ -71,8 +71,8 @@
         <p class="small"><b>Using the .dmg instead?</b> Drag Apiferry to Applications. The first time, <b>right-click → Open</b> (the app isn't notarized yet). If macOS says it's damaged:</p>
         <div class="cmdw"><pre class="cmd">xattr -dr com.apple.quarantine /Applications/Apiferry.app</pre></div></div>
       <div class="ospanel" data-os="windows"><div class="cmdw"><pre class="cmd ps">irm https://saikatnjm.github.io/apiferry/app.ps1 | iex</pre></div>
-        <p class="small">Paste it in <b>PowerShell</b>, no admin needed. It adds Apiferry to the Start menu.</p>
-        <p class="small"><b>Downloaded the .exe instead?</b> It's the same program: just run it, nothing to install.</p>
+        <p class="small">Paste it in <b>PowerShell</b>, no admin needed. It adds Apiferry to the Start menu and desktop.</p>
+        <p class="small"><b>Downloaded the .exe instead?</b> It's the same program: just run it. It adds itself to the Start menu and desktop the first time.</p>
         <p class="small muted">"Windows protected your PC"? Click <b>More info → Run anyway</b> (the app isn't code-signed yet). The one-line installer avoids this.</p></div>
     </div>
     <div class="guide-grid gap">
@@ -162,7 +162,7 @@
       <div class="card rv"><h3>Uninstall</h3>
         <p class="small"><b>Desktop app</b> (Linux, macOS):</p>
         <div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh -s -- --uninstall</pre></div>
-        <p class="small muted">Windows: delete <code>Apiferry.exe</code> from <code>%LOCALAPPDATA%\Programs\Apiferry</code> and its Start menu entry.</p>
+        <p class="small muted">Windows: delete <code>Apiferry.exe</code> from <code>%LOCALAPPDATA%\Programs\Apiferry</code> and its Start menu and desktop shortcuts.</p>
         <p class="small"><b>Server</b> installed with <code>--service</code>, stop it first:</p>
         <div class="cmdw"><pre class="cmd">systemctl --user disable --now apiferry &amp;&amp; rm ~/.config/systemd/user/apiferry.service</pre></div>
         <p class="small">Then delete <code>apiferry-server</code> (in <code>~/.local/bin</code>, or <code>%LOCALAPPDATA%\Programs\Apiferry</code> on Windows) and the data folder.</p></div>

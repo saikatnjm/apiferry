@@ -20,6 +20,7 @@ The desktop app also lists them in **Settings → Shortcuts**, and under the gea
 | Ctrl+K | Search requests, collections and environments |
 | Ctrl+L | Go to the URL bar |
 | Ctrl+O | Import |
+| F5 | Refresh: reload the workspace and reconnect live updates |
 | Ctrl+\\ | Show or hide the sidebar |
 | Ctrl+Alt+C | Open or close the Console |
 | Ctrl+Alt+V | Response beside the request, or below it |

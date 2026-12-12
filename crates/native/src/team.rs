@@ -488,6 +488,8 @@ pub struct Team {
     pub copy: Option<String>,
     /// "Forgot password?" requests waiting for an admin (the badge on Server admin).
     pub reset_pending: u32,
+    /// The "not in a team yet" banner was shown this session (it isn't shown again once closed).
+    pub waiting_told: bool,
 }
 
 /// What to fetch again after a live change.
@@ -503,6 +505,15 @@ pub enum Refresh {
 }
 
 impl Team {
+    /// Offer to do `then` (a plain button: nothing is lost either way).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn offer(&mut self, title: &str, message: impl Into<String>, button: &str, then: Then) {
+        self.ask = Some(Ask {
+            confirm: Confirm::new(title, message).confirm_label(button),
+            then,
+        });
+    }
+
     /// Ask before doing `then`.
     pub fn ask(&mut self, title: &str, message: impl Into<String>, button: &str, then: Then) {
         self.ask = Some(Ask {
@@ -2434,6 +2445,13 @@ pub enum AdminPage {
     Server,
 }
 
+/// Someone with an account but no team, waiting for an admin to add them to one.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AccessReq {
+    pub created_at: i64,
+    pub user: apiferry_core::User,
+}
+
 /// A "Forgot password?" request waiting for an admin.
 #[derive(Clone, Debug, Deserialize)]
 pub struct ResetReq {
@@ -2476,6 +2494,10 @@ pub struct AdminDlg {
     pub created: Option<(String, String)>,
     pub code: Option<IssuedCode>,
     pub busy: bool,
+    /// People with an account but no team, waiting for an admin to add them to one.
+    pub access: Vec<AccessReq>,
+    /// "Add a person": the team they join (None: no team). Unset: the first team I manage.
+    pub new_team: Option<Option<String>>,
     /// Team backup to Git: the server's answer (setting, git installed, last result).
     pub git: Load<Value>,
     /// The setting being edited.
@@ -2569,18 +2591,25 @@ pub fn save_git(st: &mut State) {
 
 pub fn load_requests(st: &mut State) {
     st.net.call::<Value>(Method::Get, "/admin/reset-requests", None, |st, res| {
+        let access: Vec<AccessReq> = res
+            .as_ref()
+            .ok()
+            .and_then(|v| serde_json::from_value(v["access"].clone()).ok())
+            .unwrap_or_default();
         let list: Result<Vec<ResetReq>, ApiErr> = res.map(|v| serde_json::from_value(v["requests"].clone()).unwrap_or_default());
         if let Ok(l) = &list {
-            st.team.reset_pending = l.len() as u32;
+            st.team.reset_pending = (l.len() + access.len()) as u32;
         }
         if let Some(a) = admin(st) {
             a.requests = Load::from(list);
+            a.access = access;
         }
     });
 }
 
 /// The badge count when an admin signs in (afterwards the live connection keeps it).
 pub fn load_reset_count(st: &mut State) {
+    waiting_banner(st);
     if !can_admin(st) {
         st.team.reset_pending = 0;
         return;
@@ -2637,31 +2666,117 @@ pub fn reset_code_for(st: &mut State, user: String) {
         .call::<IssuedCode>(Method::Post, &format!("/admin/users/{user}/reset-code"), Some(json!({})), show_code);
 }
 
-/// Add a person (a temporary password comes back, shown once).
+/// Id of the "not in a team yet" banner (team updates have positive ids).
+const WAITING: i64 = -1;
+
+/// No team yet: say that an admin was asked, until one adds them (then it goes away).
+fn waiting_banner(st: &mut State) {
+    let waiting = st.me.as_ref().is_some_and(|m| m.waiting_for_team);
+    let shown = st.notice.as_ref().is_some_and(|n| n.id == WAITING);
+    if waiting && st.notice.is_none() && !st.team.waiting_told {
+        st.team.waiting_told = true;
+        st.notice = Some(apiferry_core::Notice {
+            id: WAITING,
+            workspace_id: String::new(),
+            user_id: String::new(),
+            user_name: "Apiferry".into(),
+            body: "You're not in a team yet. An admin has been asked to add you: the team's workspaces appear here as soon as they do."
+                .into(),
+            item_id: None,
+            item_label: String::new(),
+            at: now_s(),
+        });
+    } else if !waiting && shown {
+        st.notice = None;
+    }
+}
+
+/// Teams this person can add people to: (id, name).
+pub fn manageable_teams(st: &State) -> Vec<(String, String)> {
+    st.me
+        .as_ref()
+        .map(|m| {
+            m.teams
+                .iter()
+                .filter(|t| t.role.can_manage())
+                .map(|t| (t.id.clone(), t.name.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The team "Add a person" puts them in: the one picked, else the first team I manage.
+pub fn new_person_team(st: &State, pick: &Option<Option<String>>) -> Option<(String, String)> {
+    let teams = manageable_teams(st);
+    match pick {
+        Some(None) => None,
+        Some(Some(id)) => teams.into_iter().find(|t| &t.0 == id),
+        None => teams.into_iter().next(),
+    }
+}
+
+/// Add someone to a team as an editor (approving a team access request, or right after
+/// making their account). They see the team's workspaces at once.
+pub fn add_to_team(st: &mut State, team: (String, String), email: String) {
+    let (tid, name) = team;
+    st.net.call::<Value>(
+        Method::Post,
+        &format!("/teams/{tid}/members"),
+        Some(json!({ "email": email, "role": "editor" })),
+        move |st, res| match res {
+            Ok(_) => {
+                st.toast(format!("{email} is in {name} now"));
+                load_requests(st);
+            }
+            Err(e) => st.error(e.msg),
+        },
+    );
+}
+
+/// Turn down a team access request (it isn't asked again).
+pub fn deny_access(st: &mut State, user: String) {
+    st.net.call::<Value>(
+        Method::Delete,
+        &format!("/admin/access-requests/{user}"),
+        None,
+        |st, res| match res {
+            Ok(_) => load_requests(st),
+            Err(e) => st.error(e.msg),
+        },
+    );
+}
+
+/// Add a person (a temporary password comes back, shown once), into a team when one is picked.
 pub fn create_user(st: &mut State) {
+    let pick = admin(st).map(|a| a.new_team.clone()).unwrap_or_default();
+    let team = new_person_team(st, &pick);
     let Some(a) = admin(st) else { return };
     let body = json!({ "name": a.new_name.trim(), "email": a.new_email.trim(), "is_admin": a.new_admin });
     a.busy = true;
-    st.net.call::<Value>(Method::Post, "/admin/users", Some(body), |st, res| match res {
-        Ok(v) => {
-            if let Some(a) = admin(st) {
-                a.busy = false;
-                a.created = v["temp_password"]
-                    .as_str()
-                    .map(|p| (v["email"].as_str().unwrap_or_default().to_string(), p.to_string()));
-                a.new_name.clear();
-                a.new_email.clear();
-                a.new_admin = false;
+    st.net
+        .call::<Value>(Method::Post, "/admin/users", Some(body), move |st, res| match res {
+            Ok(v) => {
+                if let (Some(t), Some(email)) = (team, v["email"].as_str()) {
+                    add_to_team(st, t, email.to_string());
+                }
+                if let Some(a) = admin(st) {
+                    a.busy = false;
+                    a.created = v["temp_password"]
+                        .as_str()
+                        .map(|p| (v["email"].as_str().unwrap_or_default().to_string(), p.to_string()));
+                    a.new_name.clear();
+                    a.new_email.clear();
+                    a.new_admin = false;
+                }
+                load_admin(st);
             }
-            load_admin(st);
-        }
-        Err(e) => {
-            if let Some(a) = admin(st) {
-                a.busy = false;
+            Err(e) => {
+                if let Some(a) = admin(st) {
+                    a.busy = false;
+                }
+                st.error(e.msg);
             }
-            st.error(e.msg);
-        }
-    });
+        });
 }
 
 /// Make someone a server admin, or not.

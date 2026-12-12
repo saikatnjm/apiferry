@@ -44,7 +44,13 @@ pub const SCHEMA: &str = "
        approved_by TEXT NOT NULL DEFAULT '',
        expires_at INTEGER NOT NULL DEFAULT 0,
        tries INTEGER NOT NULL DEFAULT 0);
-    CREATE INDEX IF NOT EXISTS reset_requests_by_user ON reset_requests(user_id, status);";
+    CREATE INDEX IF NOT EXISTS reset_requests_by_user ON reset_requests(user_id, status);
+    -- someone with an account but no team: one request per person (a denial is remembered)
+    CREATE TABLE IF NOT EXISTS access_requests(
+       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+       created_at INTEGER NOT NULL,
+       -- pending | denied
+       status TEXT NOT NULL DEFAULT 'pending');";
 
 /// `K7M-P2X`: 6 characters, about 30 bits. With 5 tries a guess has a 1 in 200 million chance.
 fn new_code() -> Result<String, ApiError> {
@@ -70,13 +76,54 @@ fn normalize(code: &str) -> String {
     }
 }
 
+/// Everything waiting for an admin: password resets and team access.
 fn pending_count(c: &rusqlite::Connection) -> u32 {
     c.query_row(
-        "SELECT COUNT(*) FROM reset_requests WHERE status='pending' AND created_at>?",
+        "SELECT (SELECT COUNT(*) FROM reset_requests WHERE status='pending' AND created_at>?)
+              + (SELECT COUNT(*) FROM access_requests WHERE status='pending')",
         [now() - REQUEST_TTL],
         |r| r.get::<_, i64>(0),
     )
     .unwrap_or(0) as u32
+}
+
+/// Someone signed in with no team: ask the admins (once) to add them to one. Returns whether
+/// the request is still waiting (false once denied).
+pub fn ask_access(st: &crate::AppState, u: &apiferry_core::User) -> bool {
+    let (added, status) = {
+        let c = st.conn();
+        let added = c
+            .execute("INSERT OR IGNORE INTO access_requests(user_id, created_at) VALUES(?, ?)", rusqlite::params![u.id, now()])
+            .unwrap_or(0);
+        let status: String = c
+            .query_row("SELECT status FROM access_requests WHERE user_id=?", [&u.id], |r| r.get(0))
+            .unwrap_or_default();
+        (added, status)
+    };
+    if added > 0 {
+        st.audit(u, "access.request", "asked to join a team");
+        announce(st);
+    }
+    status == "pending"
+}
+
+/// They are in a team now: the request is done.
+pub fn access_granted(st: &crate::AppState, user_id: &str) {
+    let gone = st.conn().execute("DELETE FROM access_requests WHERE user_id=?", [user_id]).unwrap_or(0);
+    if gone > 0 {
+        announce(st);
+    }
+}
+
+/// `DELETE /admin/access-requests/{user_id}`: say no (remembered, so it isn't asked again).
+pub async fn deny_access(axum::extract::State(st): S, AuthUser(u): AuthUser, Path(uid): Path<String>) -> ApiResult<Value> {
+    api::need_admin(&u)?;
+    let n = st.conn().execute("UPDATE access_requests SET status='denied' WHERE user_id=? AND status='pending'", [&uid])?;
+    if n > 0 {
+        st.audit(&u, "access.deny", format!("user:{uid}"));
+        announce(&st);
+    }
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// Tell connected admins how many requests wait (the badge on Server admin).
@@ -230,7 +277,17 @@ pub async fn list(axum::extract::State(st): S, AuthUser(u): AuthUser) -> ApiResu
             }))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Json(json!({ "requests": rows })))
+    let mut q = c.prepare(
+        "SELECT a.created_at, u.id, u.name, u.email FROM access_requests a JOIN users u ON u.id=a.user_id
+         WHERE a.status='pending' ORDER BY a.created_at DESC LIMIT 100",
+    )?;
+    let access = q
+        .query_map([], |r| {
+            Ok(json!({ "created_at": r.get::<_, i64>(0)?,
+                "user": { "id": r.get::<_, String>(1)?, "name": r.get::<_, String>(2)?, "email": r.get::<_, String>(3)? } }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(json!({ "requests": rows, "access": access })))
 }
 
 /// Make an approved code for a person (every older code of theirs stops working).

@@ -3,7 +3,7 @@
 #   irm https://saikatnjm.github.io/apiferry/app.ps1 | iex
 #
 # Downloads the latest release from GitHub, checks its SHA-256 against the release's SHA256SUMS,
-# installs Apiferry.exe to %LOCALAPPDATA%\Programs\Apiferry and adds it to the Start menu.
+# installs Apiferry.exe to %LOCALAPPDATA%\Programs\Apiferry and adds Start menu and Desktop shortcuts.
 # Run it again to update.
 & {
     $ErrorActionPreference = 'Stop'
@@ -40,18 +40,19 @@
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
 
-    # Start menu shortcut
-    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Apiferry.lnk'
+    # Start menu and Desktop shortcuts
     $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut($menu)
-    $link.TargetPath = $exe
-    $link.WorkingDirectory = $dir
-    $link.Description = 'Apiferry API client'
-    $link.Save()
+    foreach ($place in 'Programs', 'Desktop') {
+        $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($place)) 'Apiferry.lnk'))
+        $link.TargetPath = $exe
+        $link.WorkingDirectory = $dir
+        $link.Description = 'Apiferry API client'
+        $link.Save()
+    }
 
     Write-Host "> Installed $exe" -ForegroundColor Green
     Write-Host ''
-    Write-Host '  Open "Apiferry" from the Start menu.'
+    Write-Host '  Open "Apiferry" from the Start menu or the Desktop shortcut.'
     Write-Host '  Work alone with "This computer", or type your team server''s address.'
-    Write-Host "  To remove it: delete $exe and the Start menu shortcut ""Apiferry"". Your saved data is kept."
+    Write-Host "  To remove it: delete $exe and the ""Apiferry"" shortcuts in the Start menu and on the Desktop. Your saved data is kept."
 }

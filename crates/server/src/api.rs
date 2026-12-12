@@ -399,7 +399,14 @@ pub async fn me(State(st): S, AuthUser(u): AuthUser) -> ApiResult<Me> {
         let c = st.conn();
         (db::workspaces_of(&c, &u.id)?, db::teams_of(&c, &u.id)?, db::must_change(&c, &u.id)?)
     };
-    Ok(Json(Me { user: u, workspaces, teams, notices: st.notices_on(), must_change }))
+    // no team yet: the admins get a request to add them (admins can make their own)
+    let waiting_for_team = if teams.is_empty() && !u.is_admin {
+        crate::reset::ask_access(&st, &u)
+    } else {
+        crate::reset::access_granted(&st, &u.id);
+        false
+    };
+    Ok(Json(Me { user: u, workspaces, teams, notices: st.notices_on(), must_change, waiting_for_team }))
 }
 
 #[derive(Deserialize)]
@@ -798,6 +805,7 @@ pub async fn add_member(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<Str
         (target, temp, ids)
     };
     st.emit(Event::TeamsChanged { user_ids: ids });
+    crate::reset::access_granted(&st, &target.id);
     st.audit(&u, "member.add", format!("{} as {} to team:{tid}{}", crate::audit::label(&target), b.role.as_str(), if temp.is_some() { " (new account)" } else { "" }));
     Ok(Json(json!({ "ok": true, "user": target, "created": temp.is_some(), "temp_password": temp })))
 }

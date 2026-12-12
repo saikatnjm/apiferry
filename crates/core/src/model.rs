@@ -472,6 +472,9 @@ pub struct Me {
     /// The account still has the password someone else chose for it.
     #[serde(default)]
     pub must_change: bool,
+    /// No team yet: the server admins were asked to add this person to one.
+    #[serde(default)]
+    pub waiting_for_team: bool,
 }
 
 /// A post in a workspace's "Team updates" feed, optionally about one request.

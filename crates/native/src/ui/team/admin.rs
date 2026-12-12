@@ -37,7 +37,7 @@ pub fn show(ctx: &egui::Context, st: &State, d: &mut AdminDlg, todo: &mut Vec<Jo
         }
         match d.page {
             AdminPage::People => people(ui, st, d, todo),
-            AdminPage::Requests => requests(ui, d, todo),
+            AdminPage::Requests => requests(ui, st, d, todo),
             AdminPage::Server => server(ui, st, d, todo),
         }
     })
@@ -84,6 +84,7 @@ fn people(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
                 .desired_width(150.0),
         );
         ui.checkbox(&mut d.new_admin, "Admin");
+        team_pick(ui, st, d);
         if accent_if(ui, !d.busy && d.new_email.contains('@'), "Add") {
             todo.push(Box::new(team::create_user));
         }
@@ -183,7 +184,76 @@ fn people(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
     });
 }
 
-fn requests(ui: &mut Ui, d: &mut AdminDlg, todo: &mut Vec<Job>) {
+/// "Add a person": which team they join (your team by default; "No team" keeps them out).
+fn team_pick(ui: &mut Ui, st: &State, d: &mut AdminDlg) {
+    let teams = team::manageable_teams(st);
+    if teams.is_empty() {
+        return;
+    }
+    let now = team::new_person_team(st, &d.new_team);
+    let shown = now.as_ref().map(|t| t.1.clone()).unwrap_or_else(|| "No team".into());
+    egui::ComboBox::from_id_salt("admin-new-team")
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (id, name) in &teams {
+                if ui.selectable_label(now.as_ref().is_some_and(|t| &t.0 == id), name).clicked() {
+                    d.new_team = Some(Some(id.clone()));
+                }
+            }
+            if ui.selectable_label(now.is_none(), "No team").clicked() {
+                d.new_team = Some(None);
+            }
+        });
+}
+
+/// People with an account but no team: add them to one (as editors) or turn them down.
+fn access_requests(ui: &mut Ui, st: &State, d: &AdminDlg, todo: &mut Vec<Job>) {
+    if d.access.is_empty() {
+        return;
+    }
+    section(ui, "Team access");
+    let team = team::new_person_team(st, &None);
+    hint(
+        ui,
+        "They have an account but no team yet, so they see no team workspaces. Add them if you know them: they join as editors (change it in the team's Members).",
+    );
+    let now = team::now_s();
+    egui::Grid::new("admin-access")
+        .num_columns(3)
+        .striped(true)
+        .spacing([14.0, 8.0])
+        .show(ui, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            for r in &d.access {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(&r.user.name).color(p().text));
+                    ui.label(RichText::new(&r.user.email).color(p().text_faint).small());
+                });
+                ui.label(
+                    RichText::new(format!("asked {}", team::ago(r.created_at, now)))
+                        .color(p().text_weak)
+                        .small(),
+                );
+                ui.horizontal(|ui| {
+                    if let Some(t) = &team {
+                        if accent_if(ui, true, &format!("Add to {}", t.1)) {
+                            let (t, email) = (t.clone(), r.user.email.clone());
+                            todo.push(Box::new(move |st| team::add_to_team(st, t, email)));
+                        }
+                    }
+                    if ui::button(ui, "Turn down").clicked() {
+                        let id = r.user.id.clone();
+                        todo.push(Box::new(move |st| team::deny_access(st, id)));
+                    }
+                });
+                ui.end_row();
+            }
+        });
+    section(ui, "Password resets");
+}
+
+fn requests(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
+    access_requests(ui, st, d, todo);
     hint(
         ui,
         "People who clicked \"Forgot password?\". Approve only if you know they asked (check with them): \

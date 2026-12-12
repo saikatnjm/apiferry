@@ -112,7 +112,7 @@ fn server_card(ui: &mut Ui, st: &mut State) {
         match f.mode {
             None => {
                 ui.add_space(8.0);
-                check |= ui::button(ui, if f.busy { "Connecting..." } else { "Connect" }).clicked();
+                check |= full_accent(ui, if f.busy { "Connecting..." } else { "Connect" });
                 ui.add_space(10.0);
                 host = ui::link(ui, "No server? Host a team on this PC")
                     .on_hover_text("This PC becomes your team's server: everyone on the office network connects to it, while this PC is on and Apiferry is open.")
@@ -139,6 +139,11 @@ fn server_card(ui: &mut Ui, st: &mut State) {
             None => {}
         }
     });
+}
+
+/// The primary action of a form: the accent button across the whole card.
+fn full_accent(ui: &mut Ui, text: &str) -> bool {
+    ui::accent_button(ui, text, ui.available_width()).clicked()
 }
 
 /// Sign in / create an account / first-time setup. Returns true when submitted.
@@ -212,7 +217,7 @@ fn form(ui: &mut Ui, f: &mut crate::state::SignIn, mode: SignMode) -> bool {
         (SignMode::Register, _) => "Create account",
         (SignMode::Setup, _) => "Create admin account",
     };
-    let submitted = ui::accent_button(ui, label, 160.0).clicked() || enter || pw_enter;
+    let submitted = full_accent(ui, label) || enter || pw_enter;
     if mode == SignMode::Login {
         forgot(ui, f);
     }

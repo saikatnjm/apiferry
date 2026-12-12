@@ -38,6 +38,9 @@ pub fn show(ui: &mut Ui, st: &mut State) {
             ui.add_space(4.0);
             settings_menu(ui, st, &mut acts);
             ui::team::bell(ui, st);
+            if crate::icons::icon_button(ui, "refresh", "Refresh (F5)", false).clicked() {
+                st.refresh();
+            }
             hosting_chip(ui, st, &mut acts);
         });
     });

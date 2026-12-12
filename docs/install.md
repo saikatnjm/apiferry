@@ -33,7 +33,7 @@ What the installer does:
 3. Installs it for you only, without admin rights:
    - **Linux:** `~/.local/bin/apiferry`, plus a menu entry and an icon. Another folder: `APIFERRY_DIR=/some/dir`.
    - **macOS:** `/Applications/Apiferry.app` (or `~/Applications` if you can't write to `/Applications`).
-   - **Windows:** `%LOCALAPPDATA%\Programs\Apiferry\Apiferry.exe`, plus a Start menu entry.
+   - **Windows:** `%LOCALAPPDATA%\Programs\Apiferry\Apiferry.exe`, plus Start menu and desktop shortcuts.
 
 **Update:** run the same line again. **Remove:** on Linux and macOS,
 `curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh -s -- --uninstall`. On Windows, delete
@@ -50,7 +50,7 @@ From the [latest release](https://github.com/saikatnjm/apiferry/releases/latest)
 |---|---|
 | Ubuntu 22.04+, Debian 12+, Mint 21+ | `Apiferry-linux-x86_64.deb`, then `sudo apt install ./Apiferry-linux-x86_64.deb` |
 | Other Linux (x86_64) | `Apiferry-linux-x86_64.tar.gz`: the program and its icon. Unpack it and run `./apiferry` |
-| Windows 10 and 11 (64-bit) | `Apiferry-windows-x64.exe`: one program, nothing to install. Just run it |
+| Windows 10 and 11 (64-bit) | `Apiferry-windows-x64.exe`: one program, nothing to install. Just run it: the first time, it adds Start menu and desktop shortcuts |
 | macOS, Apple Silicon (M1 and later) | `Apiferry-macos-aarch64.dmg` |
 | macOS, Intel | `Apiferry-macos-x64.dmg` |
 

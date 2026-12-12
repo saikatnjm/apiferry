@@ -416,6 +416,7 @@ fn me() -> apiferry_core::Me {
         }],
         notices: true,
         must_change: false,
+        waiting_for_team: false,
     }
 }
 

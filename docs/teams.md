@@ -77,6 +77,17 @@ The server's admins manage accounts in **Server admin** (desktop app: user menu 
 browser app: user menu → **Users (admin)**): add people, make someone an admin, turn off their
 two-step sign-in, delete an account, and reset passwords.
 
+**Add a person** puts them in your team straight away (pick another team, or **No team**, beside
+the Admin box), so they see the team's workspaces as soon as they sign in.
+
+### Waiting for a team
+
+Someone who has an account but no team sees no team workspaces. When they sign in, the server asks
+the admins once to add them: it shows in **Server admin → Requests → Team access** (and in the
+count on the user menu). **Add to *team*** makes them an editor of that team, and the team's
+workspaces appear for them at once; **Turn down** says no, and they aren't asked about again. Until
+then they see a note that an admin has been asked.
+
 While an account still has a password someone else chose, it can't create API tokens.
 
 ### Forgot your password?
@@ -123,6 +134,7 @@ on this server**. Then:
 - The **bell** at the top opens the updates of the open workspace. Write a note and press Enter.
 - **Notify team** next to Save posts an update about the request you have open. Teammates
   click it to open that request.
+- If something looks out of date, press the **Refresh** button next to the bell (or F5): it reloads the workspace without closing your tabs.
 - Unread counts show on the bell and next to each workspace in the Workspaces menu.
 - Each person chooses how to be told, in Settings: a **system notification** when Apiferry is
   in the background, and a short **sound**. The window title also shows the unread count.

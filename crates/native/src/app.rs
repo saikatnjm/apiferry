@@ -15,6 +15,9 @@ pub struct App {
     ready: Option<f32>,
     mem: MemProbe,
     booted: bool,
+    /// Windows: offer Start menu and desktop shortcuts when the main screen shows.
+    #[cfg(windows)]
+    shortcut_offer: bool,
     #[cfg(feature = "shots")]
     shots: Option<crate::shots::Shots>,
 }
@@ -46,6 +49,8 @@ impl App {
             ready: None,
             mem: MemProbe::default(),
             booted: false,
+            #[cfg(windows)]
+            shortcut_offer: false,
             #[cfg(feature = "shots")]
             shots: crate::shots::Shots::from_env(),
         }
@@ -243,6 +248,8 @@ impl App {
             ready: None,
             mem: MemProbe::default(),
             booted: true,
+            #[cfg(windows)]
+            shortcut_offer: false,
             #[cfg(feature = "shots")]
             shots: None,
         }
@@ -259,6 +266,26 @@ impl App {
         if !self.booted {
             self.booted = true;
             self.st.boot();
+            #[cfg(windows)]
+            {
+                self.shortcut_offer = crate::winlink::should_ask();
+            }
+        }
+        // Windows, first run: offer shortcuts once the main screen is up (signing in resets dialogs)
+        #[cfg(windows)]
+        if self.shortcut_offer && self.st.screen == Screen::Main && self.st.team.ask.is_none() {
+            self.shortcut_offer = false;
+            {
+                self.st.team.offer(
+                    "Add Apiferry to the Start menu and desktop?",
+                    "Then you can open it like any other app, with its icon.",
+                    "Add shortcuts",
+                    Box::new(|st| {
+                        crate::winlink::create();
+                        st.toast("Shortcuts added");
+                    }),
+                );
+            }
         }
         for job in self.st.net.drain() {
             job(&mut self.st);
@@ -399,5 +426,8 @@ pub(crate) fn shortcuts(ctx: &egui::Context, st: &mut State) {
     }
     if hit(cmd, Key::O) {
         ui::import::open(st);
+    }
+    if hit(Modifiers::NONE, Key::F5) {
+        st.refresh();
     }
 }

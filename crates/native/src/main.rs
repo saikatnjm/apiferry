@@ -39,6 +39,8 @@ mod state;
 mod team;
 mod theme;
 mod ui;
+#[cfg(windows)]
+mod winlink;
 
 use eframe::egui;
 

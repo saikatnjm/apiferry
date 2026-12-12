@@ -641,6 +641,7 @@ pub(crate) mod tests {
             teams: vec![],
             notices: false,
             must_change: false,
+            waiting_for_team: false,
         });
         let ch = |id: &str, name: &str| ChatChannel {
             id: id.into(),

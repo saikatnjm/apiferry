@@ -1052,6 +1052,19 @@ impl State {
         self.load_snapshot(false);
     }
 
+    /// The top bar's Refresh (F5): reload the account list and the open workspace, and bring the
+    /// live connection back if it dropped. Open tabs and unsaved edits stay.
+    pub fn refresh(&mut self) {
+        if self.screen != Screen::Main || self.workspace_id.is_none() {
+            return;
+        }
+        if !self.online {
+            self.net.start_live();
+        }
+        self.resync();
+        self.toast("Refreshing…");
+    }
+
     /// Apply a change (our own reply, or a teammate's, over the live connection).
     pub fn apply(&mut self, ev: Event) {
         let here = |st: &State, wid: &str| wid.is_empty() || st.workspace_id.as_deref() == Some(wid);
