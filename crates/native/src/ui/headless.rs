@@ -122,7 +122,7 @@ fn a_menu_is_as_wide_as_its_longest_item() {
         "Pull or merge changes",
         "Delete",
     ];
-    let id = egui::Id::new("menu-width-test");
+    let id = egui::Id::unique("menu-width-test");
     let mut widths = vec![];
     for _ in 0..6 {
         let input = RawInput {
