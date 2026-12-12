@@ -22,6 +22,17 @@ pub fn should_ask() -> bool {
     true
 }
 
+/// A copy downloaded in a browser carries the "came from the internet" mark, so Windows warns on
+/// every start, shortcuts included. The person chose to run it, so drop the mark (as the installer's
+/// Unblock-File does): delete the file's Zone.Identifier stream. Nothing happens if there is none.
+pub fn unblock_self() {
+    if let Ok(exe) = std::env::current_exe() {
+        let mut mark = exe.into_os_string();
+        mark.push(":Zone.Identifier");
+        let _ = std::fs::remove_file(mark);
+    }
+}
+
 /// PowerShell single-quoted string.
 fn quote(s: &Path) -> String {
     format!("'{}'", s.to_string_lossy().replace('\'', "''"))

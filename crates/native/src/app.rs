@@ -268,6 +268,7 @@ impl App {
             self.st.boot();
             #[cfg(windows)]
             {
+                crate::winlink::unblock_self();
                 self.shortcut_offer = crate::winlink::should_ask();
             }
         }
