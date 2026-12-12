@@ -1387,3 +1387,30 @@ fn every_secret_box_can_be_shown() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// The Settings page list: each name starts right of its icon, not under it.
+#[test]
+fn settings_page_names_clear_their_icons() {
+    let mut st = state();
+    st.modal = Some(Modal::Settings);
+    let ctx = Context::default();
+    crate::theme::apply(&ctx, crate::theme::ThemeKind::Dark);
+    let mut shapes = vec![];
+    for _ in 0..3 {
+        let out = ctx.run_ui(screen(1280.0, 800.0), |ui| ui::modals::show(&ui.ctx().clone(), &mut st, None, None));
+        shapes = flat_shapes(&out);
+        out.drop_without_applying_deltas();
+    }
+    let x_of = |s: &str| {
+        shapes.iter().find_map(|sh| match sh {
+            egui::Shape::Text(t) if t.galley.job.text == s => Some(t.pos.x),
+            _ => None,
+        })
+    };
+    let title = x_of("Settings").expect("the title is drawn");
+    for name in ["General", "Themes", "Shortcuts", "Data", "Certificates", "Proxy", "About"] {
+        let x = x_of(name).unwrap_or_else(|| panic!("{name} is drawn"));
+        // the icon is 13 px wide, centred 14 px in: the name must start past it
+        assert!(x - title >= 24.0, "{name} starts {} px in, under its icon", x - title);
+    }
+}

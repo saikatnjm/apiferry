@@ -273,12 +273,13 @@ fn account(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
         if ui::menu_item(ui, "external-link", "Buy me a coffee") {
             ui.ctx().open_url(egui::OpenUrl::new_tab("https://buymeacoffee.com/njmsaikat"));
         }
-        let text = if st.servers.active == LOCAL || st.conn == Conn::Scratch {
-            "Switch to a team server"
+        // a globe for moving to a server, not an X that reads as "close this menu"
+        let (icon, text) = if st.servers.active == LOCAL || st.conn == Conn::Scratch {
+            ("globe", "Switch to a team server")
         } else {
-            "Sign out"
+            ("export", "Sign out")
         };
-        if ui::menu_item(ui, "close", text) {
+        if ui::menu_item(ui, icon, text) {
             acts.push(Act::SignOut);
         }
     });

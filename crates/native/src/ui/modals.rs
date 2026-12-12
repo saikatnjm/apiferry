@@ -275,6 +275,8 @@ pub fn shortcuts_table(ui: &mut Ui) {
     egui::Grid::new("keys")
         .num_columns(2)
         .striped(true)
+        // the stripes run the whole width of the dialog, not stop where the longest line ends
+        .min_col_width(ui.available_width() / 2.0 - 24.0)
         .spacing([24.0, 6.0])
         .show(ui, |ui| {
             for (k, what) in SHORTCUTS {
