@@ -553,6 +553,8 @@ pub enum Event {
     NoticeDeleted { workspace_id: String, id: i64 },
     /// An admin changed a server-wide switch; sent to everyone.
     ServerSettings { notices: bool },
+    /// How many "Forgot password?" requests wait for an admin; sent to admins only.
+    ResetRequests { pending: u32 },
     /// Deleted documents came back (restore): clients stop ignoring these ids.
     Restored { workspace_id: String, ids: Vec<String> },
     /// A comment was added, edited or deleted on a document.
@@ -636,7 +638,7 @@ impl Event {
             | Event::CommentsChanged { workspace_id, .. }
             | Event::CollectionRolesChanged { workspace_id, .. }
             | Event::Chat { workspace_id, .. } => Some(workspace_id),
-            Event::TeamsChanged { .. } | Event::ServerSettings { .. } => None,
+            Event::TeamsChanged { .. } | Event::ServerSettings { .. } | Event::ResetRequests { .. } => None,
         }
     }
 }

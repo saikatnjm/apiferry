@@ -103,7 +103,7 @@ fn note_login(st: &AppState, email: &str, ok: bool) {
     }
 }
 
-async fn hash_password_async(pw: String) -> Result<String, ApiError> {
+pub(crate) async fn hash_password_async(pw: String) -> Result<String, ApiError> {
     if pw.len() > MAX_PASSWORD {
         return Err(ApiError::bad("That password is too long."));
     }
@@ -234,7 +234,7 @@ pub(crate) fn new_session(state: &AppState, user: &User) -> Result<String, ApiEr
     Ok(token)
 }
 
-fn validate_account(name: &str, email: &str, password: &str) -> Result<(String, String), ApiError> {
+pub(crate) fn validate_account(name: &str, email: &str, password: &str) -> Result<(String, String), ApiError> {
     let name = clean_name(name, "Name")?;
     let email = email.trim().to_lowercase();
     if !email.contains('@') || email.len() > 200 {
@@ -451,7 +451,7 @@ pub async fn change_password(State(st): S, AuthUser(u): AuthUser, headers: axum:
 
 // ---------------- admin: users ----------------
 
-fn need_admin(u: &User) -> Result<(), ApiError> {
+pub(crate) fn need_admin(u: &User) -> Result<(), ApiError> {
     if u.is_admin {
         Ok(())
     } else {

@@ -167,3 +167,103 @@ pub fn SigninAdmin() -> impl IntoView {
         </When>
     }
 }
+
+/// Sign-in screen: "Forgot password?", for people who can't get an email. An admin approves and
+/// tells them a short code; the code sets a new password.
+#[component]
+pub fn Forgot(email: RwSignal<String>, password: RwSignal<String>) -> impl IntoView {
+    let s = store();
+    let open = RwSignal::new(false);
+    let have_code = RwSignal::new(false);
+    let (code, new_pw) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
+    let (busy, msg) = (RwSignal::new(false), RwSignal::new(String::new()));
+    let ask = move |_| {
+        let em = email.get_untracked();
+        if em.trim().is_empty() {
+            msg.set("Type your email in the box above first.".into());
+            return;
+        }
+        busy.set(true);
+        msg.set(String::new());
+        spawn_local(async move {
+            match api::post::<Value>("/auth/forgot", &json!({ "email": em })).await {
+                Ok(v) => {
+                    have_code.set(true);
+                    let m = v["minutes"].as_i64().unwrap_or(30);
+                    s.toast(format!("Asked. When an admin tells you the code, type it below (it works for {m} minutes after they approve)."));
+                }
+                Err(e) => msg.set(e.msg),
+            }
+            busy.set(false);
+        });
+    };
+    let reset = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let (em, pw) = (email.get_untracked(), new_pw.get_untracked());
+        busy.set(true);
+        msg.set(String::new());
+        spawn_local(async move {
+            match api::post::<Value>("/auth/reset", &json!({ "email": em, "code": code.get_untracked(), "password": pw })).await {
+                Ok(_) => {
+                    password.set(pw.clone());
+                    match api::post::<Value>("/auth/login", &json!({ "email": em, "password": pw, "code": "" })).await {
+                        Ok(v) => {
+                            if let Some(t) = v.get("token").and_then(|t| t.as_str()) {
+                                api::set_token(t);
+                                match api::get::<Me>("/me").await {
+                                    Ok(me) => s.signed_in(me),
+                                    Err(e) => msg.set(e.msg),
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            open.set(false);
+                            s.toast("Password set. Sign in with it.");
+                            if e.body.get("need_code").and_then(|x| x.as_bool()) == Some(true) {
+                                msg.set(e.msg);
+                            }
+                        }
+                    }
+                }
+                Err(e) => msg.set(e.msg),
+            }
+            busy.set(false);
+        });
+    };
+    let cmd = "apiferry-server --reset-password you@example.com";
+    view! {
+        <When when=rx(move || !open.get())>
+            <button type="button" class="link small" on:click=ev_fn(leptos::ev::click, move |_| open.set(true))>"Forgot password?"</button>
+        </When>
+        <When when=rx(move || open.get())>
+            <div class="auth-form">
+                <p class="hint">"Type your email above, then ask your admins. One of them approves and tells you a short code."</p>
+                <div class="inline">
+                    <button type="button" class="btn" disabled=rx(move || busy.get()) on:click=ev_fn(leptos::ev::click, ask)>"Ask my admins"</button>
+                    <button type="button" class="btn" on:click=ev_fn(leptos::ev::click, move |_| have_code.set(true))>"I have a code"</button>
+                </div>
+                <When when=rx(move || have_code.get())>
+                    <form on:submit=ev_fn(leptos::ev::submit, reset)>
+                        <label class="field"><span>"Code from your admin, e.g. K7M-P2X"</span>
+                            <input required class="code-font" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="K7M-P2X"
+                                prop:value=rx(move || code.get()) on:input=ev_fn(leptos::ev::input, move |ev| code.set(event_target_value(&ev))) /></label>
+                        <label class="field"><span>"New password (8 characters or more)"</span>
+                            <input type="password" required minlength="8" autocomplete="new-password"
+                                prop:value=rx(move || new_pw.get()) on:input=ev_fn(leptos::ev::input, move |ev| new_pw.set(event_target_value(&ev))) /></label>
+                        <button class="btn primary wide" type="submit" disabled=rx(move || busy.get())>"Set password and sign in"</button>
+                    </form>
+                </When>
+                <When when=rx(move || !msg.get().is_empty())><div class="form-error">{move || msg.get()}</div></When>
+                <details>
+                    <summary class="muted small">"You are the only admin?"</summary>
+                    <p class="hint">"On the server PC, run this with your email:"</p>
+                    <div class="inline">
+                        <code class="code-font">{cmd}</code>
+                        <button type="button" class="btn small" on:click=ev_fn(leptos::ev::click, move |_| spawn_local(async move { if api::copy_text(cmd.to_string()).await { store().toast("Copied") } }))>"Copy"</button>
+                    </div>
+                </details>
+                <button type="button" class="link small" on:click=ev_fn(leptos::ev::click, move |_| { open.set(false); have_code.set(false); msg.set(String::new()) })>"Back to sign in"</button>
+            </div>
+        </When>
+    }
+}

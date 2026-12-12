@@ -66,6 +66,28 @@ pub struct SignIn {
     pub info: Option<Value>,
     pub busy: bool,
     pub err: String,
+    /// "Forgot password?" on the sign-in screen.
+    pub forgot: Forgot,
+}
+
+/// Forgot password, without email: ask the admins, then type the code they tell you.
+#[derive(Default)]
+pub struct Forgot {
+    pub open: bool,
+    /// The request went to the admins (or the person says they already have a code).
+    pub have_code: bool,
+    pub code: String,
+    pub new_password: String,
+    pub busy: bool,
+    pub msg: String,
+    /// What the screen asked for this frame.
+    pub act: Option<ForgotAct>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForgotAct {
+    Ask,
+    Reset,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -605,6 +627,53 @@ impl State {
         });
     }
 
+    /// Forgot password: ask the server's admins for a reset code.
+    pub fn forgot_ask(&mut self) {
+        let email = self.signin.email.trim().to_string();
+        if email.is_empty() {
+            self.signin.forgot.msg = "Type your email above first.".into();
+            return;
+        }
+        self.signin.forgot.busy = true;
+        self.net
+            .call::<Value>(Method::Post, "/auth/forgot", Some(json!({ "email": email })), |st, res| {
+                let f = &mut st.signin.forgot;
+                f.busy = false;
+                match res {
+                    Ok(_) => {
+                        f.have_code = true;
+                        f.msg =
+                            "Your admins have been asked. When one approves, they tell you a short code: type it here with a new password."
+                                .into();
+                    }
+                    Err(e) => f.msg = e.msg,
+                }
+            });
+    }
+
+    /// Forgot password: the code from the admin and a new password, then sign in with it.
+    pub fn forgot_reset(&mut self) {
+        let body = json!({
+            "email": self.signin.email.trim(),
+            "code": self.signin.forgot.code.trim(),
+            "password": self.signin.forgot.new_password,
+        });
+        self.signin.forgot.busy = true;
+        self.net.call::<Value>(Method::Post, "/auth/reset", Some(body), |st, res| {
+            st.signin.forgot.busy = false;
+            match res {
+                Ok(_) => {
+                    let pw = std::mem::take(&mut st.signin.forgot.new_password);
+                    st.signin.forgot = Forgot::default();
+                    st.signin.password = pw;
+                    st.toast("Password changed");
+                    st.submit_signin();
+                }
+                Err(e) => st.signin.forgot.msg = e.msg,
+            }
+        });
+    }
+
     pub fn submit_signin(&mut self) {
         if self.signin.busy {
             return;
@@ -718,6 +787,7 @@ impl State {
         self.me = Some(me);
         self.screen = Screen::Main;
         self.net.start_live();
+        crate::team::load_reset_count(self);
         if let Some(w) = first {
             self.switch_workspace(w);
         }
@@ -803,6 +873,7 @@ impl State {
             let still = me.workspaces.iter().any(|w| Some(&w.id) == cur.as_ref());
             let first = me.workspaces.first().map(|w| w.id.clone());
             st.me = Some(me);
+            crate::team::load_reset_count(st);
             if !still {
                 if let Some(f) = first {
                     if cur.is_some() {
@@ -823,6 +894,13 @@ impl State {
         self.sync.tabs_restored = None;
         self.modal = None;
         self.settings.workspace.insert(self.conn.key(), id.clone());
+        if let Some(old) = self.workspace_id.clone() {
+            // the one being left is the most recent of the others
+            let recent = self.settings.recent_workspaces.entry(self.conn.key()).or_default();
+            recent.retain(|r| r != &old && r != &id);
+            recent.insert(0, old);
+            recent.truncate(5);
+        }
         self.settings.save();
         self.active_env = self.settings.env.get(&id).cloned();
         self.workspace_id = Some(id);

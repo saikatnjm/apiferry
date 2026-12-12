@@ -297,6 +297,9 @@ fn AuthScreen() -> impl IntoView {
                             <p class="muted small">"No account? Ask your Apiferry admin to add you."</p>
                         </When>
                     </form>
+                    <When when=rx(move || mode.get() == "login")>
+                        <crate::signin::Forgot email=email password=password />
+                    </When>
                 </When>
                 <When when=rx(move || !err.get().is_empty())><div class="form-error">{move || err.get()}</div></When>
             </div>
@@ -654,7 +657,7 @@ fn Header() -> impl IntoView {
                         <div class="menu-title">{move || s.me.with(|m| m.as_ref().map(|m| format!("{} · {}", m.user.name, m.user.email)).unwrap_or_default())}</div>
                         <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Account)) })>"Account (name, password)"</button>
                         <When when=rx(move || s.me.with(|m| m.as_ref().is_some_and(|m| m.user.is_admin)))>
-                            <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Users)) })>"Users (admin)"</button>
+                            <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Users)) })>{move || match s.pending_resets.get() { 0 => "Users (admin)".to_string(), n => format!("Users (admin) · {n} waiting") }}</button>
                             {(!api::is_local()).then(|| view! { <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Audit)) })>"Audit log (admin)"</button> })}
                         </When>
                         <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Settings)) })>"Settings"</button>

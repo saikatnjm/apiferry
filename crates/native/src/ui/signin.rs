@@ -125,6 +125,11 @@ fn server_card(ui: &mut Ui, st: &mut State) {
         if submit {
             st.submit_signin();
         }
+        match st.signin.forgot.act.take() {
+            Some(crate::state::ForgotAct::Ask) => st.forgot_ask(),
+            Some(crate::state::ForgotAct::Reset) => st.forgot_reset(),
+            None => {}
+        }
     });
 }
 
@@ -201,27 +206,89 @@ fn form(ui: &mut Ui, f: &mut crate::state::SignIn, mode: SignMode) -> bool {
     };
     let submitted = ui::accent_button(ui, label, 160.0).clicked() || enter || pw_enter;
     if mode == SignMode::Login {
-        forgot(ui);
+        forgot(ui, f);
     }
     submitted
 }
 
-/// Forgot your password? Plain steps, with the command ready to copy.
-fn forgot(ui: &mut Ui) {
+/// Forgot your password? Ask the admins, then type the code one of them tells you. No email
+/// needed. The server command stays as the last resort (the only admin forgot theirs).
+fn forgot(ui: &mut Ui, f: &mut crate::state::SignIn) {
+    use crate::state::ForgotAct;
     ui.add_space(8.0);
-    egui::CollapsingHeader::new(RichText::new("Forgot your password?").color(p().text_weak).small())
-        .id_salt("forgot-password")
+    if !f.forgot.open {
+        if ui::link(ui, "Forgot password?").clicked() {
+            f.forgot.open = true;
+        }
+        return;
+    }
+    let g = &mut f.forgot;
+    egui::Frame::new()
+        .fill(p().raised)
+        .corner_radius(6)
+        .inner_margin(10)
         .show(ui, |ui| {
-            ui.label(RichText::new("Ask your server's admin: Users (admin) → your name → Reset password. You get a temporary password and choose your own after signing in.").small().color(p().text_weak));
-            ui.add_space(4.0);
-            ui.label(RichText::new("You are the admin? On the server computer, run:").small().color(p().text_weak));
-            ui.horizontal(|ui| {
-                let cmd = "apiferry-server --reset-password you@example.com";
-                ui.add(egui::Label::new(RichText::new(cmd).monospace().small().color(p().text)).selectable(true));
-                if ui.small_button("Copy").clicked() {
-                    ui.ctx().copy_text(cmd.to_string());
+            ui.label(RichText::new("Forgot password?").strong().color(p().text));
+            if !g.have_code {
+                ui.label(
+                    RichText::new("Type your email above, then ask your admins. One of them approves and tells you a short code.")
+                        .small()
+                        .color(p().text_weak),
+                );
+                ui.horizontal(|ui| {
+                    if ui::button(ui, if g.busy { "Asking..." } else { "Ask my admins" }).clicked() && !g.busy {
+                        g.act = Some(ForgotAct::Ask);
+                    }
+                    if ui::link(ui, "I have a code").clicked() {
+                        g.have_code = true;
+                        g.msg.clear();
+                    }
+                });
+            } else {
+                ui.add(
+                    egui::TextEdit::singleline(&mut g.code)
+                        .hint_text("Code from your admin, e.g. K7M-P2X")
+                        .desired_width(f32::INFINITY),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut g.new_password)
+                        .password(true)
+                        .hint_text("New password (8 characters or more)")
+                        .desired_width(f32::INFINITY),
+                );
+                let ready = g.code.trim().len() >= 6 && g.new_password.chars().count() >= 8 && !g.busy;
+                if ui
+                    .add_enabled(
+                        ready,
+                        egui::Button::new(if g.busy { "Please wait..." } else { "Set password and sign in" }),
+                    )
+                    .clicked()
+                {
+                    g.act = Some(ForgotAct::Reset);
                 }
-            });
-            ui.label(RichText::new("Use your own email; it prints a temporary password. With Docker Compose: docker compose exec apiferry apiferry-server --reset-password you@example.com").small().color(p().text_weak));
+            }
+            if !g.msg.is_empty() {
+                ui.label(RichText::new(&g.msg).small().color(p().text_weak));
+            }
+            egui::CollapsingHeader::new(RichText::new("You are the only admin?").color(p().text_faint).small())
+                .id_salt("forgot-admin")
+                .show(ui, |ui| {
+                    ui.label(RichText::new("On the server computer, run:").small().color(p().text_weak));
+                    ui.horizontal(|ui| {
+                        let cmd = "apiferry-server --reset-password you@example.com";
+                        ui.add(egui::Label::new(RichText::new(cmd).monospace().small().color(p().text)).selectable(true));
+                        if ui.small_button("Copy").clicked() {
+                            ui.ctx().copy_text(cmd.to_string());
+                        }
+                    });
+                    ui.label(
+                        RichText::new("It prints a temporary password. Add --data DIR if the data folder isn't the default.")
+                            .small()
+                            .color(p().text_weak),
+                    );
+                });
+            if ui::link(ui, "Back to sign in").clicked() {
+                *g = Default::default();
+            }
         });
 }

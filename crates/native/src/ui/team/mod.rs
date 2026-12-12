@@ -7,6 +7,7 @@
 //! [`account_menu`], [`collection_menu`], [`rail`], [`left_panel`], [`right`] and [`dialogs`].
 //! Menus return an [`Act`] that the caller hands to [`run`] after drawing.
 mod account;
+mod admin;
 mod collection;
 mod left;
 mod people;
@@ -30,6 +31,8 @@ pub enum Act {
     WorkspaceSettings(String),
     TeamSettings(String),
     Account,
+    /// Server admin (people, password resets, server switches).
+    Admin,
     /// Open a side panel, about a collection or the open request.
     Side(SideKind, Option<String>),
     Fork(String),
@@ -55,6 +58,7 @@ pub fn run(st: &mut State, a: Act) {
             name: st.me.as_ref().map(|m| m.user.name.clone()).unwrap_or_default(),
             ..Default::default()
         }),
+        Act::Admin => return open_admin(st, AdminPage::People),
         Act::Side(kind, pinned) => return toggle_side(st, kind, pinned),
         Act::Fork(c) => {
             let name = st.collection(&c).map(|x| format!("{} (fork)", x.name)).unwrap_or_default();
@@ -177,8 +181,20 @@ pub fn workspace_menu(ui: &mut Ui, st: &State) -> Option<Act> {
 }
 
 /// The account entries of the user menu.
-pub fn account_menu(ui: &mut Ui, _st: &State) -> Option<Act> {
-    ui::menu_item(ui, "user", "Account and API tokens").then_some(Act::Account)
+pub fn account_menu(ui: &mut Ui, st: &State) -> Option<Act> {
+    let mut out = ui::menu_item(ui, "user", "Account and API tokens").then_some(Act::Account);
+    if team::can_admin(st) {
+        let n = st.team.reset_pending;
+        let label = if n > 0 {
+            format!("Server admin  ({n} waiting)")
+        } else {
+            "Server admin".into()
+        };
+        if ui::menu_item(ui, "settings", &label) {
+            out = Some(Act::Admin);
+        }
+    }
+    out
 }
 
 /// The team entries of a collection's menu in the sidebar.
@@ -224,6 +240,7 @@ pub fn dialogs(ctx: &egui::Context, st: &mut State) {
             Dialog::Workspace(x) => people::workspace(ctx, st, x, &mut todo),
             Dialog::Team(x) => people::team(ctx, st, x, &mut todo),
             Dialog::Account(x) => account::show(ctx, st, x, &mut todo),
+            Dialog::Admin(x) => admin::show(ctx, st, x, &mut todo),
             Dialog::Version(x) => collection::version(ctx, st, x, &mut todo),
             Dialog::Fork(x) => collection::fork(ctx, st, x, &mut todo),
             Dialog::ForkStatus(x) => collection::fork_status(ctx, st, x, &mut todo),

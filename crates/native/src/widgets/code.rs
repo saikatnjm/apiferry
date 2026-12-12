@@ -974,8 +974,25 @@ pub fn view_large(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str, lang
             if ui.add(egui::Button::new("Copy all").frame(false)).clicked() {
                 ui.ctx().copy_text(text.to_owned());
             }
+            // "Copied …" for a moment after a double-click or right-click copy
+            if let Some((what, at)) = ui.data(|d| d.get_temp::<(String, f64)>(id.with("copied"))) {
+                let now = ui.input(|i| i.time);
+                if now - at < 2.0 {
+                    ui.label(
+                        egui::RichText::new(format!("Copied {what}"))
+                            .small()
+                            .color(ui.visuals().hyperlink_color),
+                    );
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+                }
+            }
         });
     });
+    let copied = |ctx: &egui::Context, value: String, what: String| {
+        ctx.copy_text(value);
+        let now = ctx.input(|i| i.time);
+        ctx.data_mut(|d| d.insert_temp(id.with("copied"), (what, now)));
+    };
 
     let digits = idx.lines.to_string().len().max(2);
     let gw = digits as f32 * char_w + 18.0;
@@ -1030,7 +1047,56 @@ pub fn view_large(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str, lang
             let row = egui::UiBuilder::new()
                 .max_rect(tr)
                 .layout(egui::Layout::left_to_right(egui::Align::Center));
-            ui.scope_builder(row, |ui| ui.add(egui::Label::new(job).selectable(true).extend()));
+            let galley = ui.fonts_mut(|f| f.layout_job(job));
+            let lr = ui
+                .scope_builder(row, |ui| ui.add(egui::Label::new(galley.clone()).selectable(true).extend()))
+                .inner;
+            // the JSON value under the pointer: a whole string (a token keeps its dots and dashes)
+            let value_at = |pos: Option<Pos2>| -> Option<String> {
+                let pos = pos?;
+                let ci = galley.cursor_from_pos(pos - lr.rect.min).index.0;
+                let local = slice.char_indices().nth(ci).map(|(b, _)| b).unwrap_or(slice.len());
+                json_value_at(text, seg.start as usize + local)
+            };
+            if lr.double_clicked() && lang == Lang::Json {
+                if let Some(v) = value_at(ctx.pointer_interact_pos()) {
+                    let what = describe(&v);
+                    copied(&ctx, v, what);
+                }
+            }
+            if lr.secondary_clicked() {
+                let v = if lang == Lang::Json {
+                    value_at(ctx.pointer_interact_pos())
+                } else {
+                    None
+                };
+                ui.data_mut(|d| d.insert_temp(id.with("menu"), (i, v)));
+            }
+            lr.context_menu(|ui| {
+                let (at, v) = ui
+                    .data(|d| d.get_temp::<(usize, Option<String>)>(id.with("menu")))
+                    .unwrap_or((i, None));
+                if at != i {
+                    return;
+                }
+                if let Some(v) = v {
+                    if ui.button("Copy value").clicked() {
+                        let what = describe(&v);
+                        copied(ui.ctx(), v, what);
+                        ui.close();
+                    }
+                }
+                if ui.button("Copy line").clicked() {
+                    let ls = text[..seg.start as usize].rfind('\n').map_or(0, |p| p + 1);
+                    let le = text[seg.start as usize..].find('\n').map_or(text.len(), |p| p + seg.start as usize);
+                    copied(ui.ctx(), text[ls..le].trim().to_owned(), "line".into());
+                    ui.close();
+                }
+                if ui.button("Copy all").clicked() {
+                    copied(ui.ctx(), text.to_owned(), "all".into());
+                    ui.close();
+                }
+            });
         }
     });
     // clicking in the text clears the line selection
@@ -1051,6 +1117,51 @@ pub fn view_large(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str, lang
     ui.data_mut(|d| d.insert_temp(id.with("sel"), sel));
 }
 
+/// "value (312 characters)" for the little note after a copy.
+fn describe(v: &str) -> String {
+    let n = v.chars().count();
+    if n > 24 {
+        format!("value ({n} characters)")
+    } else {
+        format!("\"{v}\"")
+    }
+}
+
+/// The JSON value at byte `at` of `text`: the whole string it is in (without the quotes,
+/// escapes undone), or the number / true / false / null there. Stays within the line, so it is
+/// quick on any size of body. `None` on punctuation, keys' colons and empty space.
+fn json_value_at(text: &str, at: usize) -> Option<String> {
+    let at = at.min(text.len());
+    let ls = text[..at].rfind('\n').map_or(0, |p| p + 1);
+    let le = text[at..].find('\n').map_or(text.len(), |p| p + at);
+    let line = &text[ls..le];
+    let rel = at - ls;
+    // strings on the line, as byte ranges including their quotes
+    let b = line.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'"' {
+            let start = i;
+            i += 1;
+            while i < b.len() && b[i] != b'"' {
+                i += if b[i] == b'\\' { 2 } else { 1 };
+            }
+            let end = (i + 1).min(b.len());
+            if rel >= start && rel < end {
+                let lit = &line[start..end];
+                return Some(serde_json::from_str::<String>(lit).unwrap_or_else(|_| lit.trim_matches('"').to_string()));
+            }
+        }
+        i += 1;
+    }
+    // a bare value: digits, minus, dot, e, letters of true/false/null
+    let is_part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '+' | '.');
+    let s = line[..rel].rfind(|c: char| !is_part(c)).map_or(0, |p| p + 1);
+    let e = line[rel..].find(|c: char| !is_part(c)).map_or(line.len(), |p| p + rel);
+    let word = &line[s..e];
+    (!word.is_empty() && (word.parse::<f64>().is_ok() || matches!(word, "true" | "false" | "null"))).then(|| word.to_string())
+}
+
 fn human_size(n: usize) -> String {
     if n < 1024 {
         format!("{n} B")
@@ -1058,5 +1169,22 @@ fn human_size(n: usize) -> String {
         format!("{:.1} KB", n as f64 / 1024.0)
     } else {
         format!("{:.1} MB", n as f64 / 1048576.0)
+    }
+}
+
+#[cfg(test)]
+mod value_tests {
+    use super::json_value_at;
+
+    #[test]
+    fn whole_token_and_scalars() {
+        let t = "{\n  \"access\": \"eyJh.bGci-Oi_J9.x\",\n  \"n\": -12.5e3,\n  \"ok\": true,\n  \"q\": \"a\\\"b\"\n}";
+        let at = |needle: &str| t.find(needle).unwrap() + 1;
+        assert_eq!(json_value_at(t, at("bGci")).as_deref(), Some("eyJh.bGci-Oi_J9.x"));
+        assert_eq!(json_value_at(t, at("access")).as_deref(), Some("access"));
+        assert_eq!(json_value_at(t, at("12.5")).as_deref(), Some("-12.5e3"));
+        assert_eq!(json_value_at(t, at("true")).as_deref(), Some("true"));
+        assert_eq!(json_value_at(t, at("a\\")).as_deref(), Some("a\"b"));
+        assert_eq!(json_value_at(t, 0), None);
     }
 }

@@ -259,6 +259,8 @@ pub struct Store {
     pub notices_more: RwSignal<bool>,
     /// Unread posts by other people, per workspace id.
     pub unread: RwSignal<HashMap<String, i64>>,
+    /// Password-reset requests waiting for an admin (admins only).
+    pub pending_resets: RwSignal<i64>,
     /// The Team updates panel is open.
     pub dock: RwSignal<bool>,
     pub side: RwSignal<Option<SidePane>>,
@@ -550,6 +552,7 @@ impl Store {
             notices: RwSignal::new(vec![]),
             notices_more: RwSignal::new(false),
             unread: RwSignal::new(HashMap::new()),
+            pending_resets: RwSignal::new(0),
             dock: RwSignal::new(ls_get("af.dock").is_some()),
             side: RwSignal::new(None),
             activity_rev: RwSignal::new(0),
@@ -850,7 +853,21 @@ impl Store {
         }
         self.connect();
         self.load_unread();
+        self.load_pending_resets();
         self.accept_pending_invite();
+    }
+
+    /// Admins: how many password-reset requests wait for an answer.
+    pub fn load_pending_resets(&self) {
+        if !self.me.with_untracked(|m| m.as_ref().is_some_and(|m| m.user.is_admin)) {
+            return;
+        }
+        let n = self.pending_resets;
+        spawn_local(async move {
+            if let Ok(v) = api::get::<serde_json::Value>("/admin/reset-requests/count").await {
+                n.set(v["pending"].as_i64().unwrap_or(0));
+            }
+        });
     }
 
     /// Signed in with an invite link pending: join that team and open its workspace.
@@ -1153,6 +1170,7 @@ impl Store {
         // these concern every workspace, not just the open one
         let ev = match ev {
             Event::TeamsChanged { .. } => return self.refresh_me(),
+            Event::ResetRequests { pending } => return self.pending_resets.set(pending as i64),
             Event::ServerSettings { notices } => return self.on_server_settings(notices),
             Event::NoticePosted { workspace_id, notice } => return self.on_notice(workspace_id, notice),
             Event::NoticeDeleted { workspace_id, id } => return self.on_notice_deleted(&workspace_id, id),
@@ -1332,6 +1350,8 @@ impl Store {
                     st.tombstones.remove(id);
                 }
             }),
+            // handled in on_message
+            Event::ResetRequests { .. } => {}
         }
     }
 

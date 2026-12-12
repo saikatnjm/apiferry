@@ -141,6 +141,8 @@ pub struct Settings {
     pub follow_redirects: bool,
     /// Last open workspace per connection.
     pub workspace: HashMap<String, String>,
+    /// Recently opened workspaces per connection, newest first (the switcher's "Recent").
+    pub recent_workspaces: HashMap<String, Vec<String>>,
     /// Selected environment per workspace.
     pub env: HashMap<String, String>,
     /// Proxy, certificates, extra headers, response size, cookies for scripts, code snippets.
@@ -159,6 +161,7 @@ impl Default for Settings {
             timeout_ms: 60_000,
             follow_redirects: true,
             workspace: HashMap::new(),
+            recent_workspaces: HashMap::new(),
             env: HashMap::new(),
             prefs: Default::default(),
         }

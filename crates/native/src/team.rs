@@ -441,6 +441,7 @@ pub enum Dialog {
     Mock(LinkDlg),
     Monitor(MonitorDlg),
     Roles(RolesDlg),
+    Admin(AdminDlg),
 }
 
 /// What a confirmed question does.
@@ -453,6 +454,7 @@ pub enum Then {
     MakePersonal(String),
     RevokeInvite { team: String, id: String },
     RevokeToken(String),
+    DeleteUser(String),
     DeleteComment(i64),
     DeleteNotice(i64),
     RevokeShare(String),
@@ -484,6 +486,8 @@ pub struct Team {
     pub team_url: Option<String>,
     /// Text to put on the clipboard on the next frame (a link just made).
     pub copy: Option<String>,
+    /// "Forgot password?" requests waiting for an admin (the badge on Server admin).
+    pub reset_pending: u32,
 }
 
 /// What to fetch again after a live change.
@@ -826,6 +830,13 @@ pub fn on_event(st: &mut State, ev: &Event) {
         if let Some(me) = st.me.as_mut() {
             me.notices = *notices;
         }
+    }
+    if let Event::ResetRequests { pending } = ev {
+        st.team.reset_pending = *pending;
+        if matches!(st.team.dialog, Some(Dialog::Admin(_))) {
+            load_requests(st);
+        }
+        return;
     }
     let me = my_id(st);
     let ws = st.workspace_id.clone();
@@ -2111,6 +2122,14 @@ pub fn confirmed(st: &mut State, then: Then) {
                 load_tokens(st);
             }),
         ),
+        Then::DeleteUser(id) => del(
+            st,
+            format!("/admin/users/{id}"),
+            Box::new(|st| {
+                st.toast("Account deleted");
+                load_admin(st);
+            }),
+        ),
         Then::DeleteComment(id) => del(st, format!("/comment/{id}"), Box::new(load_comments)),
         Then::DeleteNotice(id) => del(
             st,
@@ -2401,4 +2420,228 @@ mod tests {
         assert_eq!(every_label(60), "Every hour");
         assert_eq!(every_label(7), "Custom");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// server admin: people, password resets, server switches, audit log
+
+/// Server admin, for the server's admins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AdminPage {
+    #[default]
+    People,
+    Requests,
+    Server,
+}
+
+/// A "Forgot password?" request waiting for an admin.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ResetReq {
+    pub id: String,
+    pub ip: String,
+    pub created_at: i64,
+    pub user: apiferry_core::User,
+}
+
+/// A reset code an admin just made, to tell the person (shown once).
+#[derive(Clone, Debug, Deserialize)]
+pub struct IssuedCode {
+    pub code: String,
+    pub name: String,
+    pub email: String,
+    pub minutes: i64,
+}
+
+/// One line of the audit log.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AuditRow {
+    pub at: i64,
+    pub actor: String,
+    pub ip: String,
+    pub action: String,
+    pub target: String,
+}
+
+#[derive(Default)]
+pub struct AdminDlg {
+    pub page: AdminPage,
+    pub users: Load<Vec<apiferry_core::User>>,
+    pub requests: Load<Vec<ResetReq>>,
+    pub audit: Load<Vec<AuditRow>>,
+    pub search: String,
+    pub new_name: String,
+    pub new_email: String,
+    pub new_admin: bool,
+    /// (email, temporary password) of an account just made (shown once).
+    pub created: Option<(String, String)>,
+    pub code: Option<IssuedCode>,
+    pub busy: bool,
+}
+
+fn admin(st: &mut State) -> Option<&mut AdminDlg> {
+    match st.team.dialog.as_mut() {
+        Some(Dialog::Admin(a)) => Some(a),
+        _ => None,
+    }
+}
+
+/// Whether Server admin is offered: a team server where this person is an admin.
+pub fn can_admin(st: &State) -> bool {
+    !is_local(st) && st.me.as_ref().is_some_and(|m| m.user.is_admin)
+}
+
+/// Open Server admin on a page.
+pub fn open_admin(st: &mut State, page: AdminPage) {
+    st.team.dialog = Some(Dialog::Admin(AdminDlg {
+        page,
+        ..Default::default()
+    }));
+    load_admin(st);
+}
+
+pub fn load_admin(st: &mut State) {
+    st.net
+        .call::<Vec<apiferry_core::User>>(Method::Get, "/admin/users", None, |st, res| {
+            if let Some(a) = admin(st) {
+                a.users = Load::from(res);
+            }
+        });
+    load_requests(st);
+    st.net.call::<Vec<AuditRow>>(Method::Get, "/admin/audit", None, |st, res| {
+        if let Some(a) = admin(st) {
+            a.audit = Load::from(res);
+        }
+    });
+}
+
+pub fn load_requests(st: &mut State) {
+    st.net.call::<Value>(Method::Get, "/admin/reset-requests", None, |st, res| {
+        let list: Result<Vec<ResetReq>, ApiErr> = res.map(|v| serde_json::from_value(v["requests"].clone()).unwrap_or_default());
+        if let Ok(l) = &list {
+            st.team.reset_pending = l.len() as u32;
+        }
+        if let Some(a) = admin(st) {
+            a.requests = Load::from(list);
+        }
+    });
+}
+
+/// The badge count when an admin signs in (afterwards the live connection keeps it).
+pub fn load_reset_count(st: &mut State) {
+    if !can_admin(st) {
+        st.team.reset_pending = 0;
+        return;
+    }
+    st.net.call::<Value>(Method::Get, "/admin/reset-requests/count", None, |st, res| {
+        st.team.reset_pending = res.ok().and_then(|v| v["pending"].as_u64()).unwrap_or(0) as u32;
+    });
+}
+
+fn show_code(st: &mut State, res: Result<IssuedCode, ApiErr>) {
+    match res {
+        Ok(c) => {
+            if let Some(a) = admin(st) {
+                a.code = Some(c);
+                a.busy = false;
+            }
+            load_requests(st);
+        }
+        Err(e) => {
+            if let Some(a) = admin(st) {
+                a.busy = false;
+            }
+            st.error(e.msg);
+            load_requests(st);
+        }
+    }
+}
+
+/// Approve a request: a code to tell the person.
+pub fn approve_reset(st: &mut State, id: String) {
+    st.net.call::<IssuedCode>(
+        Method::Post,
+        &format!("/admin/reset-requests/{id}/approve"),
+        Some(json!({})),
+        show_code,
+    );
+}
+
+/// Turn a request down (it wasn't them).
+pub fn deny_reset(st: &mut State, id: String) {
+    st.net
+        .call::<Value>(Method::Delete, &format!("/admin/reset-requests/{id}"), None, |st, res| match res {
+            Ok(_) => {
+                st.toast("Request turned down");
+                load_requests(st);
+            }
+            Err(e) => st.error(e.msg),
+        });
+}
+
+/// "Reset password" on a person: a code, with no request first.
+pub fn reset_code_for(st: &mut State, user: String) {
+    st.net
+        .call::<IssuedCode>(Method::Post, &format!("/admin/users/{user}/reset-code"), Some(json!({})), show_code);
+}
+
+/// Add a person (a temporary password comes back, shown once).
+pub fn create_user(st: &mut State) {
+    let Some(a) = admin(st) else { return };
+    let body = json!({ "name": a.new_name.trim(), "email": a.new_email.trim(), "is_admin": a.new_admin });
+    a.busy = true;
+    st.net.call::<Value>(Method::Post, "/admin/users", Some(body), |st, res| match res {
+        Ok(v) => {
+            if let Some(a) = admin(st) {
+                a.busy = false;
+                a.created = v["temp_password"]
+                    .as_str()
+                    .map(|p| (v["email"].as_str().unwrap_or_default().to_string(), p.to_string()));
+                a.new_name.clear();
+                a.new_email.clear();
+                a.new_admin = false;
+            }
+            load_admin(st);
+        }
+        Err(e) => {
+            if let Some(a) = admin(st) {
+                a.busy = false;
+            }
+            st.error(e.msg);
+        }
+    });
+}
+
+/// Make someone a server admin, or not.
+pub fn set_server_admin(st: &mut State, user: String, on: bool) {
+    st.net.call::<Value>(
+        Method::Put,
+        &format!("/admin/users/{user}"),
+        Some(json!({ "is_admin": on })),
+        |st, res| match res {
+            Ok(_) => load_admin(st),
+            Err(e) => st.error(e.msg),
+        },
+    );
+}
+
+/// Turn off someone's two-step sign-in (they lost their phone).
+pub fn reset_two_step(st: &mut State, user: String) {
+    st.net
+        .call::<Value>(Method::Delete, &format!("/admin/users/{user}/2fa"), None, |st, res| match res {
+            Ok(_) => st.toast("Two-step sign-in turned off for them"),
+            Err(e) => st.error(e.msg),
+        });
+}
+
+/// Team updates on or off for everyone.
+pub fn set_team_updates(st: &mut State, on: bool) {
+    st.net.call::<Value>(
+        Method::Put,
+        "/admin/settings",
+        Some(json!({ "notices": on })),
+        move |st, res| match res {
+            Ok(_) => st.toast(if on { "Team updates are on" } else { "Team updates are off" }),
+            Err(e) => st.error(e.msg),
+        },
+    );
 }

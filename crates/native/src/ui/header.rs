@@ -93,27 +93,177 @@ fn workspace_switcher(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
     );
     let chev = egui::Rect::from_center_size(egui::pos2(btn.rect.max.x - 14.0, btn.rect.center().y), vec2(10.0, 10.0));
     ui::icon_at(ui, "chevron-down", chev, p().text_weak);
-    egui::Popup::menu(&btn).width(300.0).show(|ui| {
-        ui.set_min_width(280.0);
-        let Some(me) = &st.me else { return };
-        ui.label(RichText::new("Workspaces").color(p().text_faint).small());
-        for w in &me.workspaces {
-            let team = w
-                .team_id
-                .as_ref()
-                .and_then(|t| me.teams.iter().find(|x| &x.id == t))
-                .map(|t| t.name.as_str())
-                .unwrap_or("Personal");
-            let on = st.workspace_id.as_deref() == Some(w.id.as_str());
-            let label = format!("{}{}", if on { "> " } else { "" }, w.name);
-            if ui::menu_item(
-                ui,
-                if w.team_id.is_some() { "users" } else { "user" },
-                &format!("{label}   ({team})"),
-            ) {
-                acts.push(Act::Workspace(w.id.clone()));
+    let qid = egui::Id::unique("ws-switcher-query");
+    let shown = egui::Popup::menu(&btn)
+        .width(SWITCHER_W)
+        // typing in the search box must not close it; a pick closes it below
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_min_width(SWITCHER_W - 16.0);
+            ui.set_max_width(SWITCHER_W - 16.0);
+            let Some(me) = &st.me else { return };
+            if let Some(id) = workspace_list(ui, st, me, qid) {
+                acts.push(Act::Workspace(id));
+                ui.close();
             }
+            let before = acts.len();
+            team_and_servers(ui, st, acts);
+            if acts.len() > before {
+                ui.close();
+            }
+        });
+    if shown.is_none() {
+        // closed: the next opening starts with an empty search
+        ui.data_mut(|d| d.remove::<String>(qid));
+    }
+}
+
+const SWITCHER_W: f32 = 320.0;
+
+/// Postman's switcher: a search box, then Recent, Personal and one group per team, each a
+/// compact row with a tick on the open workspace. Long lists scroll instead of filling the screen.
+/// Returns the workspace picked (click, or Enter for the first match).
+fn workspace_list(ui: &mut Ui, st: &State, me: &apiferry_core::Me, qid: egui::Id) -> Option<String> {
+    let mut q = ui.data_mut(|d| d.get_temp::<String>(qid)).unwrap_or_default();
+    let edit = ui.add(
+        egui::TextEdit::singleline(&mut q)
+            .hint_text("Search workspaces")
+            .desired_width(f32::INFINITY)
+            .margin(vec2(26.0, 4.0)),
+    );
+    ui::icon_at(
+        ui,
+        "search",
+        Rect::from_center_size(pos2(edit.rect.min.x + 13.0, edit.rect.center().y), vec2(12.0, 12.0)),
+        p().text_faint,
+    );
+    if ui.data_mut(|d| d.get_temp::<String>(qid)).is_none() {
+        edit.request_focus(); // just opened: type to filter at once
+    }
+    let needle = q.trim().to_lowercase();
+    ui.data_mut(|d| d.insert_temp(qid, q));
+
+    let team_name = |w: &apiferry_core::WorkspaceInfo| {
+        w.team_id
+            .as_ref()
+            .and_then(|t| me.teams.iter().find(|x| &x.id == t))
+            .map(|t| t.name.as_str())
+    };
+    let hit = |w: &apiferry_core::WorkspaceInfo| {
+        needle.is_empty() || w.name.to_lowercase().contains(&needle) || team_name(w).is_some_and(|t| t.to_lowercase().contains(&needle))
+    };
+    let by_name = |a: &&apiferry_core::WorkspaceInfo, b: &&apiferry_core::WorkspaceInfo| a.name.to_lowercase().cmp(&b.name.to_lowercase());
+
+    // (group title, workspaces) in the order they are shown
+    let mut groups: Vec<(String, Vec<&apiferry_core::WorkspaceInfo>)> = vec![];
+    if needle.is_empty() {
+        let recent: Vec<_> = st
+            .settings
+            .recent_workspaces
+            .get(&st.conn.key())
+            .into_iter()
+            .flatten()
+            .filter(|id| st.workspace_id.as_deref() != Some(id.as_str()))
+            .filter_map(|id| me.workspaces.iter().find(|w| &w.id == id))
+            .take(3)
+            .collect();
+        if !recent.is_empty() {
+            groups.push(("Recent".into(), recent));
         }
+    }
+    let mut personal: Vec<_> = me.workspaces.iter().filter(|w| w.team_id.is_none() && hit(w)).collect();
+    personal.sort_by(by_name);
+    if !personal.is_empty() {
+        groups.push(("Personal".into(), personal));
+    }
+    for t in &me.teams {
+        let mut ws: Vec<_> = me
+            .workspaces
+            .iter()
+            .filter(|w| w.team_id.as_deref() == Some(t.id.as_str()) && hit(w))
+            .collect();
+        ws.sort_by(by_name);
+        if !ws.is_empty() {
+            groups.push((t.name.clone(), ws));
+        }
+    }
+
+    let mut picked = None;
+    if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !needle.is_empty() {
+        picked = groups.iter().flat_map(|g| g.1.iter()).next().map(|w| w.id.clone());
+    }
+    let max_h = (ui.ctx().content_rect().height() - 260.0).clamp(160.0, 380.0);
+    egui::ScrollArea::vertical()
+        .max_height(max_h)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            if groups.is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new("No workspaces match").color(p().text_faint));
+                ui.add_space(6.0);
+            }
+            for (title, ws) in &groups {
+                ui.add_space(4.0);
+                ui.label(RichText::new(title.to_uppercase()).color(p().text_faint).size(10.5));
+                for w in ws {
+                    let on = st.workspace_id.as_deref() == Some(w.id.as_str());
+                    let icon = if w.team_id.is_some() { "users" } else { "user" };
+                    // under Recent, say where it lives; elsewhere the group title says it
+                    let hint = (title == "Recent").then(|| team_name(w).unwrap_or("Personal"));
+                    if workspace_row(ui, icon, &w.name, hint, on) && !on {
+                        picked = Some(w.id.clone());
+                    }
+                }
+            }
+        });
+    picked
+}
+
+/// One compact row: icon, name (cut short to fit), an optional faint hint, a tick when open.
+fn workspace_row(ui: &mut Ui, icon: &str, name: &str, hint: Option<&str>, on: bool) -> bool {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
+    if on {
+        ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_SM), p().selection);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_SM), p().border);
+    }
+    ui::icon_at(
+        ui,
+        icon,
+        Rect::from_center_size(pos2(rect.min.x + 13.0, rect.center().y), vec2(13.0, 13.0)),
+        if on { p().accent } else { p().text_weak },
+    );
+    let max_chars = if hint.is_some() { 26 } else { 36 };
+    let name_g = ui
+        .painter()
+        .layout_no_wrap(ui::shorten(name, max_chars), theme::body(13.0), p().text);
+    let name_w = name_g.size().x;
+    ui.painter()
+        .galley(pos2(rect.min.x + 28.0, rect.center().y - name_g.size().y / 2.0), name_g, p().text);
+    if let Some(h) = hint {
+        ui.painter().text(
+            pos2(rect.min.x + 28.0 + name_w + 8.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            ui::shorten(h, 14),
+            theme::body(11.5),
+            p().text_faint,
+        );
+    }
+    if on {
+        ui::icon_at(
+            ui,
+            "check",
+            Rect::from_center_size(pos2(rect.max.x - 12.0, rect.center().y), vec2(13.0, 13.0)),
+            p().accent,
+        );
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(name).clicked()
+}
+
+/// Below the list: new workspace / team, workspace settings, teams, then where you are working.
+fn team_and_servers(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
+    {
         if let Some(a) = ui::team::workspace_menu(ui, st) {
             acts.push(Act::Team(a));
         }
@@ -134,7 +284,7 @@ fn workspace_switcher(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
         if ui::menu_item(ui, "plus", "Add a team server") {
             acts.push(Act::AddServer);
         }
-    });
+    }
 }
 
 /// Search every request of the workspace by name or URL; Enter opens the first match.

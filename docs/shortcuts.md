@@ -39,6 +39,8 @@ With the mouse:
 | Double-click a tab | Rename it |
 | Middle-click a tab | Close it |
 | Right-click a tab, request, folder or collection | Its menu |
+| Double-click a value in a JSON response | Copy the whole value (a token stays whole, dots and all) |
+| Right-click in a response | Copy value, Copy line, Copy all |
 
 ## Web app
 

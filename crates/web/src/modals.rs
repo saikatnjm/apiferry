@@ -93,6 +93,23 @@ fn TempPassword(email: String, password: String) -> impl IntoView {
     }
 }
 
+/// A reset code for an admin to pass on: (name, email, code, minutes).
+#[component]
+fn ResetCode(name: String, email: String, code: String, minutes: i64, done: Callback<()>) -> impl IntoView {
+    let c = code.clone();
+    view! {
+        <div class="secret-box">
+            <p><b>{format!("Reset code for {name} ({email})")}</b></p>
+            <p class="code-font" style="font-size:28px;margin:6px 0 10px">{code}</p>
+            <p>{format!("Tell them this code in person or in your team chat. On the sign-in screen they click \"Forgot password?\", then \"I have a code\". It works once, for {minutes} minutes.")}</p>
+            <div class="inline">
+                <button type="button" class="btn" on:click=ev_fn(leptos::ev::click, move |_| { let c = c.clone(); spawn_local(async move { if api::copy_text(c).await { store().toast("Copied") } }) })>"Copy code"</button>
+                <button type="button" class="btn primary" on:click=ev_fn(leptos::ev::click, move |_| done.run(()))>"Done"</button>
+            </div>
+        </div>
+    }
+}
+
 #[component]
 pub(crate) fn ModalHead(title: String) -> impl IntoView {
     view! {
@@ -1068,6 +1085,34 @@ fn UsersDialog() -> impl IntoView {
     let (name, email, pw, admin) = (RwSignal::new(String::new()), RwSignal::new(String::new()), RwSignal::new(String::new()), RwSignal::new(false));
     // (email, temporary password) of the account just made without a password
     let fresh = RwSignal::new(None::<(String, String)>);
+    // (name, email, code, minutes) of a reset code just made, and the requests waiting
+    let code = RwSignal::new(None::<(String, String, String, i64)>);
+    let reqs = RwSignal::new(Vec::<serde_json::Value>::new());
+    let load_reqs = move || {
+        spawn_local(async move {
+            if let Ok(v) = api::get::<serde_json::Value>("/admin/reset-requests").await {
+                let r = v["requests"].as_array().cloned().unwrap_or_default();
+                s.pending_resets.set(r.len() as i64);
+                reqs.set(r);
+            }
+        })
+    };
+    load_reqs();
+    // POST to an approve / reset-code path and show what comes back
+    let get_code = move |path: String| {
+        spawn_local(async move {
+            match api::post::<serde_json::Value>(&path, &serde_json::json!({})).await {
+                Ok(v) => code.set(Some((
+                    v["name"].as_str().unwrap_or_default().to_string(),
+                    v["email"].as_str().unwrap_or_default().to_string(),
+                    v["code"].as_str().unwrap_or_default().to_string(),
+                    v["minutes"].as_i64().unwrap_or(30),
+                ))),
+                Err(e) => s.error(e.msg),
+            }
+            load_reqs();
+        })
+    };
     let load = move || {
         spawn_local(async move {
             match api::get::<Vec<User>>("/admin/users").await {
@@ -1112,6 +1157,34 @@ fn UsersDialog() -> impl IntoView {
             </form>
             <p class="muted small">"Only the email is needed: a temporary password is made, and the person chooses their own at first sign-in. No limit on users. Each gets a personal \"My Workspace\"; add them to a team from Workspaces → the team's Members & invites."</p>
             {move || fresh.get().map(|(em, pw)| view! { <TempPassword email=em password=pw /> })}
+            {move || code.get().map(|(n, e, c, m)| view! { <ResetCode name=n email=e code=c minutes=m done=Callback::new(move |_| code.set(None)) /> })}
+            <When when=rx(move || !reqs.with(|r| r.is_empty()))>
+                <div class="sub-label">"PASSWORD RESET REQUESTS"</div>
+                <p class="muted small">"Approve only if you know they asked (check with them): you get a code to tell them, and only someone who has the code can set a new password."</p>
+                <table class="kv readonly fit">
+                    <thead><tr><th>"Name"</th><th>"Email"</th><th>"Asked"</th><th>"From"</th><th></th></tr></thead>
+                    <tbody>
+                        {each(move || reqs.get(), |r| r["id"].as_str().unwrap_or_default().to_string(), move |r| {
+                            let id = StoredValue::new(r["id"].as_str().unwrap_or_default().to_string());
+                            view! {
+                                <tr>
+                                    <td>{r["user"]["name"].as_str().unwrap_or_default().to_string()}</td>
+                                    <td>{r["user"]["email"].as_str().unwrap_or_default().to_string()}</td>
+                                    <td>{crate::util::ago(r["created_at"].as_i64().unwrap_or(0))}</td>
+                                    <td>{r["ip"].as_str().unwrap_or_default().to_string()}</td>
+                                    <td class="actions">
+                                        <button class="btn small primary" on:click=ev_fn(leptos::ev::click, move |_| get_code(format!("/admin/reset-requests/{}/approve", id.get_value())))>"Approve"</button>
+                                        <button class="btn small" on:click=ev_fn(leptos::ev::click, move |_| {
+                                            let path = format!("/admin/reset-requests/{}", id.get_value());
+                                            spawn_local(async move { if let Err(e) = api::del(&path).await { s.error(e.msg) } load_reqs() });
+                                        })>"Turn down"</button>
+                                    </td>
+                                </tr>
+                            }
+                        })}
+                    </tbody>
+                </table>
+            </When>
             <table class="kv readonly fit">
                 <thead><tr><th>"Name"</th><th>"Email"</th><th>"Role"</th><th></th></tr></thead>
                 <tbody>
@@ -1126,6 +1199,7 @@ fn UsersDialog() -> impl IntoView {
                                     <td>{u.email.clone()}</td>
                                     <td>{if u.is_admin { "Admin" } else { "Member" }}</td>
                                     <td class="actions">
+                                        <button class="btn small" title="Make a short code to tell them; they choose a new password with it" on:click=ev_fn(leptos::ev::click, move |_| get_code(format!("/admin/users/{}/reset-code", uid.get_value())))>"Reset password"</button>
                                         <button class="btn small" on:click=ev_fn(leptos::ev::click, move |_| {
                                             let Some(p) = window().prompt_with_message(&format!("New password for {name2} (8+ characters):")).ok().flatten() else { return };
                                             let path = format!("/admin/users/{}", uid.get_value());
@@ -1135,7 +1209,7 @@ fn UsersDialog() -> impl IntoView {
                                                     Err(e) => s.error(e.msg),
                                                 }
                                             });
-                                        })>"Reset password"</button>
+                                        })>"Set password"</button>
                                         <button class="btn small" title="For someone who lost the phone with their authenticator app" on:click=ev_fn(leptos::ev::click, move |_| {
                                             let path = format!("/admin/users/{}/2fa", uid.get_value());
                                             spawn_local(async move {

@@ -22,6 +22,7 @@ mod monitors;
 mod mqtt;
 mod history;
 mod mcp;
+mod reset;
 mod signin;
 mod ws;
 mod wsrelay;
@@ -63,6 +64,8 @@ pub struct AppState {
     pub notices: std::sync::atomic::AtomicBool,
     /// Posts per person in the current minute: (count, window start).
     pub notice_posts: std::sync::Mutex<std::collections::HashMap<String, (u32, i64)>>,
+    /// "Forgot password?" requests per address in the last hour (reset.rs).
+    pub reset_ips: std::sync::Mutex<std::collections::HashMap<String, Vec<i64>>>,
     /// The audit log's writer (None: not kept, as in the single-user desktop mode).
     pub audit_tx: Option<tokio::sync::mpsc::UnboundedSender<audit::Entry>>,
 }
@@ -357,6 +360,7 @@ pub async fn run_cli() {
         team_url: if is_loopback_host(&cfg.host) { None } else { lan_ip().map(|ip| format!("http://{ip}:{}", cfg.port)) },
         notices: notices.into(),
         notice_posts: Default::default(),
+        reset_ips: Default::default(),
     });
     tokio::spawn(audit::writer(state.clone(), audit_rx));
     tokio::spawn(monitors::scheduler(state.clone()));
@@ -398,6 +402,8 @@ fn router(state: Arc<AppState>) -> Router {
     let auth = Router::new()
         .route("/auth/register", post(api::register))
         .route("/auth/login", post(api::login))
+        .route("/auth/forgot", post(reset::forgot))
+        .route("/auth/reset", post(reset::reset))
         .route("/auth/logout", post(api::logout))
         .route("/sso/exchange", post(signin::exchange))
         .route("/auth/password", post(api::change_password))
@@ -410,6 +416,11 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/sso/callback", get(signin::callback))
         .route("/admin/signin", get(signin::get_settings).put(signin::put_settings))
         .route("/admin/users/{id}/2fa", axum::routing::delete(api::admin_reset_2fa))
+        .route("/admin/users/{id}/reset-code", post(reset::code_for))
+        .route("/admin/reset-requests", get(reset::list))
+        .route("/admin/reset-requests/count", get(reset::count))
+        .route("/admin/reset-requests/{id}/approve", post(reset::approve))
+        .route("/admin/reset-requests/{id}", axum::routing::delete(reset::deny))
         .route("/me/2fa", get(signin::totp_status))
         .route("/me/2fa/setup", post(signin::totp_setup))
         .route("/me/2fa/enable", post(signin::totp_enable))
@@ -537,6 +548,7 @@ pub async fn start_local(data: std::path::PathBuf) -> Result<(String, String), S
         team_url: None,
         notices: notices.into(),
         notice_posts: Default::default(),
+        reset_ips: Default::default(),
     });
     let token = api::new_session(&state, &user).map_err(|e| format!("can't start a session: {}", e.1))?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| format!("can't listen on 127.0.0.1: {e}"))?;

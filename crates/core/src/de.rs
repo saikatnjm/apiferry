@@ -277,6 +277,7 @@ impl<'de> Deserialize<'de> for Event {
             "notice_posted" => Event::NoticePosted { workspace_id: w, notice: o.need("notice")? },
             "notice_deleted" => Event::NoticeDeleted { workspace_id: w, id: o.need("id")? },
             "server_settings" => Event::ServerSettings { notices: o.opt("notices")? },
+            "reset_requests" => Event::ResetRequests { pending: o.opt("pending")? },
             "restored" => Event::Restored { workspace_id: w, ids: o.opt("ids")? },
             "comments_changed" => Event::CommentsChanged { workspace_id: w, doc_id: o.s("doc_id"), count: o.opt("count")? },
             "chat" => Event::Chat { workspace_id: w, to: o.opt("to")?, channel_id: o.s("channel_id"), channel: o.opt("channel")?, message: o.opt("message")?, deleted: o.opt("deleted")? },

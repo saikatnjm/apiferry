@@ -6,7 +6,9 @@ Apiferry is organised the way Postman is, so nobody has to learn anything new:
 - A **workspace** holds collections and environments. A team can have as many workspaces as it likes.
 - Everyone also has **personal** workspaces that only they can open.
 
-Everything on this page is in the **Workspaces** menu at the top left.
+Everything on this page is in the **Workspaces** menu at the top left. It opens with a search box:
+type part of a name and press Enter to open the first match. The last few workspaces you left are
+listed under **Recent**, then **Personal** and one group per team, each sorted by name.
 
 ## Workspaces
 
@@ -64,32 +66,44 @@ manages accounts, and cannot open or delete a team they are not part of.
 User menu (your initial, top right) → **Account (name, password)**: change your name or your
 password. Changing the password signs your other devices out.
 
-The server's admin can also add accounts and reset passwords in **Users (admin)**. After a reset
-the person signs in with the password the admin set, then chooses their own. A reset signs the
-person out everywhere and removes their API tokens.
+The server's admins manage accounts in **Server admin** (desktop app: user menu → **Server admin**;
+browser app: user menu → **Users (admin)**): add people, make someone an admin, turn off their
+two-step sign-in, delete an account, and reset passwords.
 
 While an account still has a password someone else chose, it can't create API tokens.
 
 ### Forgot your password?
 
-- **You are a member:** ask the server's admin to reset it in **Users (admin)**. You get a temporary
-  password and choose your own after signing in.
-- **You are the admin (or the only person):** on the computer that runs the server, run:
+No email server is needed. A reset is a short one-time code that an admin tells you:
 
-  ```sh
-  apiferry-server --reset-password you@example.com
-  ```
+1. On the sign-in screen, type your email, click **Forgot password?**, then **Ask my admins**.
+2. The admins see the request in **Server admin → Requests** (with a count on the user menu). One of
+   them checks with you that you asked, then clicks **Approve**. They get a code like `K7M-P2X`
+   and tell it to you in person or in your team chat.
+3. Back on the sign-in screen: **I have a code**, type the code and a new password, and you are signed in.
 
-  Use your own email. It prints a temporary password; sign in with it and choose your own. Add
-  `--data DIR` if the server keeps its data somewhere other than the default. It is safe while the
-  server is running.
+An admin can also make a code without a request: **Server admin → People → Reset password**.
 
-  - Installed as a service by the one-line installer: `~/.local/bin/apiferry-server --reset-password you@example.com`
-  - Installed as root (system service): `sudo /usr/local/bin/apiferry-server --reset-password you@example.com --data /var/lib/apiferry`
-  - Docker Compose: `docker compose exec apiferry apiferry-server --reset-password you@example.com`
+The code works once, for 15 minutes, and stops working after 5 wrong tries. The server keeps only a
+hash of it. Setting the new password signs the person out everywhere and removes their API tokens.
+**Ask my admins** answers the same whether or not the email has an account, and is limited to 10
+requests an hour from one address. Every step is in the audit log.
 
-The sign-in screen has the same steps under **Forgot your password?**, and a **Show** button to
-check what you typed.
+**You are the only admin (or the only person):** on the computer that runs the server, run:
+
+```sh
+apiferry-server --reset-password you@example.com
+```
+
+Use your own email. It prints a temporary password; sign in with it and choose your own. Add
+`--data DIR` if the server keeps its data somewhere other than the default. It is safe while the
+server is running.
+
+- Installed as a service by the one-line installer: `~/.local/bin/apiferry-server --reset-password you@example.com`
+- Installed as root (system service): `sudo /usr/local/bin/apiferry-server --reset-password you@example.com --data /var/lib/apiferry`
+- Docker Compose: `docker compose exec apiferry apiferry-server --reset-password you@example.com`
+
+Tip: make a second admin, so someone can approve your own reset.
 
 ## Team updates
 

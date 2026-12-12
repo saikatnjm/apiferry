@@ -4,6 +4,9 @@ Every Apiferry server has email and password sign-in. An admin can add three mor
 **Settings → Sign-in methods**: single sign-on, a company directory, and two-step codes
 (which each person turns on for themselves).
 
+A forgotten password needs no email server: an admin approves the request and tells the person a
+one-time code. See [Forgot your password?](teams.md#forgot-your-password).
+
 ## Single sign-on (OpenID Connect)
 
 One integration works with any OpenID Connect provider: Google Workspace, Microsoft Entra ID
