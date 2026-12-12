@@ -280,10 +280,7 @@ impl App {
                     "Add Apiferry to the Start menu and desktop?",
                     "Then you can open it like any other app, with its icon.",
                     "Add shortcuts",
-                    Box::new(|st| {
-                        crate::winlink::create();
-                        st.toast("Shortcuts added");
-                    }),
+                    crate::team::Then::Shortcuts,
                 );
             }
         }

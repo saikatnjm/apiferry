@@ -449,10 +449,20 @@ pub enum Dialog {
 pub enum Then {
     DeleteWorkspace(String),
     DeleteTeam(String),
-    RemoveMember { team: String, user: String, leaving: bool },
-    RemoveWorkspaceMember { ws: String, user: String },
+    RemoveMember {
+        team: String,
+        user: String,
+        leaving: bool,
+    },
+    RemoveWorkspaceMember {
+        ws: String,
+        user: String,
+    },
     MakePersonal(String),
-    RevokeInvite { team: String, id: String },
+    RevokeInvite {
+        team: String,
+        id: String,
+    },
     RevokeToken(String),
     DeleteUser(String),
     DeleteComment(i64),
@@ -460,6 +470,9 @@ pub enum Then {
     RevokeShare(String),
     DeleteMock(String),
     DeleteMonitor(String),
+    /// Windows: add Start menu and desktop shortcuts.
+    #[cfg(windows)]
+    Shortcuts,
 }
 
 /// A question before something that can't be undone.
@@ -2065,6 +2078,11 @@ pub fn confirmed(st: &mut State, then: Then) {
         });
     };
     match then {
+        #[cfg(windows)]
+        Then::Shortcuts => {
+            crate::winlink::create();
+            st.toast("Shortcuts added");
+        }
         Then::DeleteWorkspace(id) => {
             leaving(st, |w| w.id == id);
             del(
