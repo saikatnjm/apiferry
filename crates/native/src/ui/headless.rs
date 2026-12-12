@@ -638,3 +638,99 @@ fn every_dialog_fits_and_keeps_its_size() {
     }
     assert!(bad.is_empty(), "dialogs with a wrong size:\n{}", bad.join("\n"));
 }
+
+/// Every shape drawn, nested lists opened up.
+fn flat_shapes(out: &egui::FullOutput) -> Vec<egui::Shape> {
+    fn walk(s: &egui::Shape, into: &mut Vec<egui::Shape>) {
+        match s {
+            egui::Shape::Vec(v) => v.iter().for_each(|x| walk(x, into)),
+            other => into.push(other.clone()),
+        }
+    }
+    let mut v = vec![];
+    for c in &out.shapes {
+        walk(&c.shape, &mut v);
+    }
+    v
+}
+
+/// The key/value table (Params, Headers...): the text in each cell is padded from the cell's
+/// edge and its focus outline, like the column titles above it; the empty last row has an
+/// enable box like the others instead of a gap. (egui 0.38 drops `.margin()` on a text box
+/// that has its own frame, so the text once sat on the cell's edge.)
+#[test]
+fn key_value_cells_line_up_and_pad_their_text() {
+    use apiferry_core::model::KV;
+    let ctx = Context::default();
+    crate::theme::apply(&ctx, crate::theme::ThemeKind::Dark);
+    let mut rows = vec![KV {
+        key: "limit".into(),
+        value: "10".into(),
+        enabled: true,
+        ..Default::default()
+    }];
+    let table = egui::Id::unique(("params", 7u64));
+    let area = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(700.0, 400.0));
+    let mut last = None;
+    for f in 0..4 {
+        let out = ctx.run_ui(screen(1280.0, 800.0), |ui| {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+            crate::widgets::KvTable::new(("params", 7u64), &mut rows).show(&mut child);
+        });
+        if f == 1 {
+            // focus the Key cell of the empty last row
+            ctx.memory_mut(|m| m.request_focus(table.with(1usize).with("k")));
+        }
+        if let Some(prev) = last.replace(out) {
+            prev.drop_without_applying_deltas();
+        }
+    }
+    let Some(out) = last else { return };
+    let shapes = flat_shapes(&out);
+    out.drop_without_applying_deltas();
+    let text_x = |t: &str, row: egui::Rect| {
+        shapes.iter().find_map(|s| match s {
+            egui::Shape::Text(x) if x.galley.job.text == t && row.contains(x.pos + egui::vec2(1.0, 1.0)) => Some(x.pos.x),
+            _ => None,
+        })
+    };
+    let cell = |i: usize, tag: &str| ctx.read_response(table.with(i).with(tag)).map(|r| r.rect);
+    let (Some(k0), Some(v0), Some(k1), Some(v1)) = (cell(0, "k"), cell(0, "v"), cell(1, "k"), cell(1, "v")) else {
+        panic!("the table's cells were not drawn");
+    };
+    for (what, text, c) in [
+        ("key", "limit", k0),
+        ("value", "10", v0),
+        ("empty key", "Key", k1),
+        ("empty value", "Value", v1),
+    ] {
+        let x = text_x(text, c).unwrap_or_else(|| panic!("no {what} text in its cell"));
+        assert!(
+            x - c.min.x >= 6.0,
+            "the {what} text touches its cell's left edge: text at {x}, cell {c:?}"
+        );
+    }
+    // the focus outline sits inside the focused cell, with room around the text
+    let outline = shapes.iter().find_map(|s| match s {
+        egui::Shape::Rect(r) if r.stroke.width > 1.0 && k1.expand(0.5).contains_rect(r.rect) => Some(r.rect),
+        _ => None,
+    });
+    let outline = outline.expect("the focused cell has an outline inside it");
+    let hint_x = text_x("Key", k1).unwrap_or(0.0);
+    assert!(
+        hint_x - outline.min.x >= 5.0,
+        "the text touches the focus outline: {hint_x} vs {outline:?}"
+    );
+    // the empty last row has an enable box in the same column as the row above
+    let check_col = |row: egui::Rect| egui::Rect::from_min_max(egui::pos2(k0.min.x - 28.0, row.min.y), egui::pos2(k0.min.x, row.max.y));
+    let has_box = |col: egui::Rect| {
+        shapes
+            .iter()
+            .any(|s| matches!(s, egui::Shape::Rect(r) if col.contains_rect(r.rect) && r.rect.width() > 8.0))
+    };
+    assert!(has_box(check_col(k0)), "the first row has an enable box");
+    assert!(
+        has_box(check_col(k1)),
+        "the empty last row has no enable box: a gap at the start of the row"
+    );
+}

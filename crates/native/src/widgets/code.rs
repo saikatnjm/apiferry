@@ -658,8 +658,8 @@ impl<'a> CodeEditor<'a> {
                             egui::TextEdit::multiline(buf)
                                 .id(text_id)
                                 .font(TextStyle::Monospace)
-                                .frame(Frame::NONE)
-                                .margin(Margin::symmetric(4, 2))
+                                // padding in the frame: egui 0.38 ignores `.margin()` once a frame is set
+                                .frame(Frame::NONE.inner_margin(Margin::symmetric(4, 2)))
                                 .desired_width(text_w)
                                 .desired_rows(rows)
                                 .hint_text(hint)
