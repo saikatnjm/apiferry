@@ -204,4 +204,5 @@ else
   printf '  From another computer, open the "team:" address it prints and type the setup code it prints.\n'
   printf '  Data is kept in %s\n' "$DATA"
 fi
+printf '  Forgot a password?  "%s/apiferry-server" --reset-password you@example.com --data "%s"\n' "$DIR" "$DATA"
 printf '\n  Guide: %s\n' "$GUIDE"

@@ -79,6 +79,31 @@ fn settings_draws_every_page() {
     }
 }
 
+/// The settings window once grew every frame (a separator taking all the height there is, inside a
+/// window that sizes itself to its content). Its size must settle and stay put.
+#[test]
+fn settings_window_keeps_its_size() {
+    let mut st = state();
+    st.modal = Some(Modal::Settings);
+    let ctx = Context::default();
+    crate::theme::apply(&ctx, crate::theme::ThemeKind::Dark);
+    let mut heights = vec![];
+    for _ in 0..12 {
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))),
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, |ui| ui::modals::show(&ui.ctx().clone(), &mut st, None, None));
+        out.drop_without_applying_deltas();
+        // the window's own area (not the dark backdrop over the whole screen)
+        let area = ctx.memory(|m| m.area_rect(egui::Id::unique("modal"))).expect("the settings window was drawn");
+        heights.push(area.height());
+    }
+    let settled = heights[4];
+    assert!(heights[4..].iter().all(|h| (h - settled).abs() < 0.5), "the window keeps growing: {heights:?}");
+    assert!(settled > 300.0 && settled < 800.0, "the window fits the screen: {heights:?}");
+}
+
 #[test]
 fn cookies_dialog_draws_both_pages() {
     let mut st = state();

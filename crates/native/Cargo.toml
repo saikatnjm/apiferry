@@ -1,6 +1,6 @@
 [package]
 name = "apiferry-native"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 license = "MIT"
 description = "Apiferry desktop app: a native (egui) API client for you and your team. No Electron, no WebView."
@@ -14,7 +14,7 @@ apiferry-server = { path = "../server", default-features = false }
 base64 = "0.22"
 # gRPC over HTTP/2 and TLS for WebSocket, MQTT and gRPC connections: already in the build through apiferry-server
 bytes = "1"
-eframe = { version = "0.38.0", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "x11", "wayland", "default_fonts", "clipboard"] } # clipboard: copy and paste with other apps (without it, paste does nothing)
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http2"] }

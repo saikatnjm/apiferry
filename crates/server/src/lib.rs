@@ -142,6 +142,8 @@ struct Config {
     local: bool,
     /// `--setup-code`: print the first-run setup code and exit.
     show_code: bool,
+    /// `--reset-password EMAIL`: give that account a new temporary password and exit.
+    reset_password: Option<String>,
 }
 
 /// A small file only this user can read (the setup code).
@@ -167,6 +169,7 @@ fn config() -> Config {
         users_create_teams: env_bool("APIFERRY_USERS_CREATE_TEAMS", true),
         local: false,
         show_code: false,
+        reset_password: None,
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -188,6 +191,13 @@ fn config() -> Config {
             "--allow-signup" => c.allow_signup = true,
             "--local" => c.local = true,
             "--setup-code" => c.show_code = true,
+            "--reset-password" => {
+                if next.is_empty() || next.starts_with('-') {
+                    die("--reset-password needs the account's email, e.g. --reset-password admin@example.com");
+                }
+                c.reset_password = Some(next);
+                i += 1;
+            }
             "--version" | "-V" => {
                 println!("apiferry-server {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
@@ -195,7 +205,8 @@ fn config() -> Config {
             "--help" | "-h" => {
                 println!(
                     "Apiferry server {}\n\nUSAGE: apiferry-server [--port 8080] [--host 0.0.0.0] [--data ./apiferry-data] [--allow-signup]\n\
-                     \x20      apiferry-server --setup-code [--data DIR]   (print the first-run setup code)\n\n\
+                     \x20      apiferry-server --setup-code [--data DIR]   (print the first-run setup code)\n\
+                     \x20      apiferry-server --reset-password EMAIL [--data DIR]   (forgot a password: give that account a new temporary one)\n\n\
                      Env vars: APIFERRY_PORT, APIFERRY_HOST, APIFERRY_DATA, APIFERRY_ALLOW_SIGNUP (default false),\n\
                      APIFERRY_USERS_CREATE_TEAMS (default true).\n\n\
                      The first account created becomes the admin. After that, admins add people from\n\
@@ -209,6 +220,45 @@ fn config() -> Config {
         i += 1;
     }
     c
+}
+
+/// `--reset-password EMAIL`: the way back in when a password is forgotten, even the only admin's.
+/// Whoever can run programs on the server computer and read its data folder already owns the
+/// data, so this asks for nothing more. The account gets a temporary password (it must choose its
+/// own at the next sign-in), and its sessions and API tokens end. Safe while the server is running.
+fn reset_password_cli(data: &std::path::Path, email: &str) -> i32 {
+    let db_path = data.join("apiferry.db");
+    if !db_path.exists() {
+        eprintln!("No database at {}. Point to the server's data folder with --data DIR.", db_path.display());
+        return 1;
+    }
+    let run = || -> Result<Option<String>, String> {
+        let c = db::open(&db_path.to_string_lossy()).map_err(|e| e.to_string())?;
+        let Some((user, _)) = db::user_by_email(&c, email.trim()).map_err(|e| e.to_string())? else { return Ok(None) };
+        let temp = api::temp_password().map_err(|_| "couldn't make a random password".to_string())?;
+        let hash = api::hash_password(&temp).map_err(|_| "couldn't hash the password".to_string())?;
+        let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+        tx.execute("UPDATE users SET pw_hash=?1, must_change=1 WHERE id=?2", rusqlite::params![hash, user.id]).map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM sessions WHERE user_id=?", [&user.id]).map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM api_tokens WHERE user_id=?", [&user.id]).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(Some(temp))
+    };
+    match run() {
+        Ok(Some(temp)) => {
+            println!("New temporary password for {email}:\n\n    {temp}\n");
+            println!("Sign in with it, then choose your own password. Its other sign-ins and API tokens have ended.");
+            0
+        }
+        Ok(None) => {
+            eprintln!("No account with the email {email} in {}.", db_path.display());
+            1
+        }
+        Err(e) => {
+            eprintln!("Couldn't reset the password: {e}");
+            1
+        }
+    }
 }
 
 fn die(msg: &str) -> ! {
@@ -276,6 +326,9 @@ pub async fn run_cli() {
             Err(_) => println!("No setup code: this server already has its admin account (or hasn't been started yet with --data {}).", cfg.data.display()),
         }
         return;
+    }
+    if let Some(email) = &cfg.reset_password {
+        std::process::exit(reset_password_cli(&cfg.data, email));
     }
     if let Err(e) = std::fs::create_dir_all(&cfg.data) {
         die(&format!("can't create data folder {}: {e}", cfg.data.display()));
@@ -508,5 +561,32 @@ async fn run_local_cli(data: std::path::PathBuf) {
             shutdown_signal().await;
         }
         Err(e) => die(&e),
+    }
+}
+
+#[cfg(test)]
+mod reset_password_tests {
+    use super::*;
+
+    #[test]
+    fn a_forgotten_password_is_reset_from_the_command_line() {
+        let dir = std::env::temp_dir().join(format!("apiferry-reset-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("apiferry.db");
+        {
+            let c = db::open(&db_path.to_string_lossy()).unwrap();
+            let u = db::create_user(&c, "Admin", "admin@example.com", "old-hash", true, false).unwrap();
+            c.execute("INSERT INTO sessions(token_hash,user_id,created_at,last_seen) VALUES('t',?,0,0)", [&u.id]).unwrap();
+        }
+        assert_eq!(reset_password_cli(&dir, "nobody@example.com"), 1, "an unknown email changes nothing");
+        assert_eq!(reset_password_cli(&dir, "admin@example.com"), 0);
+        let c = db::open(&db_path.to_string_lossy()).unwrap();
+        let (u, hash) = db::user_by_email(&c, "admin@example.com").unwrap().unwrap();
+        assert_ne!(hash, "old-hash", "the password changed");
+        assert!(db::must_change(&c, &u.id).unwrap(), "the person chooses their own at the next sign-in");
+        let sessions: i64 = c.query_row("SELECT count(*) FROM sessions WHERE user_id=?", [&u.id], |r| r.get(0)).unwrap();
+        assert_eq!(sessions, 0, "old sign-ins end");
+        assert_eq!(reset_password_cli(&dir.join("missing"), "admin@example.com"), 1, "no database there");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

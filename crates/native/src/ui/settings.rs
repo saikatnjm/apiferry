@@ -41,6 +41,9 @@ enum Act {
     UnderTheHood,
 }
 
+/// Height of the page area: the same on every page, so the window doesn't jump or grow.
+const PAGE_H: f32 = 440.0;
+
 /// The dialog's body. Sets `close` when Done is clicked.
 pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
     let mut act = None;
@@ -76,14 +79,16 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
                 }
             }
         });
-        ui.separator();
+        // A fixed-height line: a plain separator in a row takes all the height there is, and in a
+        // window that sizes itself to its content that made the window grow every frame, forever.
+        ui.add_sized([9.0, PAGE_H], egui::Separator::default().vertical());
         ui.vertical(|ui| {
             ui.set_width(540.0);
-            ui.set_min_height(380.0);
+            ui.set_height(PAGE_H);
             egui::ScrollArea::vertical()
                 .id_salt("settings-page")
-                .max_height(460.0)
-                .auto_shrink([false, true])
+                .max_height(PAGE_H)
+                .auto_shrink([false, false])
                 .show(ui, |ui| match page {
                     Page::General => general(ui, &mut st.settings),
                     Page::Themes => themes(ui, &mut st.settings),
