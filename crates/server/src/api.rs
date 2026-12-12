@@ -399,11 +399,15 @@ pub async fn me(State(st): S, AuthUser(u): AuthUser) -> ApiResult<Me> {
         let c = st.conn();
         (db::workspaces_of(&c, &u.id)?, db::teams_of(&c, &u.id)?, db::must_change(&c, &u.id)?)
     };
-    // no team yet: the admins get a request to add them (admins can make their own)
-    let waiting_for_team = if teams.is_empty() && !u.is_admin {
+    // no team yet: the admins get a request to add them (admins can make their own). Someone
+    // added by an admin asks once they've chosen their own password, so the request means they
+    // really signed in.
+    let waiting_for_team = if teams.is_empty() && !u.is_admin && !must_change {
         crate::reset::ask_access(&st, &u)
     } else {
-        crate::reset::access_granted(&st, &u.id);
+        if !teams.is_empty() || u.is_admin {
+            crate::reset::access_granted(&st, &u.id);
+        }
         false
     };
     Ok(Json(Me { user: u, workspaces, teams, notices: st.notices_on(), must_change, waiting_for_team }))
@@ -466,9 +470,31 @@ pub(crate) fn need_admin(u: &User) -> Result<(), ApiError> {
     }
 }
 
-pub async fn admin_users(State(st): S, AuthUser(u): AuthUser) -> ApiResult<Vec<User>> {
+pub async fn admin_users(State(st): S, AuthUser(u): AuthUser) -> ApiResult<Vec<Value>> {
     need_admin(&u)?;
-    Ok(Json(db::list_users(&st.conn())?))
+    let c = st.conn();
+    let users = db::list_users(&c)?;
+    // "invited": added, hasn't signed in and chosen a password yet; "waiting": signed in, asking to
+    // join a team (Requests). Either way not in any team, so nobody sees them in chat or Members.
+    let mut q = c.prepare(
+        "SELECT u.id, CASE WHEN u.must_change=1 THEN 'invited' ELSE 'waiting' END FROM users u
+         WHERE u.is_admin=0 AND NOT EXISTS(SELECT 1 FROM team_members m WHERE m.user_id=u.id)
+           AND (u.must_change=1 OR EXISTS(SELECT 1 FROM access_requests a WHERE a.user_id=u.id AND a.status='pending'))",
+    )?;
+    let status: std::collections::HashMap<String, String> =
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+    Ok(Json(
+        users
+            .into_iter()
+            .map(|x| {
+                let mut v = json!(x);
+                if let Some(s) = status.get(&x.id) {
+                    v["status"] = json!(s);
+                }
+                v
+            })
+            .collect(),
+    ))
 }
 
 #[derive(Deserialize)]

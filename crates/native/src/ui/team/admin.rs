@@ -84,14 +84,13 @@ fn people(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
                 .desired_width(150.0),
         );
         ui.checkbox(&mut d.new_admin, "Admin");
-        team_pick(ui, st, d);
         if accent_if(ui, !d.busy && d.new_email.contains('@'), "Add") {
             todo.push(Box::new(team::create_user));
         }
     });
     hint(
         ui,
-        "They get a temporary password, shown once here, and choose their own at first sign-in.",
+        "They get a temporary password, shown once here, and show as Pending. Once they sign in and choose their own password, they appear under Requests: approve them there to add them to a team.",
     );
     if let Some((email, pw)) = d.created.clone() {
         ui.label(RichText::new(format!("Temporary password for {email}. Pass it on: it is shown only now.")).color(p().warn));
@@ -142,7 +141,13 @@ fn people(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
                         ui.label(RichText::new(&u.name).color(p().text));
                         ui.label(RichText::new(&u.email).color(p().text_faint).small());
                     });
-                    ui.label(if u.is_admin { "Admin" } else { "Member" });
+                    match d.pending.get(&u.id).map(String::as_str) {
+                        Some("invited") => pending_tag(ui, "Pending", "Hasn't signed in yet"),
+                        Some(_) => pending_tag(ui, "Pending", "Asked to join: approve under Requests"),
+                        None => {
+                            ui.label(if u.is_admin { "Admin" } else { "Member" });
+                        }
+                    }
                     ui.horizontal(|ui| {
                         if ui::button(ui, "Reset password").clicked() {
                             let id = u.id.clone();
@@ -184,26 +189,9 @@ fn people(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
     });
 }
 
-/// "Add a person": which team they join (your team by default; "No team" keeps them out).
-fn team_pick(ui: &mut Ui, st: &State, d: &mut AdminDlg) {
-    let teams = team::manageable_teams(st);
-    if teams.is_empty() {
-        return;
-    }
-    let now = team::new_person_team(st, &d.new_team);
-    let shown = now.as_ref().map(|t| t.1.clone()).unwrap_or_else(|| "No team".into());
-    egui::ComboBox::from_id_salt("admin-new-team")
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            for (id, name) in &teams {
-                if ui.selectable_label(now.as_ref().is_some_and(|t| &t.0 == id), name).clicked() {
-                    d.new_team = Some(Some(id.clone()));
-                }
-            }
-            if ui.selectable_label(now.is_none(), "No team").clicked() {
-                d.new_team = Some(None);
-            }
-        });
+/// "Pending" with the reason on hover: not in a team yet.
+fn pending_tag(ui: &mut Ui, tag: &str, why: &str) {
+    ui.label(RichText::new(tag).color(p().warn)).on_hover_text(why);
 }
 
 /// People with an account but no team: add them to one (as editors) or turn them down.

@@ -110,7 +110,7 @@ checksum = "fc7eb209b1518d6bb87b283c20095f5228ecda460da70b44f0802523dea6da04"
 
 [[package]]
 name = "apiferry-core"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "base64 0.22.1",
  "reqwest",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "apiferry-native"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "apiferry-core",
  "apiferry-server",
@@ -148,7 +148,7 @@ dependencies = [
 
 [[package]]
 name = "apiferry-server"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "apiferry-core",
  "argon2",

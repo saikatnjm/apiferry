@@ -2507,6 +2507,8 @@ pub struct AuditRow {
 pub struct AdminDlg {
     pub page: AdminPage,
     pub users: Load<Vec<apiferry_core::User>>,
+    /// People not in a team yet: "invited" (hasn't signed in) or "waiting" (asking to join).
+    pub pending: std::collections::HashMap<String, String>,
     pub requests: Load<Vec<ResetReq>>,
     pub audit: Load<Vec<AuditRow>>,
     pub search: String,
@@ -2519,8 +2521,6 @@ pub struct AdminDlg {
     pub busy: bool,
     /// People with an account but no team, waiting for an admin to add them to one.
     pub access: Vec<AccessReq>,
-    /// "Add a person": the team they join (None: no team). Unset: the first team I manage.
-    pub new_team: Option<Option<String>>,
     /// Team backup to Git: the server's answer (setting, git installed, last result).
     pub git: Load<Value>,
     /// The setting being edited.
@@ -2559,12 +2559,20 @@ pub fn open_admin(st: &mut State, page: AdminPage) {
 }
 
 pub fn load_admin(st: &mut State) {
-    st.net
-        .call::<Vec<apiferry_core::User>>(Method::Get, "/admin/users", None, |st, res| {
-            if let Some(a) = admin(st) {
-                a.users = Load::from(res);
-            }
-        });
+    st.net.call::<Vec<Value>>(Method::Get, "/admin/users", None, |st, res| {
+        if let Some(a) = admin(st) {
+            let res = res.map(|rows| {
+                a.pending = rows
+                    .iter()
+                    .filter_map(|v| Some((v["id"].as_str()?.to_string(), v["status"].as_str()?.to_string())))
+                    .collect();
+                rows.into_iter()
+                    .filter_map(|v| serde_json::from_value(v).ok())
+                    .collect::<Vec<apiferry_core::User>>()
+            });
+            a.users = Load::from(res);
+        }
+    });
     load_requests(st);
     st.net.call::<Vec<AuditRow>>(Method::Get, "/admin/audit", None, |st, res| {
         if let Some(a) = admin(st) {
@@ -2770,19 +2778,15 @@ pub fn deny_access(st: &mut State, user: String) {
     );
 }
 
-/// Add a person (a temporary password comes back, shown once), into a team when one is picked.
+/// Add a person (a temporary password comes back, shown once). They join no team yet: once they've
+/// signed in and chosen their password, they ask to join, and an admin approves (Requests).
 pub fn create_user(st: &mut State) {
-    let pick = admin(st).map(|a| a.new_team.clone()).unwrap_or_default();
-    let team = new_person_team(st, &pick);
     let Some(a) = admin(st) else { return };
     let body = json!({ "name": a.new_name.trim(), "email": a.new_email.trim(), "is_admin": a.new_admin });
     a.busy = true;
     st.net
         .call::<Value>(Method::Post, "/admin/users", Some(body), move |st, res| match res {
             Ok(v) => {
-                if let (Some(t), Some(email)) = (team, v["email"].as_str()) {
-                    add_to_team(st, t, email.to_string());
-                }
                 if let Some(a) = admin(st) {
                     a.busy = false;
                     a.created = v["temp_password"]

@@ -80,8 +80,9 @@ two-step sign-in, delete an account, and reset passwords.
 At their first sign-in they choose their own password, and can fix the name you typed (or that was
 made from their email). Anyone can change their name later in **Account**.
 
-**Add a person** puts them in your team straight away (pick another team, or **No team**, beside
-the Admin box), so they see the team's workspaces as soon as they sign in.
+**Add a person** makes their account, but doesn't put them in a team. They show as **Pending** in
+**People**, and nobody sees them in chat or Members yet. Once they sign in and choose their own
+password, they ask to join (below), and you approve them.
 
 ### Waiting for a team
 
