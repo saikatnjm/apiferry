@@ -347,3 +347,294 @@ fn ctrl_enter_in_a_text_box_that_posts_is_left_to_it() {
     frame_with(&ctx, &mut st, ctrl_enter(), |ui, st| draw(ui, st, false, &mut posted));
     assert!(toasted(&st, "Enter a URL first"));
 }
+
+// ---------------------------------------------------------------------------------------------
+// sizes: every dialog fits its content, settles at once and stays put
+
+/// The screens every dialog is tried on: a usual laptop, a small window and the smallest the
+/// app allows (see `main.rs`).
+const SCREENS: [(f32, f32); 3] = [(1280.0, 800.0), (900.0, 600.0), (900.0, 560.0)];
+
+fn screen(w: f32, h: f32) -> RawInput {
+    RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h))),
+        ..Default::default()
+    }
+}
+
+/// What is wrong with these sizes, if anything: not drawn, still changing after 4 frames,
+/// off the screen, or bigger than `cap` (the most the dialog's content needs).
+fn size_problem(rects: &[egui::Rect], (w, h): (f32, f32), cap: egui::Vec2) -> Option<String> {
+    let last = rects[rects.len() - 1];
+    if !last.is_positive() {
+        return Some("not drawn".into());
+    }
+    let sizes: Vec<_> = rects.iter().map(|r| (r.width().round(), r.height().round())).collect();
+    if rects[4..]
+        .iter()
+        .any(|r| (r.min - last.min).length() > 0.5 || (r.size() - last.size()).length() > 0.5)
+    {
+        return Some(format!("keeps changing: {sizes:?}"));
+    }
+    let scr = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
+    if !scr.expand(0.5).contains_rect(last) {
+        return Some(format!("off the screen: {last:?}"));
+    }
+    if last.width() > cap.x || last.height() > cap.y {
+        return Some(format!(
+            "{:.0}x{:.0}, more than {:.0}x{:.0}",
+            last.width(),
+            last.height(),
+            cap.x,
+            cap.y
+        ));
+    }
+    None
+}
+
+/// A signed-in user with one team and one workspace, for the team dialogs.
+fn me() -> apiferry_core::Me {
+    use apiferry_core::{Me, Role, TeamInfo, User, WorkspaceInfo};
+    Me {
+        user: User {
+            id: "u".into(),
+            name: "Ada Lovelace".into(),
+            email: "ada@h.test".into(),
+            is_admin: true,
+        },
+        workspaces: vec![WorkspaceInfo {
+            id: "w".into(),
+            name: "Payments".into(),
+            role: Role::Owner,
+            team_id: Some("t".into()),
+            private: false,
+        }],
+        teams: vec![TeamInfo {
+            id: "t".into(),
+            name: "Core".into(),
+            role: Role::Owner,
+        }],
+        notices: true,
+        must_change: false,
+    }
+}
+
+/// One dialog to try: its name, how to open it, the id of its area and how to draw it, and the
+/// most room its content needs (width, height).
+struct DialogCase {
+    name: String,
+    open: Box<dyn Fn(&mut State, &Context)>,
+    area: egui::Id,
+    draw: fn(&Context, &mut State),
+    cap: (f32, f32),
+}
+
+fn app_modal(ctx: &Context, st: &mut State) {
+    ui::modals::show(ctx, st, Some(30), Some(0.1));
+}
+
+fn team_dialogs(ctx: &Context, st: &mut State) {
+    ui::team::dialogs(ctx, st);
+}
+
+fn file_pick(ctx: &Context, st: &mut State) {
+    ui::filepick::show(ctx, st);
+}
+
+/// Every dialog in the app: each `Modal`, each settings page, the cookie and import pages, each
+/// team dialog, the "are you sure" question and the file picker.
+fn every_dialog() -> Vec<DialogCase> {
+    use crate::state::ConfirmAction;
+    use crate::team::{self, Dialog, Load, Then};
+    use ui::team::Act;
+    let modal_id = egui::Id::unique("modal");
+    let mut out = vec![];
+    let mut modal = |name: &str, cap: (f32, f32), open: Box<dyn Fn(&mut State, &Context)>| {
+        out.push(DialogCase {
+            name: name.into(),
+            open,
+            area: modal_id,
+            draw: app_modal,
+            cap,
+        });
+    };
+    let set = |m: Modal| -> Box<dyn Fn(&mut State, &Context)> { Box::new(move |st, _| st.modal = Some(m.clone())) };
+    let small = (420.0, 240.0);
+    modal(
+        "rename",
+        small,
+        set(Modal::Rename {
+            kind: "item",
+            id: "r".into(),
+            name: "List pets".into(),
+        }),
+    );
+    modal("new collection", small, set(Modal::NewCollection { name: String::new() }));
+    modal(
+        "confirm delete",
+        small,
+        set(Modal::Confirm {
+            title: "Delete collection?".into(),
+            body: "\"Pets\" and everything in it is deleted.".into(),
+            action: ConfirmAction::DeleteCollection("c".into()),
+        }),
+    );
+    modal(
+        "save as",
+        (420.0, 280.0),
+        set(Modal::SaveAs {
+            tab: 1,
+            name: "List pets".into(),
+            collection: Some("c".into()),
+            parent: None,
+        }),
+    );
+    modal("shortcuts", (540.0, 600.0), set(Modal::Shortcuts));
+    modal("under the hood", (540.0, 480.0), set(Modal::UnderTheHood));
+    use ui::settings::Page::*;
+    for page in [General, Themes, Shortcuts, Data, Certificates, Proxy, About] {
+        modal(
+            &format!("settings: {page:?}"),
+            (740.0, 560.0),
+            Box::new(move |st, _| {
+                st.extras.settings_page = page;
+                st.modal = Some(Modal::Settings);
+            }),
+        );
+    }
+    for allow in [false, true] {
+        modal(
+            &format!("cookies (allowlist {allow})"),
+            (660.0, 340.0),
+            Box::new(move |st, _| {
+                ui::cookies::open(st);
+                if let Some(d) = st.extras.cookies.as_mut() {
+                    d.allowlist = allow;
+                }
+                st.modal = Some(Modal::Cookies);
+            }),
+        );
+    }
+    for source in [ui::import::Source::File, ui::import::Source::Text, ui::import::Source::Link] {
+        modal(
+            &format!("import: {source:?}"),
+            (660.0, 360.0),
+            Box::new(move |st, _| {
+                ui::import::open(st);
+                if let Some(d) = st.extras.import.as_mut() {
+                    d.source = source;
+                }
+                st.modal = Some(Modal::Import);
+            }),
+        );
+    }
+    modal(
+        "unsaved changes",
+        (460.0, 240.0),
+        Box::new(|st, _| {
+            st.open_item("r", false);
+            st.modal = st.active.map(Modal::Unsaved);
+        }),
+    );
+    // the team dialogs, each in the frame of `ui::team::frame`
+    let mut teamd = |key: &str, cap: (f32, f32), open: Box<dyn Fn(&mut State, &Context)>| {
+        out.push(DialogCase {
+            name: format!("team: {key}"),
+            open: Box::new(move |st, ctx| {
+                st.me = Some(me());
+                open(st, ctx)
+            }),
+            area: egui::Id::unique(("team-dialog", key)),
+            draw: team_dialogs,
+            cap,
+        });
+    };
+    let act = |a: Act| -> Box<dyn Fn(&mut State, &Context)> { Box::new(move |st, _| ui::team::run(st, a.clone())) };
+    teamd("new-ws", (440.0, 300.0), act(Act::NewWorkspace(None)));
+    teamd("new-team", (440.0, 280.0), act(Act::NewTeam));
+    teamd("ws", (620.0, 480.0), act(Act::WorkspaceSettings("w".into())));
+    teamd("team", (660.0, 480.0), act(Act::TeamSettings("t".into())));
+    teamd("account", (540.0, 300.0), act(Act::Account));
+    teamd("fork", (480.0, 300.0), act(Act::Fork("c".into())));
+    teamd("fork-status", (480.0, 240.0), act(Act::ForkStatus("c".into())));
+    teamd("share", (540.0, 300.0), act(Act::Share("c".into())));
+    teamd("mock", (540.0, 240.0), act(Act::Mock("c".into())));
+    teamd("monitor", (620.0, 240.0), act(Act::Monitor("c".into())));
+    teamd("roles", (620.0, 240.0), act(Act::Roles("c".into())));
+    teamd(
+        "version",
+        (740.0, 240.0),
+        Box::new(|st, _| team::open(st, Dialog::Version(team::VersionDlg::new(1)))),
+    );
+    teamd(
+        "merge",
+        (540.0, 240.0),
+        Box::new(|st, _| {
+            let plan = Load::Ready(team::Plan {
+                changed: vec!["List pets".into()],
+                ..Default::default()
+            });
+            team::open(
+                st,
+                Dialog::Merge(team::MergeDlg {
+                    collection: "c".into(),
+                    pull: true,
+                    plan,
+                    busy: false,
+                }),
+            )
+        }),
+    );
+    out.push(DialogCase {
+        name: "are you sure (team)".into(),
+        open: Box::new(|st, _| {
+            st.team.ask(
+                "Delete workspace?",
+                "Everything in it is deleted.",
+                "Delete",
+                Then::DeleteWorkspace("w".into()),
+            )
+        }),
+        area: egui::Id::unique(("apiferry_confirm", "Delete workspace?")),
+        draw: team_dialogs,
+        cap: (360.0, 200.0),
+    });
+    out.push(DialogCase {
+        name: "file picker".into(),
+        open: Box::new(|_, ctx| {
+            let pick = ui::filepick::FilePick::open_file(ui::filepick::Purpose::Import, "Import a file", &["json"]);
+            ui::filepick::open(ctx, pick);
+        }),
+        area: egui::Id::unique("file-pick-modal"),
+        draw: file_pick,
+        cap: (740.0, 520.0),
+    });
+    out
+}
+
+/// Every dialog, on a big and a small screen: its size settles within 4 frames and stays put, it
+/// is on the screen, and it is no bigger than its content needs (no huge empty dialogs). The
+/// team dialogs once filled three quarters of the screen around one text box.
+#[test]
+fn every_dialog_fits_and_keeps_its_size() {
+    let mut bad = vec![];
+    for (w, h) in SCREENS {
+        for case in every_dialog() {
+            let mut st = state();
+            let ctx = Context::default();
+            crate::theme::apply(&ctx, crate::theme::ThemeKind::Dark);
+            ctx.run_ui(screen(w, h), |_| {}).drop_without_applying_deltas();
+            (case.open)(&mut st, &ctx);
+            let mut rects = vec![];
+            for _ in 0..12 {
+                ctx.run_ui(screen(w, h), |ui| (case.draw)(&ui.ctx().clone(), &mut st))
+                    .drop_without_applying_deltas();
+                rects.push(ctx.memory(|m| m.area_rect(case.area)).unwrap_or(egui::Rect::NOTHING));
+            }
+            if let Some(why) = size_problem(&rects, (w, h), egui::vec2(case.cap.0, case.cap.1)) {
+                bad.push(format!("{w}x{h} {}: {why}", case.name));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "dialogs with a wrong size:\n{}", bad.join("\n"));
+}

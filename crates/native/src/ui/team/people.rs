@@ -67,7 +67,7 @@ pub fn new_workspace(ctx: &egui::Context, st: &State, d: &mut NewWorkspaceDlg, t
         );
         ui.add_space(10.0);
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui::right_row(ui, |ui| {
             let ok = !d.name.trim().is_empty();
             if accent_if(ui, ok, "Create workspace") || (enter && ok) {
                 let (n, t, p) = (d.name.clone(), d.team.clone(), d.private);
@@ -93,7 +93,7 @@ pub fn new_team(ctx: &egui::Context, _st: &State, name: &mut String, todo: &mut 
         );
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.add_space(10.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui::right_row(ui, |ui| {
             let ok = !name.trim().is_empty();
             if accent_if(ui, ok, "Create team") || (enter && ok) {
                 let n = name.clone();

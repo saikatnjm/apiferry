@@ -78,7 +78,7 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
         }
     }
     ui.add_space(10.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui::right_row(ui, |ui| {
         if ui::button(ui, "Done").clicked() {
             *close = true;
         }

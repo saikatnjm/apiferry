@@ -172,6 +172,15 @@ pub fn outline(ui: &Ui, rect: Rect, color: Color32) {
         .rect_stroke(rect, CornerRadius::same(theme::RADIUS), Stroke::new(1.0, color), StrokeKind::Inside);
 }
 
+/// A row with its contents right-aligned (Cancel / OK at the foot of a dialog), one button tall.
+/// Not a bare `with_layout(right_to_left)`: in a top-down layout that takes all the height left,
+/// so inside a scroll area or a dialog that sizes itself the dialog became as tall as it may be.
+pub fn right_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = Vec2::new(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), add)
+        .inner
+}
+
 /// A menu entry with a leading icon. Returns true when clicked (the menu closes itself).
 pub fn menu_item(ui: &mut Ui, icon: &str, text: &str) -> bool {
     // As wide as the words need (icon + text + padding), or the widest item so far, so the

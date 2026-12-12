@@ -377,7 +377,9 @@ impl Confirm {
             ui.add_space(6.0);
             ui.label(&self.message);
             ui.add_space(14.0);
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            // one button tall: a bare right-to-left layout here would take all the height left
+            let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+            ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(Align::Center), |ui| {
                 let mut b = egui::Button::new(RichText::new(&self.confirm_label).strong().color(if self.danger {
                     Color32::WHITE
                 } else {
