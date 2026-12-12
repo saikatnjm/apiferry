@@ -68,6 +68,17 @@ struct Inner {
     live: Mutex<Option<tokio::task::AbortHandle>>,
 }
 
+// The last handle can go away inside one of the runtime's own tasks (a task holds a clone of
+// `Net`), and dropping a runtime there panics ("Cannot drop a runtime in a context where blocking
+// is not allowed"), which crashed the app on quit. Shut it down without waiting instead.
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Some(rt) = self.rt.take() {
+            rt.shutdown_background();
+        }
+    }
+}
+
 impl Net {
     pub fn set_ctx(&self, ctx: &egui::Context) {
         let _ = self.inner.ctx.set(ctx.clone());
