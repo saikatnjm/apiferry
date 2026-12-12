@@ -77,6 +77,9 @@ The server's admins manage accounts in **Server admin** (desktop app: user menu 
 browser app: user menu → **Users (admin)**): add people, make someone an admin, turn off their
 two-step sign-in, delete an account, and reset passwords.
 
+At their first sign-in they choose their own password, and can fix the name you typed (or that was
+made from their email). Anyone can change their name later in **Account**.
+
 **Add a person** puts them in your team straight away (pick another team, or **No team**, beside
 the Admin box), so they see the team's workspaces as soon as they sign in.
 
@@ -147,12 +150,15 @@ It is a feed for "I changed this". To talk it over, use Team chat (below). The n
 
 ## Team chat (desktop app)
 
-**Chat** in the left icon bar opens your team's chat for the open workspace. The number on it is
-how many messages you haven't read yet.
+**Chat** in the left icon bar opens your team's chat. It's the same in every workspace of the team,
+so switching workspaces never hides a conversation. The number on it is how many messages you
+haven't read yet, and Chat opens where they are.
 
-- **Channels**: every team workspace starts with `#general`. Editors can make more with **+**;
-  right-click a channel to rename or archive it (whoever made it, or an admin).
-- **Direct messages**: click a teammate under Direct messages. Only the two of you see them.
+- **Channels** belong to the team: it starts with `#general`. Editors can make more with **+**;
+  right-click a channel to rename or archive it (whoever made it, or a team owner or admin).
+  Deleting a workspace leaves the team's chat as it is.
+- **Direct messages**: click anyone you share a team with under Direct messages. There's one
+  conversation per pair of people, wherever either of you opens it. Only the two of you see it.
 - **Enter** sends, **Shift+Enter** starts a new line. Type `@` and a name to mention someone:
   they see the message highlighted, and a banner under the bell.
 - **Attach** (the **+** next to Send) adds a request, collection or environment as a card.
@@ -161,7 +167,7 @@ how many messages you haven't read yet.
   "I changed this request." ready to send.
 - Edit or delete your own messages (hover a message). Admins can delete any message in a
   channel.
-- Viewers can chat too. Chat stays inside the workspace, like everything else in it.
+- Viewers can chat too. A card can point to a request in any workspace both sides can open.
 
 Chat loads only when you open it and keeps at most 200 messages of the open channel in memory;
 scroll up to load older ones. Nothing polls: messages arrive over the same live connection

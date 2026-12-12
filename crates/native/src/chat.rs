@@ -184,7 +184,15 @@ pub fn load_channels(st: &mut State) {
                         let first = v
                             .channels
                             .ready()
-                            .and_then(|l| l.iter().find(|c| c.name == "general").or(l.first()))
+                            .and_then(|l| {
+                                // where the unread messages are (mentions first), else #general: the
+                                // badge must lead somewhere with something to read
+                                l.iter()
+                                    .filter(|c| !c.archived && c.unread > 0)
+                                    .max_by_key(|c| (c.mentions, c.last_id))
+                                    .or_else(|| l.iter().find(|c| c.name == "general"))
+                                    .or(l.first())
+                            })
                             .map(|c| c.id.clone());
                         recount(st, &ws);
                         if st.chat.view.as_ref().is_some_and(|v| v.current.is_none()) {
@@ -511,18 +519,38 @@ fn remove(st: &mut State, id: i64) {
 /// A live change from the server.
 pub fn on_event(st: &mut State, ev: &Event) {
     let Event::Chat {
-        workspace_id: ws,
+        workspace_id,
+        team_id,
+        to,
         channel_id,
         channel,
         message,
         deleted,
-        ..
     } = ev
     else {
         return;
     };
+    // a direct message, or a channel of the open workspace's team, belongs to the open workspace's
+    // chat (the server says where it was started, which may be another workspace)
+    let open = st.workspace_id.clone();
+    let open_team = open.as_ref().and_then(|w| {
+        st.me
+            .as_ref()
+            .and_then(|m| m.workspaces.iter().find(|x| &x.id == w))
+            .and_then(|x| x.team_id.clone())
+    });
+    let ws = &match open {
+        Some(w) if !to.is_empty() || (!team_id.is_empty() && open_team.as_deref() == Some(team_id.as_str())) => w,
+        _ => workspace_id.clone(),
+    };
     if let Some(c) = channel {
-        upsert_channel(st, c.clone());
+        upsert_channel(
+            st,
+            ChatChannel {
+                workspace_id: ws.clone(),
+                ..c.clone()
+            },
+        );
     }
     if *deleted > 0 {
         remove(st, *deleted);
@@ -614,6 +642,7 @@ pub(crate) mod tests {
     fn ev(m: ChatMessage) -> Event {
         Event::Chat {
             workspace_id: "w".into(),
+            team_id: "t".into(),
             to: vec![],
             channel_id: m.channel_id.clone(),
             channel: None,
@@ -683,6 +712,7 @@ pub(crate) mod tests {
             &mut st,
             &Event::Chat {
                 workspace_id: "w".into(),
+                team_id: "t".into(),
                 to: vec![],
                 channel_id: "g".into(),
                 channel: None,

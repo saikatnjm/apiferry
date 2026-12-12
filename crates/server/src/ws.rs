@@ -28,6 +28,11 @@ fn workspaces(st: &AppState, user_id: &str) -> HashSet<String> {
     db::workspaces_of(&c, user_id).map(|w| w.into_iter().map(|w| w.id).collect()).unwrap_or_default()
 }
 
+fn teams(st: &AppState, user_id: &str) -> HashSet<String> {
+    let c = st.conn();
+    db::teams_of(&c, user_id).map(|t| t.into_iter().map(|t| t.id).collect()).unwrap_or_default()
+}
+
 async fn run(socket: WebSocket, st: Arc<AppState>) {
     let (mut tx, mut rx) = socket.split();
 
@@ -43,6 +48,7 @@ async fn run(socket: WebSocket, st: Arc<AppState>) {
     // subscribe first, then read memberships, so no change slips between the two
     let mut events = st.events.subscribe();
     let mut mine = workspaces(&st, &user.id);
+    let mut my_teams = teams(&st, &user.id);
     if tx.send(Message::Text(r#"{"type":"ready"}"#.into())).await.is_err() {
         return;
     }
@@ -57,6 +63,7 @@ async fn run(socket: WebSocket, st: Arc<AppState>) {
                     // fell behind: memberships may have changed too; client refetches everything
                     Err(RecvError::Lagged(_)) => {
                         mine = workspaces(&st, &user.id);
+                        my_teams = teams(&st, &user.id);
                         if send(&mut tx, r#"{"type":"resync"}"#.into()).await.is_err() { break; }
                         continue;
                     }
@@ -66,6 +73,7 @@ async fn run(socket: WebSocket, st: Arc<AppState>) {
                     Event::TeamsChanged { user_ids } => {
                         if user_ids.contains(&user.id) {
                             mine = workspaces(&st, &user.id);
+                            my_teams = teams(&st, &user.id);
                             // each person hears only about themself: who else was touched
                             // (a whole team's member ids) is not theirs to know
                             serde_json::to_string(&Event::TeamsChanged { user_ids: vec![user.id.clone()] }).ok()
@@ -74,10 +82,9 @@ async fn run(socket: WebSocket, st: Arc<AppState>) {
                     Event::ServerSettings { .. } => Some(msg.json.clone()),
                     // waiting password resets: admins only
                     Event::ResetRequests { .. } => user.is_admin.then(|| msg.json.clone()),
-                    // a direct message: only its two people
-                    Event::Chat { workspace_id, to, .. } if !to.is_empty() => {
-                        (to.contains(&user.id) && mine.contains(workspace_id)).then(|| msg.json.clone())
-                    }
+                    // a direct message: only its two people; a team channel: the whole team
+                    Event::Chat { to, .. } if !to.is_empty() => to.contains(&user.id).then(|| msg.json.clone()),
+                    Event::Chat { team_id, .. } if !team_id.is_empty() => my_teams.contains(team_id).then(|| msg.json.clone()),
                     other => other.workspace_id().is_some_and(|w| mine.contains(w)).then(|| msg.json.clone()),
                 };
                 if let Some(frame) = frame {

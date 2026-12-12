@@ -27,6 +27,22 @@ Then pick your environment at the top right and press **Ctrl+Enter** to send.
 
 Importing into a team server? Everyone in that workspace sees the collections at once.
 
+### Updating a collection from its OpenAPI / Swagger spec
+
+When the API gains endpoints, import the spec again (a link, a file or pasted text). If the
+workspace already has a collection with these endpoints, Import shows **Add to** that collection
+and where each new request goes:
+
+- **Already there** (same method and path, whatever the variable names): left as they are, so
+  examples, scripts and edits your team made are never overwritten.
+- **New**: into the folder of the same name, else the folder where its neighbouring paths live
+  (`/transaction/refund/` goes where `/transaction/create/` is), else a new folder named after
+  the spec's tag.
+
+Change the collection, any group's folder, or untick requests, then **Add N new requests**.
+Nothing is deleted: an endpoint the spec renamed shows up as new, and the old request stays.
+Pick **A new collection** to import the whole spec separately instead.
+
 ## 3. Keep working
 
 Everything is where you expect it: the sidebar with Collections, Environments and History, request tabs,

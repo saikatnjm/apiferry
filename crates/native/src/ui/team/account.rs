@@ -20,6 +20,10 @@ pub fn show(ctx: &egui::Context, st: &State, d: &mut AccountDlg, todo: &mut Vec<
                 ui,
                 "Your account was set up for you with a temporary password. Choose your own to continue.",
             );
+            section(ui, "Your name (optional)");
+            ui.add(egui::TextEdit::singleline(&mut d.name).hint_text("Your name").desired_width(320.0));
+            hint(ui, "Teammates see it on what you save and post. Change it any time in Account.");
+            section(ui, "Password");
             password(ui, d, true, todo);
             ui.add_space(8.0);
             if ui::link(ui, "Sign out instead").clicked() {

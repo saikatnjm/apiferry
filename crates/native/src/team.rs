@@ -1725,6 +1725,11 @@ pub fn change_password(st: &mut State) {
                 if let Some(me) = st.me.as_mut() {
                     me.must_change = false;
                 }
+                // first sign-in: the name typed beside the new password, if it changed
+                let named = account(st).map(|a| a.name.trim().to_string()).unwrap_or_default();
+                if forced && !named.is_empty() && st.me.as_ref().is_some_and(|m| m.user.name != named) {
+                    save_name(st);
+                }
                 st.toast("Password changed");
                 if forced {
                     st.team.dialog = None;

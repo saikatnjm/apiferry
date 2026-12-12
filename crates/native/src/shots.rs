@@ -27,6 +27,10 @@ fn clear(st: &mut State) {
     st.modal = None;
     st.console_open = false;
     st.team.dialog = None;
+    if let Some(me) = st.me.as_mut() {
+        me.must_change = false;
+    }
+    st.update = crate::update::Update::None;
 }
 
 /// Server admin with sample people (long names, so a squeezed column shows).
@@ -126,6 +130,12 @@ impl Shots {
             }),
             Step::Set("03-update", |st| st.update = crate::update::Update::Available("0.2.6".into())),
             Step::Set("27-server-admin", admin),
+            Step::Set("28-first-signin", |st| {
+                clear(st);
+                if let Some(me) = st.me.as_mut() {
+                    me.must_change = true; // the bell opens "Choose your own password"
+                }
+            }),
             Step::Set("27b-admin-requests", |st| {
                 admin(st);
                 if let Some(crate::team::Dialog::Admin(a)) = st.team.dialog.as_mut() {

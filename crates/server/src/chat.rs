@@ -70,7 +70,7 @@ pub async fn chat(State(st): S, AuthUser(u): AuthUser, m: Method, Path(path): Pa
 
 pub const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS chat_channels(
-       id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+       id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL DEFAULT '', team_id TEXT NOT NULL DEFAULT '',
        name TEXT NOT NULL, dm TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0,
        created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS chat_channels_by_ws ON chat_channels(workspace_id);
@@ -85,6 +85,86 @@ pub const SCHEMA: &str = "
        channel_id TEXT NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
        last_read INTEGER NOT NULL, PRIMARY KEY(channel_id, user_id));";
+
+/// Chat used to live in each workspace (and went with it). Now a team's channels are shared by all
+/// its workspaces and a direct message is one per pair of people. Rebuilds the table once, without
+/// the workspace cascade; every message is kept (`db::open` saves a copy of the database first).
+pub fn to_team_chat(c: &Connection) -> rusqlite::Result<()> {
+    let before: i64 = c.query_row("SELECT COUNT(*) FROM chat_messages", [], |r| r.get(0))?;
+    // the old table is dropped: its messages must not go with it
+    c.execute_batch("PRAGMA foreign_keys=OFF;")?;
+    let done = c.execute_batch(
+        "BEGIN;
+         CREATE TABLE chat_channels_new(
+            id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL DEFAULT '', team_id TEXT NOT NULL DEFAULT '',
+            name TEXT NOT NULL, dm TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0,
+            created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+         INSERT INTO chat_channels_new(id,workspace_id,team_id,name,dm,archived,created_by,created_at)
+           SELECT ch.id, ch.workspace_id,
+                  CASE WHEN ch.dm='' THEN COALESCE((SELECT w.team_id FROM workspaces w WHERE w.id=ch.workspace_id),'') ELSE '' END,
+                  ch.name, ch.dm, ch.archived, ch.created_by, ch.created_at
+           FROM chat_channels ch;
+         DROP TABLE chat_channels;
+         ALTER TABLE chat_channels_new RENAME TO chat_channels;
+         CREATE INDEX IF NOT EXISTS chat_channels_by_ws ON chat_channels(workspace_id);
+         COMMIT;",
+    );
+    if done.is_err() {
+        let _ = c.execute_batch("ROLLBACK;");
+    }
+    c.execute_batch("PRAGMA foreign_keys=ON;")?;
+    done?;
+    let after: i64 = c.query_row("SELECT COUNT(*) FROM chat_messages", [], |r| r.get(0))?;
+    let orphans: i64 = c.query_row("SELECT COUNT(*) FROM chat_messages WHERE channel_id NOT IN (SELECT id FROM chat_channels)", [], |r| r.get(0))?;
+    if after != before || orphans > 0 {
+        return Err(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+            Some(format!("chat change check failed ({before} messages before, {after} after, {orphans} without a channel)")),
+        ));
+    }
+    Ok(())
+}
+
+/// One channel per name in a team, one direct message per pair: fold duplicates (left by
+/// per-workspace chat) into the oldest, moving their messages and read markers. Cheap when there
+/// is nothing to fold (runs at start-up).
+pub fn merge(c: &Connection) -> rusqlite::Result<()> {
+    let groups: Vec<Vec<String>> = {
+        let mut q = c.prepare(
+            "SELECT group_concat(id, ' ') FROM (SELECT id, dm, team_id, name FROM chat_channels ORDER BY created_at, id)
+             WHERE dm<>'' OR team_id<>'' GROUP BY CASE WHEN dm<>'' THEN 'dm' || dm ELSE 'team' || team_id || '#' || name END HAVING COUNT(*) > 1",
+        )?;
+        let rows = q.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|r| r.map(|s| s.split(' ').map(String::from).collect())).collect::<rusqlite::Result<_>>()?
+    };
+    for ids in groups {
+        let keep = &ids[0];
+        for gone in &ids[1..] {
+            c.execute("UPDATE chat_messages SET channel_id=?1 WHERE channel_id=?2", params![keep, gone])?;
+            c.execute(
+                "INSERT INTO chat_reads(channel_id,user_id,last_read) SELECT ?1,user_id,last_read FROM chat_reads WHERE channel_id=?2 AND true
+                 ON CONFLICT(channel_id,user_id) DO UPDATE SET last_read=MAX(last_read, excluded.last_read)",
+                params![keep, gone],
+            )?;
+            // still in use anywhere: stays open
+            c.execute("UPDATE chat_channels SET archived=MIN(archived,(SELECT archived FROM chat_channels WHERE id=?2)) WHERE id=?1", params![keep, gone])?;
+            c.execute("DELETE FROM chat_channels WHERE id=?1", [gone])?;
+        }
+    }
+    forget_gone(c)
+}
+
+/// A team or personal workspace was deleted: its channels (and their messages) go too. Direct
+/// messages stay with their people.
+pub fn forget_gone(c: &Connection) -> rusqlite::Result<()> {
+    c.execute(
+        "DELETE FROM chat_channels WHERE dm='' AND (
+            (team_id<>'' AND team_id NOT IN (SELECT id FROM teams)) OR
+            (team_id='' AND workspace_id NOT IN (SELECT id FROM workspaces)))",
+        [],
+    )?;
+    Ok(())
+}
 
 const MAX_BODY: usize = 4000;
 const PAGE: i64 = 50;
@@ -102,25 +182,91 @@ fn dm_members(dm: &str) -> Vec<String> {
 }
 
 /// A channel the user may see: (workspace, direct message people). "Not found" otherwise.
-fn channel_for(st: &AppState, id: &str, u: &User) -> Result<(String, Vec<String>, bool), ApiError> {
-    let row: Option<(String, String, bool)> =
-        st.conn().query_row("SELECT workspace_id,dm,archived FROM chat_channels WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
-    let (wid, dm, archived) = row.ok_or_else(ApiError::not_found)?;
-    role(st, &wid, u)?;
-    let to = dm_members(&dm);
-    if !to.is_empty() && !to.contains(&u.id) {
-        return Err(ApiError::not_found());
-    }
-    Ok((wid, to, archived))
+/// Where a channel belongs. A team's channels are the same in all its workspaces; a direct message
+/// is its two people's, wherever they are; a personal workspace (no team) has its own channels.
+struct Scope {
+    /// The workspace it was started in (only meaningful for a personal workspace's channel).
+    wid: String,
+    team: String,
+    /// A direct message's two people.
+    to: Vec<String>,
+    archived: bool,
 }
 
-fn emit(st: &AppState, wid: &str, to: Vec<String>, channel_id: &str, channel: Option<ChatChannel>, message: Option<ChatMessage>, deleted: i64) {
-    st.emit(Event::Chat { workspace_id: wid.into(), to, channel_id: channel_id.into(), channel, message, deleted });
+/// A channel the user may see. "Not found" otherwise.
+fn channel_for(st: &AppState, id: &str, u: &User) -> Result<Scope, ApiError> {
+    let row: Option<(String, String, String, bool)> = st
+        .conn()
+        .query_row("SELECT workspace_id,team_id,dm,archived FROM chat_channels WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .optional()?;
+    let (wid, team, dm, archived) = row.ok_or_else(ApiError::not_found)?;
+    let to = dm_members(&dm);
+    if !to.is_empty() {
+        if !to.contains(&u.id) {
+            return Err(ApiError::not_found());
+        }
+    } else if !team.is_empty() {
+        if db::team_role(&st.conn(), &team, &u.id)?.is_none() {
+            return Err(ApiError::not_found());
+        }
+    } else {
+        role(st, &wid, u)?;
+    }
+    Ok(Scope { wid, team, to, archived })
+}
+
+/// May `u` rename, archive, or delete others' messages in this channel? (Team owners and admins
+/// for a team's channels; the workspace's managers for a personal workspace's; nobody in a DM.)
+fn manages(st: &AppState, s: &Scope, u: &User) -> Result<bool, ApiError> {
+    Ok(if !s.to.is_empty() {
+        false
+    } else if !s.team.is_empty() {
+        db::team_role(&st.conn(), &s.team, &u.id)?.is_some_and(|r| r.can_manage())
+    } else {
+        role(st, &s.wid, u)?.can_manage()
+    })
+}
+
+/// Everyone who shares a team with `me` (me included), by name: who I can message directly.
+fn teammates(c: &Connection, me: &str) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut q = c.prepare(
+        "SELECT DISTINCT u.id, u.name FROM team_members a JOIN team_members b ON b.team_id=a.team_id
+         JOIN users u ON u.id=b.user_id WHERE a.user_id=?1 ORDER BY u.name COLLATE NOCASE",
+    )?;
+    let rows = q.query_map([me], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+/// The team a workspace belongs to ("" for a personal one).
+fn team_of(c: &Connection, wid: &str) -> rusqlite::Result<String> {
+    Ok(db::workspace_place(c, wid)?.and_then(|p| p.0).unwrap_or_default())
+}
+
+/// Is the name taken by another channel in the same place?
+fn taken(c: &Connection, team: &str, wid: &str, name: &str, except: &str) -> rusqlite::Result<bool> {
+    let n: i64 = c.query_row(
+        "SELECT COUNT(*) FROM chat_channels WHERE dm='' AND name=?3 AND id<>?4 AND (CASE WHEN ?1<>'' THEN team_id=?1 ELSE team_id='' AND workspace_id=?2 END)",
+        params![team, wid, name, except],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
+fn emit(st: &AppState, s: &Scope, channel_id: &str, channel: Option<ChatChannel>, message: Option<ChatMessage>, deleted: i64) {
+    st.emit(Event::Chat {
+        workspace_id: s.wid.clone(),
+        team_id: s.team.clone(),
+        to: s.to.clone(),
+        channel_id: channel_id.into(),
+        channel,
+        message,
+        deleted,
+    });
 }
 
 const CHANNEL_COLS: &str = "ch.id,ch.workspace_id,ch.name,ch.dm,ch.archived,
     COALESCE((SELECT MAX(id) FROM chat_messages WHERE channel_id=ch.id),0),
-    COALESCE((SELECT last_read FROM chat_reads WHERE channel_id=ch.id AND user_id=?1),0)";
+    COALESCE((SELECT last_read FROM chat_reads WHERE channel_id=ch.id AND user_id=?1),0), ch.team_id";
 
 fn channel_row(r: &rusqlite::Row) -> rusqlite::Result<ChatChannel> {
     Ok(ChatChannel {
@@ -131,6 +277,7 @@ fn channel_row(r: &rusqlite::Row) -> rusqlite::Result<ChatChannel> {
         archived: r.get(4)?,
         last_id: r.get(5)?,
         last_read: r.get(6)?,
+        team_id: r.get(7)?,
         unread: 0,
         mentions: 0,
     })
@@ -152,23 +299,37 @@ fn channel(c: &Connection, id: &str, me: &str) -> rusqlite::Result<ChatChannel> 
     c.query_row(&format!("SELECT {CHANNEL_COLS} FROM chat_channels ch WHERE ch.id=?2"), params![me, id], channel_row)
 }
 
-/// The workspace's channels and the user's direct messages, with unread counts; the people
-/// to talk to. Makes `#general` the first time.
+/// The team's channels (the same in all its workspaces) and all the user's direct messages (one per
+/// pair of people), with unread counts; the people to talk to. Makes `#general` the first time.
 fn list(st: &AppState, u: &User, wid: &str) -> Result<Value, ApiError> {
     role(st, wid, u)?;
     let c = st.conn();
-    let any: i64 = c.query_row("SELECT COUNT(*) FROM chat_channels WHERE workspace_id=?1 AND dm=''", [wid], |r| r.get(0))?;
+    let team = team_of(&c, wid)?;
+    let any: i64 = c.query_row(
+        "SELECT COUNT(*) FROM chat_channels WHERE dm='' AND (CASE WHEN ?1<>'' THEN team_id=?1 ELSE team_id='' AND workspace_id=?2 END)",
+        params![team, wid],
+        |r| r.get(0),
+    )?;
     if any == 0 {
-        c.execute("INSERT INTO chat_channels(id,workspace_id,name,created_by,created_at) VALUES(?1,?2,'general',?3,?4)", params![new_id(), wid, u.id, now()])?;
+        c.execute(
+            "INSERT INTO chat_channels(id,workspace_id,team_id,name,created_by,created_at) VALUES(?1,?2,?3,'general',?4,?5)",
+            params![new_id(), wid, team, u.id, now()],
+        )?;
     }
     let mut q = c.prepare(&format!(
-        "SELECT {CHANNEL_COLS} FROM chat_channels ch WHERE ch.workspace_id=?2 AND (ch.dm='' OR instr(ch.dm, ?3) > 0) ORDER BY ch.dm<>'', ch.name"
+        "SELECT {CHANNEL_COLS} FROM chat_channels ch
+         WHERE (ch.dm='' AND (CASE WHEN ?4<>'' THEN ch.team_id=?4 ELSE ch.team_id='' AND ch.workspace_id=?2 END))
+            OR instr(ch.dm, ?3) > 0
+         ORDER BY ch.dm<>'', ch.name"
     ))?;
-    let mut list = q.query_map(params![u.id, wid, format!(",{},", u.id)], channel_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut list = q.query_map(params![u.id, wid, format!(",{},", u.id), team], channel_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
     for ch in list.iter_mut() {
         counts(&c, ch, &u.id)?;
+        // shown in this workspace's chat, whichever workspace it was started in
+        ch.workspace_id = wid.to_string();
     }
-    let people: Vec<Value> = db::workspace_members(&c, wid)?.into_iter().map(|m| json!({ "id": m.user_id, "name": m.name })).collect();
+    // people to message: everyone who shares a team with me, from any workspace
+    let people: Vec<Value> = teammates(&c, &u.id)?.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
     Ok(json!({ "channels": list, "people": people }))
 }
 
@@ -184,11 +345,25 @@ fn unread(st: &AppState, u: &User) -> Result<HashMap<String, [i64; 2]>, ApiError
     if all.is_empty() {
         return Ok(out);
     }
-    let mine: std::collections::HashSet<String> = db::workspaces_of(&c, &u.id)?.into_iter().map(|w| w.id).collect();
-    for mut ch in all.into_iter().filter(|ch| mine.contains(&ch.workspace_id)) {
+    let mine = db::workspaces_of(&c, &u.id)?;
+    for mut ch in all {
+        // the workspaces it shows in: all of mine for a direct message, the team's for its channels
+        let places: Vec<&str> = if !ch.members.is_empty() {
+            mine.iter().map(|w| w.id.as_str()).collect()
+        } else if !ch.team_id.is_empty() {
+            mine.iter().filter(|w| w.team_id.as_deref() == Some(ch.team_id.as_str())).map(|w| w.id.as_str()).collect()
+        } else {
+            mine.iter().filter(|w| w.id == ch.workspace_id).map(|w| w.id.as_str()).collect()
+        };
+        if places.is_empty() {
+            continue;
+        }
         counts(&c, &mut ch, &u.id)?;
-        if ch.unread > 0 {
-            let e = out.entry(ch.workspace_id).or_default();
+        if ch.unread == 0 {
+            continue;
+        }
+        for w in places {
+            let e = out.entry(w.to_string()).or_default();
             e[0] += ch.unread;
             e[1] += ch.mentions;
         }
@@ -204,18 +379,20 @@ fn clean_name(name: &str) -> Result<String, ApiError> {
     Ok(n)
 }
 
-/// Make a channel `{name}` (editors and up), or open the direct message `{user_id}` with a
-/// teammate (anyone).
+/// Make a channel `{name}` for the team (editors and up), or open the direct message `{user_id}`
+/// with a teammate (anyone).
 fn create(st: &AppState, u: &User, wid: &str, b: &Value) -> Result<ChatChannel, ApiError> {
     let my = role(st, wid, u)?;
     let c = st.conn();
+    let team = team_of(&c, wid)?;
     let other = text(b, "user_id");
     if !other.is_empty() {
-        if other == u.id || db::role_in(&c, wid, &other)?.is_none() {
-            return Err(ApiError::bad("That person isn't in this workspace."));
+        if other == u.id || !teammates(&c, &u.id)?.iter().any(|(id, _)| *id == other) {
+            return Err(ApiError::bad("You can message people who share a team with you."));
         }
         let key = dm_key(&u.id, &other);
-        let found: Option<String> = c.query_row("SELECT id FROM chat_channels WHERE workspace_id=?1 AND dm=?2", params![wid, key], |r| r.get(0)).optional()?;
+        // one direct message per pair, wherever it was started
+        let found: Option<String> = c.query_row("SELECT id FROM chat_channels WHERE dm=?1 ORDER BY created_at LIMIT 1", [&key], |r| r.get(0)).optional()?;
         let id = match found {
             Some(id) => id,
             None => {
@@ -224,38 +401,42 @@ fn create(st: &AppState, u: &User, wid: &str, b: &Value) -> Result<ChatChannel, 
                 id
             }
         };
-        return Ok(channel(&c, &id, &u.id)?);
+        let mut ch = channel(&c, &id, &u.id)?;
+        counts(&c, &mut ch, &u.id)?;
+        ch.workspace_id = wid.to_string();
+        return Ok(ch);
     }
     if !my.can_edit() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Viewers can chat, but only editors can make channels."));
     }
     let name = clean_name(&text(b, "name"))?;
-    let taken: i64 = c.query_row("SELECT COUNT(*) FROM chat_channels WHERE workspace_id=?1 AND dm='' AND name=?2", params![wid, name], |r| r.get(0))?;
-    if taken > 0 {
+    if taken(&c, &team, wid, &name, "")? {
         return Err(ApiError::new(StatusCode::CONFLICT, format!("There is already a #{name}.")));
     }
     let id = new_id();
-    c.execute("INSERT INTO chat_channels(id,workspace_id,name,created_by,created_at) VALUES(?1,?2,?3,?4,?5)", params![id, wid, name, u.id, now()])?;
+    c.execute(
+        "INSERT INTO chat_channels(id,workspace_id,team_id,name,created_by,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
+        params![id, wid, team, name, u.id, now()],
+    )?;
     let ch = channel(&c, &id, &u.id)?;
     drop(c);
-    emit(st, wid, vec![], &id, Some(ch.clone()), None, 0);
+    emit(st, &Scope { wid: wid.to_string(), team, to: vec![], archived: false }, &id, Some(ch.clone()), None, 0);
     Ok(ch)
 }
 
 /// Rename `{name}` or archive `{archived}` a channel: whoever made it, or the workspace's
 /// admins. `#general` stays.
 fn update(st: &AppState, u: &User, id: &str, b: &Value) -> Result<ChatChannel, ApiError> {
-    let (wid, to, _) = channel_for(st, id, u)?;
-    let my = role(st, &wid, u)?;
+    let s = channel_for(st, id, u)?;
+    let manage = manages(st, &s, u)?;
     let c = st.conn();
     let (name, by): (String, String) = c.query_row("SELECT name,created_by FROM chat_channels WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    if !to.is_empty() || name == "general" || (by != u.id && !my.can_manage()) {
+    if !s.to.is_empty() || name == "general" || (by != u.id && !manage) {
         return Err(ApiError::forbidden());
     }
     if let Some(n) = b.get("name").and_then(Value::as_str) {
         let n = clean_name(n)?;
-        let taken: i64 = c.query_row("SELECT COUNT(*) FROM chat_channels WHERE workspace_id=?1 AND dm='' AND name=?2 AND id<>?3", params![wid, n, id], |r| r.get(0))?;
-        if taken > 0 {
+        if taken(&c, &s.team, &s.wid, &n, id)? {
             return Err(ApiError::new(StatusCode::CONFLICT, format!("There is already a #{n}.")));
         }
         c.execute("UPDATE chat_channels SET name=?2 WHERE id=?1", params![id, n])?;
@@ -265,7 +446,7 @@ fn update(st: &AppState, u: &User, id: &str, b: &Value) -> Result<ChatChannel, A
     }
     let ch = channel(&c, id, &u.id)?;
     drop(c);
-    emit(st, &wid, vec![], id, Some(ch.clone()), None, 0);
+    emit(st, &s, id, Some(ch.clone()), None, 0);
     Ok(ch)
 }
 
@@ -307,22 +488,48 @@ fn clean_body(b: &str, card: bool) -> Result<String, ApiError> {
     Ok(b.to_string())
 }
 
-/// What a card shows, read from the workspace (so it can't point elsewhere).
-fn card(c: &Connection, wid: &str, r: &Value) -> Result<ChatCard, ApiError> {
+/// What a card shows, read from the database (so it can't point anywhere the readers can't go): in a
+/// team channel, a workspace of that team; in a direct message, one both people can open; in a
+/// personal workspace's channel, that workspace. The sender must be able to open it too.
+fn card(c: &Connection, s: &Scope, me: &str, r: &Value) -> Result<ChatCard, ApiError> {
     let gone = || ApiError::bad("That is no longer in this workspace.");
+    let ok = |w: &str| -> Result<bool, ApiError> {
+        if db::role_in(c, w, me)?.is_none() {
+            return Ok(false);
+        }
+        if !s.to.is_empty() {
+            for p in &s.to {
+                if db::role_in(c, w, p)?.is_none() {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+        if !s.team.is_empty() {
+            return Ok(team_of(c, w)? == s.team);
+        }
+        Ok(w == s.wid)
+    };
     let rid = text(r, "id");
     let (kind, name, method) = match text(r, "kind").as_str() {
         "collection" => {
-            let col = db::get_collection(c, &rid)?.filter(|x| x.workspace_id == wid).ok_or_else(gone)?;
+            let col = db::get_collection(c, &rid)?.ok_or_else(gone)?;
+            if !ok(&col.workspace_id)? {
+                return Err(gone());
+            }
             ("collection", col.name, String::new())
         }
         "environment" => {
-            let e = db::get_env(c, &rid)?.filter(|x| x.workspace_id == wid).ok_or_else(gone)?;
+            let e = db::get_env(c, &rid)?.ok_or_else(gone)?;
+            if !ok(&e.workspace_id)? {
+                return Err(gone());
+            }
             ("environment", e.name, String::new())
         }
         _ => {
             let it = db::get_item(c, &rid)?.ok_or_else(gone)?;
-            if db::get_collection(c, &it.collection_id)?.is_none_or(|col| col.workspace_id != wid) {
+            let col = db::get_collection(c, &it.collection_id)?.ok_or_else(gone)?;
+            if !ok(&col.workspace_id)? {
                 return Err(gone());
             }
             match it.data {
@@ -345,11 +552,11 @@ fn too_fast(st: &AppState, user_id: &str) -> bool {
     e.0 > RATE
 }
 
-/// A new message `{body, card?: {kind, id}, mentions?: [user ids]}` (only people in the
-/// workspace count as mentioned).
+/// A new message `{body, card?: {kind, id}, mentions?: [user ids]}` (only people who can read the
+/// channel count as mentioned).
 fn post(st: &AppState, u: &User, id: &str, b: &Value) -> Result<ChatMessage, ApiError> {
-    let (wid, to, archived) = channel_for(st, id, u)?;
-    if archived {
+    let sc = channel_for(st, id, u)?;
+    if sc.archived {
         return Err(ApiError::bad("This channel is archived."));
     }
     let card_ref = b.get("card").filter(|c| c.is_object());
@@ -359,11 +566,18 @@ fn post(st: &AppState, u: &User, id: &str, b: &Value) -> Result<ChatMessage, Api
     }
     let msg = {
         let c = st.conn();
-        let card = card_ref.map(|r| card(&c, &wid, r)).transpose()?;
+        let card = card_ref.map(|r| card(&c, &sc, &u.id, r)).transpose()?;
         let mut mentions: Vec<String> = vec![];
         let picked = b.get("mentions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         for m in picked.iter().filter_map(Value::as_str).take(20) {
-            if m != u.id && !mentions.iter().any(|x| x == m) && db::role_in(&c, &wid, m)?.is_some() {
+            let here = if !sc.to.is_empty() {
+                sc.to.iter().any(|x| x == m)
+            } else if !sc.team.is_empty() {
+                db::team_role(&c, &sc.team, m)?.is_some()
+            } else {
+                db::role_in(&c, &sc.wid, m)?.is_some()
+            };
+            if m != u.id && !mentions.iter().any(|x| x == m) && here {
                 mentions.push(m.to_string());
             }
         }
@@ -379,20 +593,20 @@ fn post(st: &AppState, u: &User, id: &str, b: &Value) -> Result<ChatMessage, Api
         mark(&c, id, &u.id, m.id)?;
         m
     };
-    emit(st, &wid, to, id, None, Some(msg.clone()), 0);
+    emit(st, &sc, id, None, Some(msg.clone()), 0);
     Ok(msg)
 }
 
-fn owner(st: &AppState, id: i64, u: &User) -> Result<(ChatMessage, String, Vec<String>, Role), ApiError> {
+fn owner(st: &AppState, id: i64, u: &User) -> Result<(ChatMessage, Scope, bool), ApiError> {
     let m = st.conn().query_row(&format!("SELECT {MSG_COLS} FROM chat_messages WHERE id=?1"), [id], msg_row).optional()?.ok_or_else(ApiError::not_found)?;
-    let (wid, to, _) = channel_for(st, &m.channel_id, u)?;
-    let r = role(st, &wid, u)?;
-    Ok((m, wid, to, r))
+    let s = channel_for(st, &m.channel_id, u)?;
+    let manage = manages(st, &s, u)?;
+    Ok((m, s, manage))
 }
 
 /// Change your own message `{body}`.
 fn edit(st: &AppState, u: &User, id: i64, b: &Value) -> Result<ChatMessage, ApiError> {
-    let (mut m, wid, to, _) = owner(st, id, u)?;
+    let (mut m, s, _) = owner(st, id, u)?;
     if m.user_id != u.id {
         return Err(ApiError::forbidden());
     }
@@ -400,18 +614,18 @@ fn edit(st: &AppState, u: &User, id: i64, b: &Value) -> Result<ChatMessage, ApiE
     m.edited_at = now();
     st.conn().execute("UPDATE chat_messages SET body=?2, edited_at=?3 WHERE id=?1", params![id, m.body, m.edited_at])?;
     let cid = m.channel_id.clone();
-    emit(st, &wid, to, &cid, None, Some(m.clone()), 0);
+    emit(st, &s, &cid, None, Some(m.clone()), 0);
     Ok(m)
 }
 
-/// Delete your own message, or anyone's in a channel if you manage the workspace.
+/// Delete your own message, or anyone's in a channel if you manage the team (or the personal workspace).
 fn delete(st: &AppState, u: &User, id: i64) -> Result<Value, ApiError> {
-    let (m, wid, to, r) = owner(st, id, u)?;
-    if m.user_id != u.id && !(r.can_manage() && to.is_empty()) {
+    let (m, s, manage) = owner(st, id, u)?;
+    if m.user_id != u.id && !manage {
         return Err(ApiError::forbidden());
     }
     st.conn().execute("DELETE FROM chat_messages WHERE id=?1", [id])?;
-    emit(st, &wid, to, &m.channel_id, None, None, id);
+    emit(st, &s, &m.channel_id, None, None, id);
     Ok(json!({ "ok": true }))
 }
 

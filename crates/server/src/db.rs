@@ -143,20 +143,18 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
     if has_column(&c, "teams", "personal")? {
         // One consistent copy of the old data, kept next to the database, before it changes shape.
         let backup = format!("{path}.before-workspaces");
-        if path != ":memory:" && !std::path::Path::new(&backup).exists() {
-            // Under another name until it is whole: a copy cut short (full disk, power loss)
-            // must never pass for the backup on the next start.
-            let partial = format!("{backup}.partial");
-            let _ = std::fs::remove_file(&partial);
-            c.execute("VACUUM INTO ?1", [&partial])?;
-            std::fs::rename(&partial, &backup).map_err(|e| {
-                rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN), Some(format!("can't keep a copy of the old data at {backup}: {e}")))
-            })?;
-        }
+        keep_copy(&c, path, &backup)?;
         teams_to_workspaces(&mut c)?;
     }
     c.execute_batch(SCHEMA)?;
     c.execute_batch(crate::chat::SCHEMA)?;
+    if !has_column(&c, "chat_channels", "team_id")? {
+        // chat moves from workspaces to teams: one consistent copy of the old data first
+        keep_copy(&c, path, &format!("{path}.before-team-chat"))?;
+        crate::chat::to_team_chat(&c)?;
+    }
+    c.execute_batch("CREATE INDEX IF NOT EXISTS chat_channels_by_team ON chat_channels(team_id);")?;
+    crate::chat::merge(&c)?;
     c.execute_batch(crate::reset::SCHEMA)?;
     if !has_column(&c, "users", "must_change")? {
         c.execute_batch("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0;")?;
@@ -170,6 +168,21 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
         c.execute_batch("ALTER TABLE share_links ADD COLUMN environment_id TEXT;")?;
     }
     Ok(c)
+}
+
+/// Save a whole copy of the database at `backup` before it changes shape (once: an existing copy is kept).
+fn keep_copy(c: &Connection, path: &str, backup: &str) -> rusqlite::Result<()> {
+    if path == ":memory:" || std::path::Path::new(backup).exists() {
+        return Ok(());
+    }
+    // Under another name until it is whole: a copy cut short (full disk, power loss)
+    // must never pass for the backup on the next start.
+    let partial = format!("{backup}.partial");
+    let _ = std::fs::remove_file(&partial);
+    c.execute("VACUUM INTO ?1", [&partial])?;
+    std::fs::rename(&partial, backup).map_err(|e| {
+        rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN), Some(format!("can't keep a copy of the old data at {backup}: {e}")))
+    })
 }
 
 fn has_column(c: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {

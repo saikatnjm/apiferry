@@ -567,6 +567,9 @@ pub enum Event {
     /// (`message`), or a message deleted (`deleted`). `to`: only these people (a direct message).
     Chat {
         workspace_id: String,
+        /// A team's channel: everyone in the team hears it.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        team_id: String,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         to: Vec<String>,
         channel_id: String,
@@ -578,7 +581,7 @@ pub enum Event {
     },
 }
 
-/// A chat channel of a workspace, or a direct message between two of its people.
+/// A chat channel of a team (shared by its workspaces) or a personal workspace, or a direct message between two people.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChatChannel {
@@ -594,6 +597,10 @@ pub struct ChatChannel {
     pub last_read: i64,
     pub unread: i64,
     pub mentions: i64,
+    /// A team's channel (the same in all its workspaces); empty for a direct message or a personal
+    /// workspace's channel.
+    #[serde(default)]
+    pub team_id: String,
 }
 
 /// A request, folder, collection or environment attached to a chat message.

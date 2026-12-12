@@ -11,6 +11,7 @@ pub mod header;
 mod headless;
 pub mod htmlview;
 pub mod import;
+pub mod import_merge;
 pub mod markdown;
 pub mod modals;
 pub mod notice;

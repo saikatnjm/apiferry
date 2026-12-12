@@ -646,6 +646,7 @@ pub async fn admin_delete_user(State(st): S, AuthUser(u): AuthUser, Path(id): Pa
         [id.clone()],
     )?;
     tx.execute("DELETE FROM users WHERE id=?", [id.clone()])?;
+    crate::chat::forget_gone(&tx)?;
     tx.commit()?;
     drop(c);
     st.audit(&u, "user.delete", crate::audit::label(&gone));
@@ -725,6 +726,7 @@ pub async fn delete_team(State(st): S, AuthUser(u): AuthUser, Path(tid): Path<St
         let name = db::team_name(&c, &tid)?.ok_or_else(ApiError::not_found)?;
         let ids = db::team_user_ids(&c, &tid)?;
         c.execute("DELETE FROM teams WHERE id=?", [tid.clone()])?;
+        crate::chat::forget_gone(&c)?;
         st.audit(&u, "team.delete", format!("\"{name}\" and its workspaces"));
         ids
     };
@@ -994,6 +996,7 @@ pub async fn delete_workspace(State(st): S, AuthUser(u): AuthUser, Path(wid): Pa
         let ids = db::access_ids(&c, &wid)?;
         let name: String = c.query_row("SELECT name FROM workspaces WHERE id=?", [wid.clone()], |r| r.get(0))?;
         c.execute("DELETE FROM workspaces WHERE id=?", [wid.clone()])?;
+        crate::chat::forget_gone(&c)?;
         st.audit(&u, "workspace.delete", format!("\"{name}\""));
         ids
     };

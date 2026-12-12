@@ -9,7 +9,8 @@ use crate::state::{Modal, State};
 use crate::theme::{self, p};
 use crate::ui;
 use crate::ui::filepick::{self, FilePick, Purpose};
-use apiferry_core::import::ImportResult;
+use crate::ui::import_merge::{self, Dest, Plan};
+use apiferry_core::import::{ImportResult, ImportedCollection};
 use eframe::egui::{self, RichText, Ui};
 use serde_json::{json, Value};
 
@@ -78,6 +79,43 @@ pub struct ImportDlg {
     pub busy: bool,
     /// Bumped on every read, so a late answer for older input is dropped.
     run: u64,
+    /// One collection read (an OpenAPI spec, say): it can go into an existing collection.
+    pub spec: Option<ImportedCollection>,
+    /// Where each request goes in the chosen collection (import_merge).
+    pub plan: Option<Plan>,
+}
+
+/// The preview, and the collection itself when there is exactly one (to add to an existing one).
+type Read = (Preview, Option<ImportedCollection>);
+
+fn read_of(mut r: ImportResult) -> Read {
+    let pv = Preview::of(&r);
+    let one = (r.collections.len() == 1 && r.environments.is_empty()).then(|| r.collections.remove(0));
+    (pv, one)
+}
+
+/// A read arrived: show it, and plan it into the collection that already has most of it.
+fn got(st: &mut State, run: u64, res: Result<Read, String>) {
+    let (cols, items) = (st.collections.clone(), &st.items);
+    let Some(d) = st.extras.import.as_deref_mut().filter(|d| d.run == run) else {
+        return;
+    };
+    d.busy = false;
+    match res {
+        Ok((pv, spec)) => {
+            d.plan = spec
+                .as_ref()
+                .filter(|_| !cols.is_empty())
+                .map(|c| import_merge::plan(c, import_merge::best_collection(c, &cols, items), items));
+            d.spec = spec;
+            d.preview = Some(Ok(pv));
+        }
+        Err(e) => {
+            d.spec = None;
+            d.plan = None;
+            d.preview = Some(Err(e));
+        }
+    }
 }
 
 /// Open the dialog.
@@ -155,12 +193,19 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
         Source::Link => link_page(ui, &mut d, &mut act),
     }
     ui.add_space(8.0);
+    let merging = d.plan.as_ref().is_some_and(|p| p.target.is_some());
     let dups = match &d.preview {
-        Some(Ok(pv)) => already_here(pv, st),
+        Some(Ok(pv)) if !merging => already_here(pv, st),
         _ => vec![],
     };
     preview(ui, &d, &dups);
-    let ready = matches!(&d.preview, Some(Ok(p)) if !p.is_empty()) && !d.busy;
+    if d.plan.is_some() {
+        ui.add_space(8.0);
+        where_it_goes(ui, st, &mut d);
+    }
+    let merging = d.plan.as_ref().is_some_and(|p| p.target.is_some());
+    let picked = d.plan.as_ref().map(Plan::picked).unwrap_or(0);
+    let ready = matches!(&d.preview, Some(Ok(p)) if !p.is_empty()) && !d.busy && (!merging || picked > 0);
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         ui.label(
@@ -169,8 +214,21 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
                 .small(),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label = if dups.is_empty() { "Import" } else { "Import anyway" };
-            let w = if dups.is_empty() { 90.0 } else { 130.0 };
+            let label = if merging {
+                format!("Add {picked} new request{}", if picked == 1 { "" } else { "s" })
+            } else if dups.is_empty() {
+                "Import".to_string()
+            } else {
+                "Import anyway".to_string()
+            };
+            let label = label.as_str();
+            let w = if merging {
+                170.0
+            } else if dups.is_empty() {
+                90.0
+            } else {
+                130.0
+            };
             let r = ui.add_enabled_ui(ready, |ui| ui::accent_button(ui, label, w)).inner;
             if r.clicked() && ready {
                 act = Some(Act::Import);
@@ -187,7 +245,11 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
     match act {
         Some(Act::ReadText) => read_text(st),
         Some(Act::ReadLink) => read_link(st),
-        Some(Act::Import) if do_import(st) => {
+        Some(Act::Import) if merging && do_merge(st) => {
+            *close = true;
+            st.extras.import = None;
+        }
+        Some(Act::Import) if !merging && do_import(st) => {
             *close = true;
             st.extras.import = None;
         }
@@ -385,6 +447,228 @@ fn preview(ui: &mut Ui, d: &ImportDlg, dups: &[(String, &'static str)]) {
 }
 
 /// Read a file to import. Err: a message to show.
+/// "Where it goes": the collection (an existing one, or new), and for each of the spec's folders the
+/// folder its new requests go into; requests that are already there are listed, not touched.
+fn where_it_goes(ui: &mut Ui, st: &State, d: &mut ImportDlg) {
+    let (Some(spec), Some(plan)) = (d.spec.as_ref(), d.plan.as_mut()) else {
+        return;
+    };
+    let mut retarget: Option<Option<String>> = None;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Add to").color(p().text_weak));
+        let shown = plan
+            .target
+            .as_ref()
+            .and_then(|t| st.collections.iter().find(|c| &c.id == t))
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| format!("A new collection \"{}\"", spec.name));
+        egui::ComboBox::from_id_salt("import-into")
+            .selected_text(shown)
+            .width(260.0)
+            .show_ui(ui, |ui| {
+                for c in &st.collections {
+                    if ui.selectable_label(plan.target.as_ref() == Some(&c.id), &c.name).clicked() {
+                        retarget = Some(Some(c.id.clone()));
+                    }
+                }
+                if ui.selectable_label(plan.target.is_none(), "A new collection").clicked() {
+                    retarget = Some(None);
+                }
+            });
+    });
+    if let Some(t) = retarget {
+        *plan = import_merge::plan(spec, t, &st.items);
+    }
+    let Some(cid) = plan.target.clone() else {
+        ui.label(
+            RichText::new("Everything is imported as a new collection.")
+                .color(p().text_faint)
+                .small(),
+        );
+        return;
+    };
+    let (new, there) = (plan.picked(), plan.already());
+    ui.label(
+        RichText::new(format!(
+            "{new} new request{} to add · {there} already there (left as they are, so nothing your team changed is lost)",
+            if new == 1 { "" } else { "s" }
+        ))
+        .color(p().text_weak)
+        .small(),
+    );
+    let folders = import_merge::folders(&st.items, &cid);
+    egui::ScrollArea::vertical()
+        .id_salt("import-plan")
+        .max_height(260.0)
+        .show(ui, |ui| {
+            for (gi, g) in plan.groups.iter_mut().enumerate() {
+                if g.reqs.iter().all(|r| r.there.is_some()) {
+                    continue;
+                }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    let tag = if g.tag.is_empty() {
+                        "No folder in the spec"
+                    } else {
+                        g.tag.as_str()
+                    };
+                    ui.label(RichText::new(tag).strong().color(p().text));
+                    ui.label(RichText::new("goes into").color(p().text_faint).small());
+                    let label = match &g.dest {
+                        Dest::Folder(id) => folders.iter().find(|f| &f.0 == id).map(|f| f.1.clone()).unwrap_or_default(),
+                        Dest::NewFolder => format!("New folder \"{}\"", g.tag),
+                        Dest::Root => "The collection (no folder)".into(),
+                    };
+                    egui::ComboBox::from_id_salt(("import-dest", gi))
+                        .selected_text(label)
+                        .width(240.0)
+                        .show_ui(ui, |ui| {
+                            for (id, path) in &folders {
+                                if ui.selectable_label(g.dest == Dest::Folder(id.clone()), path).clicked() {
+                                    g.dest = Dest::Folder(id.clone());
+                                }
+                            }
+                            if !g.tag.is_empty()
+                                && ui
+                                    .selectable_label(g.dest == Dest::NewFolder, format!("New folder \"{}\"", g.tag))
+                                    .clicked()
+                            {
+                                g.dest = Dest::NewFolder;
+                            }
+                            if ui.selectable_label(g.dest == Dest::Root, "The collection (no folder)").clicked() {
+                                g.dest = Dest::Root;
+                            }
+                        });
+                });
+                for r in g.reqs.iter_mut().filter(|r| r.there.is_none()) {
+                    let (method, url) = match &r.data {
+                        apiferry_core::ItemData::Request(q) => (q.method.clone(), q.url.clone()),
+                        _ => Default::default(),
+                    };
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.checkbox(&mut r.pick, "");
+                        ui.label(RichText::new(&method).font(theme::mono(11.5)).color(theme::method_color(&method)));
+                        ui.label(RichText::new(short_url(&url)).font(theme::mono(11.5)).color(p().text));
+                        ui.label(RichText::new(&r.name).color(p().text_faint).small());
+                    });
+                }
+            }
+            if there > 0 {
+                ui.add_space(6.0);
+                egui::CollapsingHeader::new(RichText::new(format!("Already there ({there})")).color(p().text_weak))
+                    .id_salt("import-there")
+                    .show(ui, |ui| {
+                        for r in plan
+                            .groups
+                            .iter()
+                            .flat_map(|g| &g.reqs)
+                            .filter_map(|r| r.there.as_ref().map(|t| (r, t)))
+                        {
+                            ui.label(
+                                RichText::new(format!("{}   is in   {}", r.0.key, r.1))
+                                    .color(p().text_faint)
+                                    .small(),
+                            );
+                        }
+                    });
+            }
+        });
+}
+
+/// "{{baseUrl}}/orders/{id}" → "/orders/{id}": the part that tells requests apart.
+fn short_url(url: &str) -> &str {
+    match url.strip_prefix("{{").and_then(|u| u.find("}}").map(|i| &u[i + 2..])) {
+        Some(rest) if rest.starts_with('/') => rest,
+        _ => url,
+    }
+}
+
+/// One step of adding to an existing collection.
+enum Op {
+    /// Make a folder, then its requests inside it.
+    Folder(String, Vec<(String, apiferry_core::ItemData)>),
+    Request(Option<String>, String, Box<apiferry_core::ItemData>),
+}
+
+/// Add the ticked new requests to the chosen collection, one at a time (folders first). True when
+/// it started (the dialog closes).
+fn do_merge(st: &mut State) -> bool {
+    if !st.can_edit() {
+        st.error("You can view this workspace but not change it.");
+        return false;
+    }
+    let Some(plan) = st.extras.import.as_deref().and_then(|d| d.plan.clone()) else {
+        return false;
+    };
+    let Some(cid) = plan.target.clone() else { return false };
+    let mut ops = std::collections::VecDeque::new();
+    for g in plan.groups {
+        let reqs: Vec<_> = g
+            .reqs
+            .into_iter()
+            .filter(|r| r.pick && r.there.is_none())
+            .map(|r| (r.name, r.data))
+            .collect();
+        if reqs.is_empty() {
+            continue;
+        }
+        match g.dest {
+            Dest::NewFolder => ops.push_back(Op::Folder(g.tag, reqs)),
+            Dest::Folder(f) => ops.extend(reqs.into_iter().map(|(n, d)| Op::Request(Some(f.clone()), n, Box::new(d)))),
+            Dest::Root => ops.extend(reqs.into_iter().map(|(n, d)| Op::Request(None, n, Box::new(d)))),
+        }
+    }
+    let name = st
+        .collections
+        .iter()
+        .find(|c| c.id == cid)
+        .map(|c| c.name.clone())
+        .unwrap_or_default();
+    step(st, cid, name, ops, 0);
+    true
+}
+
+fn step(st: &mut State, cid: String, name: String, mut ops: std::collections::VecDeque<Op>, added: usize) {
+    let Some(op) = ops.pop_front() else {
+        st.toast(format!("Added {added} request{} to {name}", if added == 1 { "" } else { "s" }));
+        st.load_snapshot(false);
+        return;
+    };
+    let (body, reqs) = match op {
+        Op::Folder(tag, reqs) => (
+            json!({ "parent_id": null, "name": tag, "data": import_merge::new_folder() }),
+            Some(reqs),
+        ),
+        Op::Request(parent, n, data) => (json!({ "parent_id": parent, "name": n, "data": data }), None),
+    };
+    let path = format!("/collections/{cid}/items");
+    st.net
+        .call::<apiferry_core::Item>(Method::Post, &path, Some(body), move |st, res| match res {
+            Ok(item) => {
+                let added = match reqs {
+                    // the folder's requests go next, into it
+                    Some(reqs) => {
+                        for (n, d) in reqs.into_iter().rev() {
+                            ops.push_front(Op::Request(Some(item.id.clone()), n, Box::new(d)));
+                        }
+                        added
+                    }
+                    None => added + 1,
+                };
+                step(st, cid, name, ops, added);
+            }
+            Err(e) => {
+                st.error(format!(
+                    "Added {added} request{} to {name}, then stopped: {}",
+                    if added == 1 { "" } else { "s" },
+                    e.msg
+                ));
+                st.load_snapshot(false);
+            }
+        });
+}
+
 fn read_file(path: &std::path::Path) -> Result<String, String> {
     let size = std::fs::metadata(path).map_err(|e| format!("Couldn't read the file: {e}"))?.len();
     if size > MAX_BYTES {
@@ -402,13 +686,8 @@ fn read_text(st: &mut State) {
     d.preview = None;
     let (run, text) = (d.run, d.text.clone());
     st.net.exec(
-        move |_| apiferry_core::import::import_text(&text, None).map(|r| Preview::of(&r)),
-        move |st, res| {
-            if let Some(d) = st.extras.import.as_deref_mut().filter(|d| d.run == run) {
-                d.busy = false;
-                d.preview = Some(res);
-            }
-        },
+        move |_| apiferry_core::import::import_text(&text, None).map(read_of),
+        move |st, res| got(st, run, res),
     );
 }
 
@@ -423,14 +702,9 @@ fn read_link(st: &mut State) {
         async move {
             apiferry_core::import::remote::import_url(&url, insecure)
                 .await
-                .map(|r| Preview::of(&r.result))
+                .map(|r| read_of(r.result))
         },
-        move |st, res| {
-            if let Some(d) = st.extras.import.as_deref_mut().filter(|d| d.run == run) {
-                d.busy = false;
-                d.preview = Some(res);
-            }
-        },
+        move |st, res| got(st, run, res),
     );
 }
 
