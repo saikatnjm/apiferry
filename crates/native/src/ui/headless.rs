@@ -840,3 +840,55 @@ fn main_window_fits_at_every_size() {
     }
     assert!(bad.is_empty(), "main window problems:\n{}", bad.join("\n"));
 }
+
+/// The features of dependency `name` in Cargo.toml (its one line), after the section `section`.
+fn dep_features(toml: &str, section: &str, name: &str) -> Vec<String> {
+    let mut in_section = false;
+    for line in toml.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') {
+            in_section = line == section;
+            continue;
+        }
+        if !in_section || !line.starts_with(&format!("{name} ")) && !line.starts_with(&format!("{name}=")) {
+            continue;
+        }
+        // "features = [...]" (not the "default-features = false" before it)
+        let Some(at) = line.find("features = [") else { return vec![] };
+        let list = line[at + "features = [".len()..].split(']').next().unwrap_or("");
+        return list
+            .split(',')
+            .map(|f| f.trim().trim_matches('"').to_string())
+            .filter(|f| !f.is_empty())
+            .collect();
+    }
+    vec![]
+}
+
+/// Features the app can't do without. eframe and winit are built without their defaults, so
+/// a feature dropped by mistake fails nothing at build time; the user just loses it.
+#[test]
+fn needed_build_features_are_on() {
+    let toml = include_str!("../../Cargo.toml");
+    let eframe = dep_features(toml, "[dependencies]", "eframe");
+    assert!(
+        eframe.iter().any(|f| f == "clipboard"),
+        "eframe needs its \"clipboard\" feature: without it copy and paste with other apps do nothing ({eframe:?})"
+    );
+    let winit = dep_features(toml, "[target.'cfg(target_os = \"linux\")'.dependencies]", "winit");
+    for (f, loss) in [
+        (
+            "wayland-csd-adwaita",
+            "the title bar's minimise, maximise and close buttons are blank boxes on GNOME/Wayland",
+        ),
+        (
+            "wayland-dlopen",
+            "the Wayland library is linked in, so the app fails to start on a Linux without it",
+        ),
+    ] {
+        assert!(
+            winit.iter().any(|x| x == f),
+            "winit (Linux) needs its \"{f}\" feature: without it {loss} ({winit:?})"
+        );
+    }
+}
