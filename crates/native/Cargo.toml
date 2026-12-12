@@ -8,6 +8,10 @@ description = "Apiferry desktop app: a native (egui) API client for you and your
 # Its own workspace, like crates/desktop: built on demand, not part of the main build.
 [workspace]
 
+[features]
+# A visual check before a release (src/shots.rs). Not in the shipped app.
+shots = []
+
 [dependencies]
 apiferry-core = { path = "../core", features = ["engine"] }
 apiferry-server = { path = "../server", default-features = false }

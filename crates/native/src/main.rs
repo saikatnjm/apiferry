@@ -31,6 +31,8 @@ mod persist;
 mod prefs;
 mod proto;
 mod runner;
+#[cfg(feature = "shots")]
+mod shots;
 mod state;
 mod team;
 mod theme;

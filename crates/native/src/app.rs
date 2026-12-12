@@ -15,6 +15,8 @@ pub struct App {
     ready: Option<f32>,
     mem: MemProbe,
     booted: bool,
+    #[cfg(feature = "shots")]
+    shots: Option<crate::shots::Shots>,
 }
 
 impl App {
@@ -30,6 +32,8 @@ impl App {
             ready: None,
             mem: MemProbe::default(),
             booted: false,
+            #[cfg(feature = "shots")]
+            shots: crate::shots::Shots::from_env(),
         }
     }
 
@@ -225,6 +229,8 @@ impl App {
             ready: None,
             mem: MemProbe::default(),
             booted: true,
+            #[cfg(feature = "shots")]
+            shots: None,
         }
     }
 
@@ -288,7 +294,18 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(feature = "shots")]
+        if let Some(s) = self.shots.as_mut() {
+            s.step(ui.ctx(), &mut self.st);
+        }
         self.frame(ui);
+    }
+
+    #[cfg(feature = "shots")]
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if let Some(s) = self.shots.as_mut() {
+            s.input(raw);
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
