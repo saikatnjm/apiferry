@@ -215,8 +215,21 @@ impl App {
     }
 }
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+impl App {
+    /// The app around a ready state, without a window (for the headless tests).
+    #[cfg(test)]
+    pub(crate) fn for_test(st: State) -> App {
+        App {
+            st,
+            start: Instant::now(),
+            ready: None,
+            mem: MemProbe::default(),
+            booted: true,
+        }
+    }
+
+    /// One frame of the whole window.
+    pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         if !self.booted {
             self.booted = true;
@@ -265,6 +278,12 @@ impl eframe::App for App {
             }
         }
         self.toasts(&ctx);
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.frame(ui);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

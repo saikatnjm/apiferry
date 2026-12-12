@@ -734,3 +734,109 @@ fn key_value_cells_line_up_and_pad_their_text() {
         "the empty last row has no enable box: a gap at the start of the row"
     );
 }
+
+/// A long name, to check names are cut short with … instead of pushing the layout.
+const LONG: &str = "Payments and refunds API for the merchant dashboard, version two (do not use in production)";
+
+/// The whole window at a small, a medium, the user's and a big size, with long names
+/// everywhere: nothing is laid out left of the window or off its right edge, the left rail,
+/// sidebar and header all start inside the window, the layout settles (nothing grows frame
+/// after frame), and long names are cut short with … inside their room.
+#[test]
+fn main_window_fits_at_every_size() {
+    let mut bad = vec![];
+    for (w, h) in [(900.0, 560.0), (900.0, 600.0), (1024.0, 700.0), (1828.0, 845.0), (1920.0, 1080.0)] {
+        let mut st = state();
+        st.screen = crate::state::Screen::Main;
+        let mut me = me();
+        me.workspaces[0].name = LONG.into();
+        st.me = Some(me);
+        st.collections[0].name = LONG.into();
+        if let Some(it) = st.items.first_mut() {
+            it.name = LONG.into();
+        }
+        st.reindex();
+        st.open_item("r", false);
+        let mut app = crate::app::App::for_test(st);
+        let ctx = Context::default();
+        crate::theme::apply(&ctx, crate::theme::ThemeKind::Dark);
+        let mut used = vec![];
+        let mut texts = vec![];
+        for f in 0..8 {
+            let out = ctx.run_ui(screen(w, h), |ui| app.frame(ui));
+            used.push(ctx.globally_used_rect());
+            if f == 7 {
+                for c in &out.shapes {
+                    let mut v = vec![];
+                    fn walk(s: &egui::Shape, into: &mut Vec<egui::Shape>) {
+                        match s {
+                            egui::Shape::Vec(v) => v.iter().for_each(|x| walk(x, into)),
+                            o => into.push(o.clone()),
+                        }
+                    }
+                    walk(&c.shape, &mut v);
+                    for s in v {
+                        if let egui::Shape::Text(t) = s {
+                            let shown = egui::Rect::from_min_size(t.pos, t.galley.size()).intersect(c.clip_rect);
+                            texts.push((
+                                t.galley.job.text.clone(),
+                                egui::Rect::from_min_size(t.pos, t.galley.size()),
+                                c.clip_rect,
+                                shown,
+                            ));
+                        }
+                    }
+                }
+            }
+            out.drop_without_applying_deltas();
+        }
+        let tag = format!("{w}x{h}");
+        if used[4..].iter().any(|r| (r.size() - used[7].size()).length() > 0.5) {
+            bad.push(format!(
+                "{tag}: the layout keeps changing: {:?}",
+                used.iter().map(|r| r.size()).collect::<Vec<_>>()
+            ));
+        }
+        let scr = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
+        for (text, full, clip, shown) in &texts {
+            if shown.is_positive() && !scr.expand(0.5).contains_rect(*shown) {
+                bad.push(format!("{tag}: {text:?} is drawn outside the window at {shown:?}"));
+            }
+            // a long name: cut short with … to the room it is shown in, not clipped mid-letter
+            if text.contains("Payments and refunds") && full.width() > clip.width() + 1.0 {
+                bad.push(format!(
+                    "{tag}: {:.30}… is {:.0} px wide in {:.0} px, cut mid-letter",
+                    text,
+                    full.width(),
+                    clip.width()
+                ));
+            }
+        }
+        let at = |t: &str| texts.iter().find(|x| x.0 == t).map(|x| x.3);
+        match at("Collections") {
+            Some(r) if r.min.x >= 0.0 && r.max.x <= crate::theme::RAIL_W => {}
+            other => bad.push(format!("{tag}: the left rail's 'Collections' is at {other:?}")),
+        }
+        match at("Apiferry") {
+            Some(r) if r.min.x >= 0.0 && r.width() > 40.0 => {}
+            other => bad.push(format!("{tag}: the header's name is at {other:?}")),
+        }
+        // the header's search box and the request's Save button are not pushed out by long names
+        match texts.iter().find(|x| x.0.starts_with("Search Apiferry")) {
+            Some(x) if x.3.width() >= x.1.width() - 1.0 => {}
+            other => bad.push(format!(
+                "{tag}: the header's search box is squeezed: {:?}",
+                other.map(|x| (x.1, x.3))
+            )),
+        }
+        match at("Save") {
+            Some(r) if r.width() > 20.0 && r.max.x <= w => {}
+            other => bad.push(format!("{tag}: the request's Save button is at {other:?}")),
+        }
+        match at("AL") {
+            Some(r) if r.max.x <= w => {}
+            other => bad.push(format!("{tag}: the account button (right end of the header) is at {other:?}")),
+        }
+    }
+    assert!(bad.is_empty(), "main window problems:\n{}", bad.join("\n"));
+}

@@ -86,7 +86,8 @@ fn where_label(st: &State) -> String {
 fn workspace_switcher(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
     let name = st.workspace().map(|w| w.name.clone()).unwrap_or_else(|| "Workspace".into());
     let btn = ui.add(
-        egui::Button::new(RichText::new(format!("{name}    ")).color(p().text))
+        // a long name is cut short, so it can't push the search box and buttons out of the header
+        egui::Button::new(RichText::new(format!("{}    ", ui::shorten(&name, 28))).color(p().text))
             .fill(egui::Color32::TRANSPARENT)
             .min_size(vec2(0.0, 28.0)),
     );

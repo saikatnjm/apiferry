@@ -172,6 +172,26 @@ pub fn outline(ui: &Ui, rect: Rect, color: Color32) {
         .rect_stroke(rect, CornerRadius::same(theme::RADIUS), Stroke::new(1.0, color), StrokeKind::Inside);
 }
 
+/// A one-line label no wider than `max_w`: a longer text ends in … (the whole text shows on
+/// hover), so a long name can't push the buttons after it out of the row.
+pub fn label_max(ui: &mut Ui, text: impl Into<egui::WidgetText>, max_w: f32) -> Response {
+    ui.scope(|ui| {
+        ui.set_max_width(max_w.max(24.0));
+        ui.add(egui::Label::new(text).truncate())
+    })
+    .inner
+}
+
+/// At most `n` characters of `s`, ending in … when cut.
+pub fn shorten(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(n.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
 /// A row with its contents right-aligned (Cancel / OK at the foot of a dialog), one button tall.
 /// Not a bare `with_layout(right_to_left)`: in a top-down layout that takes all the height left,
 /// so inside a scroll area or a dialog that sizes itself the dialog became as tall as it may be.
