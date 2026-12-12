@@ -419,11 +419,18 @@ fn me() -> apiferry_core::Me {
     }
 }
 
+/// Opens a dialog (or sets up a case) in a fresh state.
+type Opener = Box<dyn Fn(&mut State, &Context)>;
+/// Reads what a text box holds now.
+type Reader = Box<dyn Fn(&mut State, &Context) -> String>;
+/// Sets up a case.
+type Setup = Box<dyn Fn(&mut State)>;
+
 /// One dialog to try: its name, how to open it, the id of its area and how to draw it, and the
 /// most room its content needs (width, height).
 struct DialogCase {
     name: String,
-    open: Box<dyn Fn(&mut State, &Context)>,
+    open: Opener,
     area: egui::Id,
     draw: fn(&Context, &mut State),
     cap: (f32, f32),
@@ -449,7 +456,7 @@ fn every_dialog() -> Vec<DialogCase> {
     use ui::team::Act;
     let modal_id = egui::Id::unique("modal");
     let mut out = vec![];
-    let mut modal = |name: &str, cap: (f32, f32), open: Box<dyn Fn(&mut State, &Context)>| {
+    let mut modal = |name: &str, cap: (f32, f32), open: Opener| {
         out.push(DialogCase {
             name: name.into(),
             open,
@@ -458,7 +465,7 @@ fn every_dialog() -> Vec<DialogCase> {
             cap,
         });
     };
-    let set = |m: Modal| -> Box<dyn Fn(&mut State, &Context)> { Box::new(move |st, _| st.modal = Some(m.clone())) };
+    let set = |m: Modal| -> Opener { Box::new(move |st, _| st.modal = Some(m.clone())) };
     let small = (420.0, 240.0);
     modal(
         "rename",
@@ -537,7 +544,7 @@ fn every_dialog() -> Vec<DialogCase> {
         }),
     );
     // the team dialogs, each in the frame of `ui::team::frame`
-    let mut teamd = |key: &str, cap: (f32, f32), open: Box<dyn Fn(&mut State, &Context)>| {
+    let mut teamd = |key: &str, cap: (f32, f32), open: Opener| {
         out.push(DialogCase {
             name: format!("team: {key}"),
             open: Box::new(move |st, ctx| {
@@ -549,7 +556,7 @@ fn every_dialog() -> Vec<DialogCase> {
             cap,
         });
     };
-    let act = |a: Act| -> Box<dyn Fn(&mut State, &Context)> { Box::new(move |st, _| ui::team::run(st, a.clone())) };
+    let act = |a: Act| -> Opener { Box::new(move |st, _| ui::team::run(st, a.clone())) };
     teamd("new-ws", (440.0, 300.0), act(Act::NewWorkspace(None)));
     teamd("new-team", (440.0, 280.0), act(Act::NewTeam));
     teamd("ws", (620.0, 480.0), act(Act::WorkspaceSettings("w".into())));
@@ -909,10 +916,10 @@ enum Focus {
 
 struct TypeCase {
     name: &'static str,
-    setup: Box<dyn Fn(&mut State)>,
+    setup: Setup,
     focus: Focus,
     /// What the box holds now.
-    read: Box<dyn Fn(&mut State, &Context) -> String>,
+    read: Reader,
 }
 
 fn every_text_box() -> Vec<TypeCase> {
@@ -923,7 +930,7 @@ fn every_text_box() -> Vec<TypeCase> {
             if let Some(t) = st.active.and_then(|k| st.tab_mut(k)) {
                 t.section = s;
             }
-        }) as Box<dyn Fn(&mut State)>
+        }) as Setup
     };
     vec![
         TypeCase {
@@ -1237,14 +1244,14 @@ fn every_popup_fits_its_items() {
             let shapes = frame(&mut app, vec![]);
             // right clicks go to the sidebar (the leftmost match); the others to the last match
             // (the sidebar's "Collections" title, not the rail's)
-            let hits = shapes.iter().filter_map(|s| match s {
+            let mut hits = shapes.iter().filter_map(|s| match s {
                 egui::Shape::Text(t) if t.galley.job.text == label => Some(t.pos + egui::vec2(4.0, t.galley.size().y / 2.0)),
                 _ => None,
             });
             let hit = if right {
                 hits.min_by(|a, b| a.x.total_cmp(&b.x))
             } else {
-                hits.last()
+                hits.next_back()
             };
             let Some(at) = hit else {
                 bad.push(format!("{w}x{h} {label:?}: not on the screen"));
@@ -1303,7 +1310,7 @@ fn every_popup_fits_its_items() {
 #[test]
 fn every_secret_box_can_be_shown() {
     use crate::state::ReqSection;
-    let cases: Vec<(&str, Box<dyn Fn(&mut State)>)> = vec![
+    let cases: Vec<(&str, Setup)> = vec![
         (
             "Basic auth password",
             Box::new(|st| {
