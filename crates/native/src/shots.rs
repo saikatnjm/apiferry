@@ -77,6 +77,13 @@ impl Shots {
                 clear(st);
                 crate::ui::import::open(st);
             }),
+            // APIFERRY_SHOTS_IMPORT=file: the Import dialog with that file read (to see its preview)
+            Step::Set("23b-import-file", |st| {
+                clear(st);
+                if let Some(f) = std::env::var_os("APIFERRY_SHOTS_IMPORT") {
+                    crate::ui::import::open_file(st, std::path::Path::new(&f));
+                }
+            }),
             Step::Set("24-new-collection", |st| {
                 clear(st);
                 st.modal = Some(Modal::NewCollection { name: String::new() });

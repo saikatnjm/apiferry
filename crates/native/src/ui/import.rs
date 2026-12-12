@@ -100,6 +100,23 @@ pub fn open_file(st: &mut State, path: &std::path::Path) {
     }
 }
 
+/// Names in the preview that this workspace already has (exactly the same name), each with what it
+/// is: importing them again makes a second copy, so the dialog says so before Import.
+pub fn already_here(pv: &Preview, st: &State) -> Vec<(String, &'static str)> {
+    let mut out = vec![];
+    for (name, ..) in &pv.collections {
+        if st.collections.iter().any(|c| &c.name == name) {
+            out.push((name.clone(), "collection"));
+        }
+    }
+    for name in &pv.environments {
+        if st.envs.iter().any(|e| &e.name == name) {
+            out.push((name.clone(), "environment"));
+        }
+    }
+    out
+}
+
 /// What the person did; done after drawing.
 enum Act {
     ReadText,
@@ -138,7 +155,11 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
         Source::Link => link_page(ui, &mut d, &mut act),
     }
     ui.add_space(8.0);
-    preview(ui, &d);
+    let dups = match &d.preview {
+        Some(Ok(pv)) => already_here(pv, st),
+        _ => vec![],
+    };
+    preview(ui, &d, &dups);
     let ready = matches!(&d.preview, Some(Ok(p)) if !p.is_empty()) && !d.busy;
     ui.add_space(10.0);
     ui.horizontal(|ui| {
@@ -148,7 +169,9 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
                 .small(),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let r = ui.add_enabled_ui(ready, |ui| ui::accent_button(ui, "Import", 90.0)).inner;
+            let label = if dups.is_empty() { "Import" } else { "Import anyway" };
+            let w = if dups.is_empty() { 90.0 } else { 130.0 };
+            let r = ui.add_enabled_ui(ready, |ui| ui::accent_button(ui, label, w)).inner;
             if r.clicked() && ready {
                 act = Some(Act::Import);
             }
@@ -294,7 +317,7 @@ fn link_page(ui: &mut Ui, d: &mut ImportDlg, act: &mut Option<Act>) {
     });
 }
 
-fn preview(ui: &mut Ui, d: &ImportDlg) {
+fn preview(ui: &mut Ui, d: &ImportDlg, dups: &[(String, &'static str)]) {
     let Some(res) = &d.preview else { return };
     egui::Frame::new()
         .fill(p().surface)
@@ -340,6 +363,21 @@ fn preview(ui: &mut Ui, d: &ImportDlg) {
                         });
                     for w in &pv.warnings {
                         ui.label(RichText::new(format!("Note: {w}")).color(p().warn).small());
+                    }
+                    if !dups.is_empty() {
+                        ui.add_space(6.0);
+                        let list = dups
+                            .iter()
+                            .map(|(n, what)| format!("\u{201c}{n}\u{201d} ({what})"))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        ui.label(
+                            RichText::new(format!(
+                                "Already in this workspace with the same name: {list}. Importing adds a second copy; \
+                                 the one you have stays as it is."
+                            ))
+                            .color(p().warn),
+                        );
                     }
                 }
             }
@@ -480,6 +518,25 @@ mod tests {
             {"name":"Admin","item":[{"name":"Get","request":{"method":"GET","url":"http://h.test/a"}}]}]}]}"#;
         let r = apiferry_core::import::import_text(text, None).expect("imports");
         assert_eq!(Preview::of(&r).collections, vec![("Shop".to_string(), 2, 2)]);
+    }
+
+    #[test]
+    fn a_second_import_of_the_same_names_is_flagged() {
+        let mut st = crate::state::State::new(Default::default(), vec![]);
+        let one = |name: &str| json!({ "id": name, "workspace_id": "w", "name": name, "rev": 1 });
+        st.collections.push(serde_json::from_value(one("Shop API")).expect("a collection"));
+        st.envs.push(serde_json::from_value(one("Shop local")).expect("an environment"));
+        let pv = Preview {
+            format: "Postman".into(),
+            collections: vec![("Shop API".into(), 3, 0), ("Shop api".into(), 1, 0)],
+            environments: vec!["Shop local".into(), "Other".into()],
+            warnings: vec![],
+        };
+        // exactly the same name only: "Shop api" is a different name
+        assert_eq!(
+            already_here(&pv, &st),
+            vec![("Shop API".to_string(), "collection"), ("Shop local".to_string(), "environment")]
+        );
     }
 
     #[test]
