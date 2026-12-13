@@ -148,6 +148,7 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
     }
     c.execute_batch(SCHEMA)?;
     c.execute_batch(crate::chat::SCHEMA)?;
+    c.execute_batch(crate::snippets::SCHEMA)?;
     if !has_column(&c, "chat_channels", "team_id")? {
         // chat moves from workspaces to teams: one consistent copy of the old data first
         keep_copy(&c, path, &format!("{path}.before-team-chat"))?;

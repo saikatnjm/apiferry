@@ -1,6 +1,6 @@
 [package]
 name = "apiferry-native"
-version = "0.2.9"
+version = "0.2.10"
 edition = "2021"
 license = "MIT"
 description = "Apiferry desktop app: a native (egui) API client for you and your team. No Electron, no WebView."
@@ -32,6 +32,13 @@ tokio = { version = "1", features = ["io-util", "net", "rt", "rt-multi-thread", 
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 webpki-roots = "1"
+
+# Local time for chat (the clock shown on messages): the C library's localtime, already linked.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Time"] }
 
 # Linux on Wayland (GNOME): the window draws its own title bar. winit's defaults (dropped with
 # eframe's) give a proper one with readable minimise / maximise / close buttons, and load the Wayland

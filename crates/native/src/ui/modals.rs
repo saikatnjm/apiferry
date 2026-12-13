@@ -23,6 +23,7 @@ pub fn show(ctx: &egui::Context, st: &mut State, mem_mb: Option<u64>, started_s:
                 Modal::Cookies | Modal::Import => 640.0,
                 Modal::UnderTheHood | Modal::Shortcuts => 520.0,
                 Modal::Unsaved(_) => 440.0,
+                Modal::NewSnippet | Modal::ViewSnippet(_) => 680.0,
                 _ => 400.0,
             });
             match &mut m {
@@ -75,6 +76,8 @@ pub fn show(ctx: &egui::Context, st: &mut State, mem_mb: Option<u64>, started_s:
                 }
                 Modal::Shortcuts => shortcuts(ui, &mut close),
                 Modal::UnderTheHood => under_the_hood(ui, mem_mb, started_s, &mut close),
+                Modal::NewSnippet => ui::snippet::create(ui, st, &mut close),
+                Modal::ViewSnippet(id) => ui::snippet::view(ui, st, id, &mut close),
             }
         });
     if resp.should_close() {

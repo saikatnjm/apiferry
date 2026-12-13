@@ -9,7 +9,7 @@ personal workspaces, teams, private workspaces, who can open and change what, Te
 accounts made by an admin, invites, live events, the MCP endpoint. Nothing outside the
 temporary folder is touched. Standard library only.
 """
-import base64, json, os, re, secrets, shutil, socket, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import base64, json, os, re, secrets, shutil, socket, struct, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "target", "release", "apiferry-server")
@@ -368,6 +368,21 @@ def call(method, path, body=None, tok=None, raw=False, headers=None):
         with urllib.request.urlopen(req, timeout=30) as r:
             d = r.read()
             return r.status, (d if raw else (json.loads(d) if d else None))
+    except urllib.error.HTTPError as e:
+        d = e.read()
+        try:
+            return e.code, json.loads(d)
+        except Exception:
+            return e.code, d.decode(errors="replace")
+
+
+def upload(path, data, tok, mime="application/octet-stream"):
+    req = urllib.request.Request(BASE + path, method="POST", data=data)
+    req.add_header("Content-Type", mime)
+    req.add_header("Authorization", "Bearer " + tok)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         d = e.read()
         try:
@@ -1062,13 +1077,78 @@ try:
     check("a direct message with a teammate", st == 200 and sorted(dm["members"]) == sorted([bea, cy]) and dm["name"] == "", dm)
     st, dm2 = call("POST", f"/api/workspaces/{W}/chat", {"user_id": cy}, B)
     check("...is the same one from either side", st == 200 and dm2["id"] == dm["id"], dm2)
-    st, r = call("POST", f"/api/chat/{dm['id']}/messages", {"body": "just us"}, C)
+    st, jm = call("POST", f"/api/chat/{dm['id']}/messages", {"body": "just us"}, C)
     ea, eb = sa.events(), sb.events()
     check("a direct message reaches only its two people", "chat" in types(eb) and "just us" not in json.dumps(ea), (types(ea), types(eb)))
     st, r = call("GET", f"/api/chat/{dm['id']}/messages", tok=A)
     check("...and nobody else can read it (404)", st == 404, st)
     st, chat = call("GET", f"/api/workspaces/{W}/chat", tok=A)
     check("...or see it in their list", all(c["id"] != dm["id"] for c in chat["channels"]), chat["channels"])
+    mid = jm["id"]
+    st, chat = call("GET", f"/api/workspaces/{W}/chat", tok=B)
+    d = next((c for c in chat["channels"] if c["id"] == dm["id"]), {})
+    check("the list previews the newest message", d.get("last_body") == "just us" and d.get("last_user") and d.get("last_at", 0) > 0, d)
+    for s_ in (sa, sb, sc):
+        s_.events(0.2)
+    st, r = call("POST", f"/api/chat/{dm['id']}/read", {"last_id": mid}, B)
+    ea, ec = sa.events(), sc.events()
+    check("reading a direct message tells the other person live (read_by, read_to)", any(e.get("type") == "chat" and e.get("read_by") == bea and e.get("read_to") == mid and e.get("channel_id") == dm["id"] for e in ec) and "chat" not in types(ea), (ec, types(ea)))
+    st, chat = call("GET", f"/api/workspaces/{W}/chat", tok=C)
+    d = next((c for c in chat["channels"] if c["id"] == dm["id"]), {})
+    check("...and peer_read is the other person's marker", d.get("peer_read") == mid, d)
+    sc.events(0.2)
+    call("POST", f"/api/chat/{dm['id']}/read", {"last_id": mid}, B)
+    check("a marker that did not move says nothing", "chat" not in types(sc.events(0.3)), None)
+    data = os.urandom(5000)
+    st, f = upload(f"/api/chat/{dm['id']}/files?name=" + urllib.parse.quote("../my report.pdf"), data, C, "application/pdf")
+    check("upload a file", st == 200 and f["size"] == 5000 and f["mime"] == "application/pdf" and "/" not in f["name"] and f["name"].endswith("my report.pdf"), (st, f))
+    st, fm = call("POST", f"/api/chat/{dm['id']}/messages", {"body": "", "card": {"kind": "file", "id": f["id"]}}, C)
+    check("post it as a file card", st == 200 and fm["card"]["kind"] == "file" and fm["card"]["size"] == 5000 and fm["card"]["mime"] == "application/pdf", (st, fm))
+    st, other = upload(f"/api/chat/{dm['id']}/files?name=x", b"x", C)
+    st, r = call("POST", f"/api/chat/{dm['id']}/messages", {"body": "", "card": {"kind": "file", "id": other["id"]}}, B)
+    check("someone else's upload can't be posted (400)", st == 400, (st, r))
+    st, chat = call("GET", f"/api/workspaces/{W}/chat", tok=B)
+    d = next((c for c in chat["channels"] if c["id"] == dm["id"]), {})
+    check("a file shows its name in the preview", d.get("last_body") == f["name"], d)
+    st, got = call("GET", f"/api/chat/files/{f['id']}", tok=B, raw=True)
+    check("the other person downloads the same bytes", st == 200 and got == data, st)
+    st, r = call("GET", f"/api/chat/files/{f['id']}", tok=A)
+    check("a non-member gets 404", st == 404, st)
+    st, r = upload(f"/api/chat/{dm['id']}/files?name=big", b"0" * (10 * 1024 * 1024 + 1), C)
+    check("over 10 MB is refused (413)", st == 413 and "10 MB" in json.dumps(r), (st, r))
+    st, r = upload(f"/api/chat/{dm['id']}/files?name=none", b"", C)
+    check("an empty file is refused (400)", st == 400, (st, r))
+    st, r = upload(f"/api/chat/{dm['id']}/files?name=x", b"x", A)
+    check("a non-member can't upload (404)", st == 404, (st, r))
+    call("DELETE", f"/api/chat/messages/{fm['id']}", tok=C)
+    st, r = call("GET", f"/api/chat/files/{f['id']}", tok=B)
+    check("deleting the message deletes the file (404)", st == 404, st)
+    st, sn = call("POST", "/api/snippets", {"channel_id": dm["id"], "title": " My\x00 payload ", "lang": "JSON", "body": '{"a":1}\n{"b":2}\n'}, C)
+    check("create a snippet", st == 200 and sn["title"] == "My payload" and sn["lang"] == "json" and sn["lines"] == 2 and sn["user_name"] and sn["channel_id"] == dm["id"], (st, sn))
+    st, sm = call("POST", f"/api/chat/{dm['id']}/messages", {"body": "", "card": {"kind": "snippet", "id": sn["id"]}}, C)
+    check("post it as a snippet card", st == 200 and sm["card"] == {"kind": "snippet", "id": sn["id"], "name": "My payload", "method": "", "mime": "json", "size": 2}, (st, sm))
+    st, chat = call("GET", f"/api/workspaces/{W}/chat", tok=B)
+    d = next((c for c in chat["channels"] if c["id"] == dm["id"]), {})
+    check("a snippet shows its title in the preview", d.get("last_body") == "My payload", d)
+    st, got = call("GET", f"/api/snippets/{sn['id']}", tok=B)
+    check("the other person reads the body", st == 200 and got["body"] == '{"a":1}\n{"b":2}\n' and got["user_name"], (st, got))
+    st, r = call("GET", f"/api/snippets/{sn['id']}", tok=A)
+    check("a non-member gets 404 on the snippet", st == 404, (st, r))
+    st, r = call("GET", "/api/snippets/nope", tok=B)
+    check("an unknown snippet is 404", st == 404, (st, r))
+    st, r = call("POST", "/api/snippets", {"channel_id": dm["id"], "body": "x"}, A)
+    check("a non-member can't create a snippet (403/404)", st in (403, 404), (st, r))
+    st, r = call("POST", "/api/snippets", {"channel_id": dm["id"], "body": " \n "}, C)
+    check("an empty snippet is refused (400)", st == 400 and "empty" in json.dumps(r), (st, r))
+    st, r = call("POST", "/api/snippets", {"channel_id": dm["id"], "body": "0" * (256 * 1024 + 1)}, C)
+    check("over 256 KB is refused (413)", st == 413 and "256 KB" in json.dumps(r), (st, r))
+    st, d2 = call("POST", "/api/snippets", {"channel_id": dm["id"], "body": "x"}, C)
+    check("title and language default", st == 200 and d2["title"] == "snippet" and d2["lang"] == "text", (st, d2))
+    st, r = call("POST", f"/api/chat/{dm['id']}/messages", {"body": "", "card": {"kind": "snippet", "id": d2["id"]}}, B)
+    check("someone else's snippet can't be posted (400)", st == 400, (st, r))
+    call("DELETE", f"/api/chat/messages/{sm['id']}", tok=C)
+    st, r = call("GET", f"/api/snippets/{sn['id']}", tok=B)
+    check("deleting the message deletes the snippet (404)", st == 404, st)
     st, r = call("PUT", f"/api/chat/{gen['id']}", {"archived": True}, A)
     check("#general can't be archived (403)", st == 403, st)
     st, r = call("PUT", f"/api/chat/{rel['id']}", {"archived": True}, C)

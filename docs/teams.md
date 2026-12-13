@@ -155,20 +155,42 @@ It is a feed for "I changed this". To talk it over, use Team chat (below). The n
 so switching workspaces never hides a conversation. The number on it is how many messages you
 haven't read yet, and Chat opens where they are.
 
+The left side lists every conversation, newest first: channels and people together, each with
+the last message, its time and how many you haven't read. **Search chats** filters it by name.
+
 - **Channels** belong to the team: it starts with `#general`. Editors can make more with **+**;
   right-click a channel to rename or archive it (whoever made it, or a team owner or admin).
   Deleting a workspace leaves the team's chat as it is.
-- **Direct messages**: click anyone you share a team with under Direct messages. There's one
-  conversation per pair of people, wherever either of you opens it. Only the two of you see it.
+- **Direct messages**: click a person in the list. There's one conversation per pair of
+  people, wherever either of you opens it. Only the two of you see it.
+- Your messages are on the right, others' on the left, with the time in each one. In a direct
+  message, ✓ means sent and ✓✓ (coloured) means the other person has read it. A bar marks
+  where the messages you hadn't read start.
 - **Enter** sends, **Shift+Enter** starts a new line. Type `@` and a name to mention someone:
-  they see the message highlighted, and a banner under the bell.
-- **Attach** (the **+** next to Send) adds a request, collection or environment as a card.
-  Teammates click the card to open it.
+  they see the message highlighted, and a banner under the bell. The smiley button adds emoji.
+- **Attach** (the paperclip) adds:
+  - a **text snippet** (below);
+  - a **file** from your computer, up to 10 MB. Teammates click it to download it into their
+    Downloads folder (never over another file); pictures and documents then open, anything
+    else, such as a program or script, is only saved;
+  - a request, collection or environment as a card. Teammates click the card to open it.
 - On a request tab, **Save ▾ → Share in chat** opens chat with that request attached and
   "I changed this request." ready to send.
 - Edit or delete your own messages (hover a message). Admins can delete any message in a
-  channel.
+  channel. Deleting a message deletes its file or snippet too.
 - Viewers can chat too. A card can point to a request in any workspace both sides can open.
+
+### Text snippets
+
+A snippet is a piece of text to share as it is: a response body, a log, a query, code.
+**Attach → Text snippet** opens **Create snippet** with what you had typed: give it a title
+(optional), pick its type or leave **Auto detect** (JSON, XML, HTML, GraphQL, shell, SQL,
+JavaScript, Python, YAML… are recognised), and add a message if you like. In the chat it shows
+its first 8 lines coloured, with **Copy**; **Show all** opens it whole. Snippets can be up to
+256 KB, and only the people who can read the conversation can open one.
+
+Snippets have their own API (`POST /api/snippets`, `GET /api/snippets/{id}`); chat only links
+to them, so they can get a place of their own in the app later.
 
 Chat loads only when you open it and keeps at most 200 messages of the open channel in memory;
 scroll up to load older ones. Nothing polls: messages arrive over the same live connection

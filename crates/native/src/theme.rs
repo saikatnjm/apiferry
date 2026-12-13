@@ -191,6 +191,24 @@ pub fn status_color(code: u16) -> Color32 {
 }
 
 /// Switch the theme: the palette and the egui style built from it.
+/// Emoji (chat): common emoji cut from Noto Emoji (assets/emoji.ttf, 132 KB, OFL: see
+/// assets/emoji-OFL.txt), the last fallback of both font families, so text keeps its own font.
+pub fn add_emoji(ctx: &egui::Context) {
+    use egui::epaint::text::{FontData, FontInsert, FontPriority, InsertFontFamily};
+    let data = FontData::from_static(include_bytes!("../assets/emoji.ttf")).tweak(egui::epaint::text::FontTweak {
+        scale: 0.81,
+        ..Default::default()
+    });
+    let families = [FontFamily::Proportional, FontFamily::Monospace]
+        .into_iter()
+        .map(|family| InsertFontFamily {
+            family,
+            priority: FontPriority::Lowest,
+        })
+        .collect();
+    ctx.add_font(FontInsert::new("NotoEmoji-Regular", data, families));
+}
+
 pub fn apply(ctx: &egui::Context, kind: ThemeKind) {
     CURRENT.store(
         match kind {

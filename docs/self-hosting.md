@@ -164,6 +164,8 @@ Nothing is open to the public internet.
 
 Everything is in `apiferry.db` in the data folder (the `data:` line). Copy it while the server is stopped,
 or while it runs with `sqlite3 apiferry.db ".backup backup.db"`.
+Files and snippets shared in team chat are stored in it too (files up to 10 MB each, snippets up
+to 256 KB), so it grows with them; deleting the message deletes its file.
 
 Docker: `docker run --rm -v apiferry-data:/data -v "$PWD":/backup alpine cp /data/apiferry.db /backup/`
 (stop the container first).

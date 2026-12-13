@@ -33,6 +33,170 @@ fn clear(st: &mut State) {
     st.update = crate::update::Update::None;
 }
 
+const SAMPLE_SNIPPET: &str = r#"{
+  "challan_id": "CH-2026-00481",
+  "status": "PAID",
+  "amount": "1250.50",
+  "currency": "BDT",
+  "paid_at": "2026-12-13T05:42:10Z",
+  "payer": {
+    "name": "Rahim Uddin",
+    "account": "01XXXXXXXXX"
+  },
+  "items": [
+    { "code": "VAT", "amount": "150.50" },
+    { "code": "FEE", "amount": "1100.00" }
+  ]
+}"#;
+
+/// Chat with sample conversations: a direct message (read ticks, a file) or the team channel.
+fn chat_sample(st: &mut State, open: &str) {
+    let me = crate::team::my_id(st);
+    let ws = st.workspace_id.clone().unwrap_or_default();
+    let now = crate::team::now_s();
+    let ch = |id: &str, name: &str, members: Vec<String>, body: &str, who: &str, ago: i64, unread: i64| apiferry_core::ChatChannel {
+        id: id.into(),
+        workspace_id: ws.clone(),
+        name: name.into(),
+        members,
+        last_body: body.into(),
+        last_user: who.into(),
+        last_at: now - ago,
+        last_id: 9,
+        unread,
+        peer_read: 7,
+        ..Default::default()
+    };
+    let m = |id: i64, chan: &str, who: &str, name: &str, ago: i64, body: &str| apiferry_core::ChatMessage {
+        id,
+        channel_id: chan.into(),
+        user_id: who.into(),
+        user_name: name.into(),
+        body: body.into(),
+        at: now - ago,
+        ..Default::default()
+    };
+    let file = apiferry_core::ChatCard {
+        kind: "file".into(),
+        id: "f".into(),
+        name: "challan-response.json".into(),
+        size: 48_213,
+        mime: "application/json".into(),
+        ..Default::default()
+    };
+    let msgs = if open == "dm" {
+        vec![
+            m(1, "dm", &me, "saikat", 86_400 + 600, "hello"),
+            m(2, "dm", "d", "Diureza", 86_400 + 540, "hello, new work: the challan API"),
+            m(3, "dm", "d", "Diureza", 86_400 + 530, "can you check the response format?"),
+            m(4, "dm", &me, "saikat", 3_000, "Sure, sending you what I get back 👍"),
+            apiferry_core::ChatMessage {
+                card: Some(file),
+                ..m(5, "dm", &me, "saikat", 2_950, "")
+            },
+            apiferry_core::ChatMessage {
+                card: Some(apiferry_core::ChatCard {
+                    kind: "snippet".into(),
+                    id: "sn".into(),
+                    name: "refund-response.json".into(),
+                    mime: "json".into(),
+                    size: SAMPLE_SNIPPET.lines().count() as i64,
+                    ..Default::default()
+                }),
+                ..m(6, "dm", &me, "saikat", 2_940, "and the refund one:")
+            },
+            m(7, "dm", &me, "saikat", 2_900, "the amount field is a string, not a number"),
+            m(8, "dm", "d", "Diureza", 300, "ah, I'll fix it in the serializer"),
+            m(9, "dm", "d", "Diureza", 240, "deploying to staging in 10 minutes 🚀"),
+        ]
+    } else {
+        vec![
+            m(1, "g", "s", "Shihab Ahmed", 7_200, "Morning everyone ☕"),
+            m(2, "g", "d", "Diureza", 7_000, "Morning! Staging is back up."),
+            m(
+                3,
+                "g",
+                &me,
+                "saikat",
+                6_800,
+                "Great. I updated the Coin APIs collection from the new Swagger file.",
+            ),
+            m(
+                4,
+                "g",
+                "s",
+                "Shihab Ahmed",
+                600,
+                "@saikat the refund endpoint returns 500 on staging",
+            ),
+            m(5, "g", "s", "Shihab Ahmed", 560, "only when the amount has decimals"),
+        ]
+    };
+    st.extras.snippets.cache.insert(
+        "sn".into(),
+        crate::team::Load::Ready(apiferry_core::Snippet {
+            id: "sn".into(),
+            title: "refund-response.json".into(),
+            lang: "json".into(),
+            body: SAMPLE_SNIPPET.into(),
+            user_name: "saikat".into(),
+            at: now - 2_940,
+            lines: SAMPLE_SNIPPET.lines().count() as i64,
+            ..Default::default()
+        }),
+    );
+    st.chat.open = true;
+    st.chat.view = Some(Box::new(crate::chat::View {
+        ws: ws.clone(),
+        channels: crate::team::Load::Ready(vec![
+            ch(
+                "g",
+                "general",
+                vec![],
+                "only when the amount has decimals",
+                "Shihab Ahmed",
+                560,
+                if open == "g" { 0 } else { 2 },
+            ),
+            ch(
+                "dm",
+                "",
+                vec![me.clone(), "d".into()],
+                "deploying to staging in 10 minutes 🚀",
+                "Diureza",
+                240,
+                0,
+            ),
+            ch("dm2", "", vec![me.clone(), "s".into()], "thanks, merged", "saikat", 90_000, 0),
+            ch("b", "backend", vec![], "migrations ran clean on staging", "Diureza", 3_600, 0),
+            ch("q", "qa", vec![], "regression pass is green ✅", "Nusrat Jahan", 1_800, 5),
+            ch("r", "releases", vec![], "v0.2.9 is out", "saikat", 172_800, 0),
+            ch(
+                "dm3",
+                "",
+                vec![me.clone(), "n".into()],
+                "can you share the refund collection?",
+                "Nusrat Jahan",
+                900,
+                1,
+            ),
+        ]),
+        people: vec![
+            (me.clone(), "saikat".into()),
+            ("d".into(), "Diureza".into()),
+            ("s".into(), "Shihab Ahmed".into()),
+            ("a".into(), "Amirhamjah Yc".into()),
+            ("n".into(), "Nusrat Jahan".into()),
+            ("k".into(), "Kamrul Hasan".into()),
+        ],
+        current: Some(open.into()),
+        msgs,
+        divider: (open == "dm").then_some((7, 2)),
+        to_bottom: true,
+        ..Default::default()
+    }));
+}
+
 /// Server admin with sample people (long names, so a squeezed column shows).
 fn admin(st: &mut State) {
     clear(st);
@@ -130,6 +294,28 @@ impl Shots {
             }),
             Step::Set("03-update", |st| st.update = crate::update::Update::Available("0.2.6".into())),
             Step::Set("27-server-admin", admin),
+            Step::Set("29-chat-dm", |st| {
+                clear(st);
+                chat_sample(st, "dm");
+            }),
+            Step::Set("29b-chat-channel", |st| {
+                clear(st);
+                chat_sample(st, "g");
+            }),
+            Step::Set("29c-snippet-new", |st| {
+                clear(st);
+                chat_sample(st, "dm");
+                crate::snippet::start(st, "dm".into(), "Diureza".into(), SAMPLE_SNIPPET.into());
+                if let Some(d) = st.extras.snippets.draft.as_deref_mut() {
+                    d.title = "challan-response.json".into();
+                    d.message = "this is what staging returns for a refund".into();
+                }
+            }),
+            Step::Set("29d-snippet-view", |st| {
+                clear(st);
+                chat_sample(st, "dm");
+                st.modal = Some(crate::state::Modal::ViewSnippet("sn".into()));
+            }),
             Step::Set("28-first-signin", |st| {
                 clear(st);
                 if let Some(me) = st.me.as_mut() {

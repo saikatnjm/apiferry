@@ -639,6 +639,9 @@ impl<'a> CodeEditor<'a> {
                 .auto_shrink([false, false])
                 .max_height(inner_h);
             sa.show(ui, |ui| {
+                // the editor's own sides: a scroll area that only scrolls up and down keeps its
+                // parent's clip left and right, which in a dialog is the whole window
+                let (left, right) = (ui.max_rect().min.x, ui.max_rect().max.x);
                 let view = ui.clip_rect();
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 let text_w = if wrap_on {
@@ -681,7 +684,9 @@ impl<'a> CodeEditor<'a> {
                     changed = true;
                 }
                 // make sure the cache matches the final text even if the layouter was not re-run
-                let clip = ui.clip_rect();
+                let mut clip = ui.clip_rect();
+                clip.min.x = clip.min.x.max(left);
+                clip.max.x = clip.max.x.min(right);
                 let painter = ui.painter().clone();
                 let to_screen = |r: Rect| r.translate(gpos.to_vec2());
                 let cur_caret = out.cursor_range;

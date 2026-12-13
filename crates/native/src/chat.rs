@@ -72,6 +72,13 @@ pub struct View {
     /// Scroll to the newest message on the next frame.
     pub to_bottom: bool,
     pub focus: bool,
+    /// "N unread messages" above the first one not read when the channel was opened: (read up
+    /// to, how many).
+    pub divider: Option<(i64, i64)>,
+    /// The chat list's search box.
+    pub search: String,
+    /// A file is being uploaded.
+    pub uploading: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -232,6 +239,12 @@ pub fn select(st: &mut State, id: &str) {
         return;
     }
     v.current = Some(id.to_string());
+    v.divider = v
+        .channels
+        .ready()
+        .and_then(|l| l.iter().find(|c| c.id == id))
+        .filter(|c| c.unread > 0)
+        .map(|c| (c.last_read, c.unread));
     v.msgs.clear();
     v.heights.clear();
     v.more = false;
@@ -332,10 +345,29 @@ pub fn send(st: &mut State) {
         return;
     }
     let mentions = mentioned(&body, &v.mentions, &v.people);
-    let card = v.card.take().map(|c| json!({ "kind": c.kind, "id": c.id }));
+    let card = v.card.take();
     v.draft.clear();
     v.mentions.clear();
-    v.to_bottom = true;
+    post_with(st, ch, body, card, mentions);
+}
+
+/// Post a message to a channel (a snippet, made in its own dialog, comes this way).
+pub fn post(st: &mut State, ch: String, body: String, card: Option<ChatCard>) {
+    let mentions = match st.chat.view.as_deref() {
+        Some(v) => {
+            let ids: Vec<String> = v.people.iter().map(|(id, _)| id.clone()).collect();
+            mentioned(&body, &ids, &v.people)
+        }
+        None => vec![],
+    };
+    post_with(st, ch, body, card, mentions);
+}
+
+fn post_with(st: &mut State, ch: String, body: String, card: Option<ChatCard>, mentions: Vec<String>) {
+    if let Some(v) = st.chat.view.as_deref_mut() {
+        v.to_bottom = true;
+    }
+    let card = card.map(|c| json!({ "kind": c.kind, "id": c.id }));
     let b = json!({ "body": body, "card": card, "mentions": mentions });
     api(
         st,
@@ -442,6 +474,7 @@ pub fn share_item(st: &mut State, item: &str) {
         id: it.id.clone(),
         name: it.name.clone(),
         method,
+        ..Default::default()
     };
     if !available(st) {
         return st.error("Chat works in a team workspace on a team server.");
@@ -478,6 +511,179 @@ fn upsert_channel(st: &mut State, c: ChatChannel) {
         }),
     }
     list.sort_by(|a, b| (!a.members.is_empty(), &a.name).cmp(&(!b.members.is_empty(), &b.name)));
+}
+
+/// Largest file to attach (the server says the same).
+pub const MAX_FILE: u64 = 10 * 1024 * 1024;
+
+/// "1.2 MB", "340 KB", "12 bytes".
+pub fn size_label(n: i64) -> String {
+    match n {
+        n if n >= 1024 * 1024 => format!("{:.1} MB", n as f64 / 1_048_576.0),
+        n if n >= 1024 => format!("{} KB", n / 1024),
+        n => format!("{n} bytes"),
+    }
+}
+
+/// A file's type from its name (the server stores it; it decides how teammates' systems open it).
+fn mime_of(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        "json" => "application/json",
+        "txt" | "log" | "md" => "text/plain",
+        "csv" => "text/csv",
+        "xml" => "application/xml",
+        "yaml" | "yml" => "application/yaml",
+        "zip" => "application/zip",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Opened by the system after download: documents and pictures, never programs or scripts.
+fn safe_to_open(name: &str) -> bool {
+    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "pdf" | "txt" | "log" | "md" | "csv" | "json" | "xml" | "yaml" | "yml"
+    )
+}
+
+/// `name=...` for a URL query.
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Attach a file to the draft: upload it to the open channel (shown as "Uploading…"), then it
+/// waits in the composer like a request card, to send with or without text.
+pub fn attach_file(st: &mut State, path: std::path::PathBuf) {
+    let Some(v) = st.chat.view.as_deref_mut() else { return };
+    let Some(ch) = v.current.clone() else { return };
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    if size == 0 {
+        return st.error("That file is empty or can't be read.");
+    }
+    if size > MAX_FILE {
+        return st.error(format!(
+            "{} is {}. Files can be up to 10 MB.",
+            path.display(),
+            size_label(size as i64)
+        ));
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".into());
+    v.uploading = true;
+    st.net.exec(
+        move |_| std::fs::read(&path),
+        move |st, res| match res {
+            Ok(bytes) => {
+                let mime = mime_of(&name).to_string();
+                let url = format!("/chat/{ch}/files?name={}", enc(&name));
+                st.net.upload::<serde_json::Value>(&url, bytes, mime, move |st, res| {
+                    let Some(v) = st.chat.view.as_deref_mut() else { return };
+                    v.uploading = false;
+                    match res {
+                        Ok(f) if v.current.as_deref() == Some(ch.as_str()) => {
+                            v.card = Some(ChatCard {
+                                kind: "file".into(),
+                                id: f["id"].as_str().unwrap_or_default().into(),
+                                name: f["name"].as_str().unwrap_or(&name).into(),
+                                size: f["size"].as_i64().unwrap_or(0),
+                                mime: f["mime"].as_str().unwrap_or_default().into(),
+                                ..Default::default()
+                            });
+                            v.focus = true;
+                        }
+                        Ok(_) => {}
+                        Err(e) => st.error(e.msg),
+                    }
+                });
+            }
+            Err(e) => {
+                if let Some(v) = st.chat.view.as_deref_mut() {
+                    v.uploading = false;
+                }
+                st.error(format!("Can't read the file: {e}"));
+            }
+        },
+    );
+}
+
+/// Where downloads go: the Downloads folder, else home.
+fn downloads() -> std::path::PathBuf {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from);
+    match home {
+        Some(h) if h.join("Downloads").is_dir() => h.join("Downloads"),
+        Some(h) => h,
+        None => crate::persist::data_dir(),
+    }
+}
+
+/// Download a file someone sent into Downloads (never over another file), then open it when it's
+/// a document or picture; anything else is only saved.
+pub fn open_file(st: &mut State, c: ChatCard) {
+    st.toast(format!("Downloading {}…", c.name));
+    st.net.download(&format!("/chat/files/{}", c.id), move |st, res| {
+        let bytes = match res {
+            Ok(b) => b,
+            Err(e) => return st.error(e.msg),
+        };
+        // the name as a plain file name: no folders, no hidden or empty name
+        let clean: String = c
+            .name
+            .chars()
+            .map(|ch| if "/\\:*?\"<>|".contains(ch) || ch.is_control() { '_' } else { ch })
+            .collect();
+        let clean = clean.trim_start_matches('.').trim().to_string();
+        let clean = if clean.is_empty() { "file".to_string() } else { clean };
+        let dir = downloads();
+        let (stem, ext) = match clean.rsplit_once('.') {
+            Some((a, b)) => (a.to_string(), format!(".{b}")),
+            None => (clean.clone(), String::new()),
+        };
+        let mut path = dir.join(&clean);
+        let mut n = 1;
+        while path.exists() {
+            path = dir.join(format!("{stem} ({n}){ext}"));
+            n += 1;
+        }
+        if let Err(e) = std::fs::write(&path, &bytes) {
+            return st.error(format!("Can't save {}: {e}", path.display()));
+        }
+        if safe_to_open(&clean) {
+            let opener = if cfg!(windows) {
+                "explorer"
+            } else if cfg!(target_os = "macos") {
+                "open"
+            } else {
+                "xdg-open"
+            };
+            let _ = std::process::Command::new(opener).arg(&path).spawn();
+        }
+        st.toast(format!("Saved to {}", path.display()));
+    });
+}
+
+/// A message's line in the chat list: its text, or what is attached.
+pub fn preview(m: &ChatMessage) -> String {
+    let body = m.body.lines().next().unwrap_or("").trim();
+    match (&m.card, body.is_empty()) {
+        (Some(c), true) if c.kind == "file" => format!("📎 {}", c.name),
+        (Some(c), true) if c.kind == "snippet" => format!("📝 {}", c.name),
+        (Some(c), true) => c.name.clone(),
+        _ => body.to_string(),
+    }
 }
 
 /// A new or edited message for the open channel's list.
@@ -526,6 +732,8 @@ pub fn on_event(st: &mut State, ev: &Event) {
         channel,
         message,
         deleted,
+        read_by,
+        read_to,
     } = ev
     else {
         return;
@@ -555,7 +763,28 @@ pub fn on_event(st: &mut State, ev: &Event) {
     if *deleted > 0 {
         remove(st, *deleted);
     }
+    // seen ticks: the other person read the direct message this far
+    if *read_to > 0 && read_by != &crate::team::my_id(st) {
+        if let Some(c) = view_for(st, ws)
+            .and_then(|v| v.channels.ready_mut())
+            .and_then(|l| l.iter_mut().find(|c| &c.id == channel_id))
+        {
+            c.peer_read = c.peer_read.max(*read_to);
+        }
+    }
     let Some(m) = message else { return };
+    // the chat list's preview line and order
+    if m.edited_at == 0 {
+        if let Some(c) = view_for(st, ws)
+            .and_then(|v| v.channels.ready_mut())
+            .and_then(|l| l.iter_mut().find(|c| &c.id == channel_id))
+        {
+            c.last_body = preview(m);
+            c.last_user = m.user_name.clone();
+            c.last_at = m.at;
+            c.last_id = c.last_id.max(m.id);
+        }
+    }
     let me = crate::team::my_id(st);
     let viewing = st.chat.open
         && st
@@ -648,6 +877,8 @@ pub(crate) mod tests {
             channel: None,
             message: Some(m),
             deleted: 0,
+            read_by: String::new(),
+            read_to: 0,
         }
     }
 
@@ -718,6 +949,8 @@ pub(crate) mod tests {
                 channel: None,
                 message: None,
                 deleted: 1,
+                read_by: String::new(),
+                read_to: 0,
             },
         );
         assert!(st.chat.view.as_ref().unwrap().msgs.is_empty());

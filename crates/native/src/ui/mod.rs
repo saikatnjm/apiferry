@@ -24,6 +24,7 @@ pub mod runner;
 pub mod settings;
 pub mod sidebar;
 pub mod signin;
+pub mod snippet;
 pub mod statusbar;
 pub mod tabs;
 pub mod team;

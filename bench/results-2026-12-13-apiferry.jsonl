@@ -1,0 +1,3 @@
+{"app": "Apiferry", "window": 0.10109607699268963, "ready": 0.10109607699268963, "idle_pss_mb": 58.576171875, "peak_rss_mb": 98.83203125, "processes": 1, "idle_cpu_pct": 0.03327689186904459, "settle": 0.1, "idle_s": 30}
+{"app": "Apiferry", "window": 0.23307806299999356, "ready": 0.23307806299999356, "idle_pss_mb": 58.4677734375, "peak_rss_mb": 98.71875, "processes": 1, "idle_cpu_pct": 0.03327590665101658, "settle": 0.1, "idle_s": 30}
+{"app": "Apiferry", "window": 0.10121559200342745, "ready": 0.10121559200342745, "idle_pss_mb": 56.8779296875, "peak_rss_mb": 98.69921875, "processes": 1, "idle_cpu_pct": 0.03329398827920427, "settle": 0.1, "idle_s": 30}

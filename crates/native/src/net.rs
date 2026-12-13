@@ -195,6 +195,68 @@ impl Net {
         });
     }
 
+    /// POST raw bytes (a chat file) to the API; the JSON reply is parsed like `call`.
+    pub fn upload<T: DeserializeOwned + Send + 'static>(
+        &self,
+        path: &str,
+        bytes: Vec<u8>,
+        mime: String,
+        done: impl FnOnce(&mut State, Result<T, ApiErr>) + Send + 'static,
+    ) {
+        let (base, token) = self.inner.conn.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let url = format!("{base}/api{path}");
+        let client = self.http().clone();
+        self.run(
+            async move {
+                let mut b = client.post(&url).header("Content-Type", mime).body(bytes);
+                if let Some(t) = token {
+                    b = b.header("Authorization", format!("Bearer {t}"));
+                }
+                let r = b
+                    .send()
+                    .await
+                    .map_err(|e| ApiErr::local(format!("Can't reach the server ({})", short_err(&e))))?;
+                let status = r.status().as_u16();
+                let text = r
+                    .text()
+                    .await
+                    .map_err(|e| ApiErr::local(format!("The upload broke ({})", short_err(&e))))?;
+                reply::<T>(status, &text)
+            },
+            done,
+        );
+    }
+
+    /// GET raw bytes (a chat file) from the API.
+    pub fn download(&self, path: &str, done: impl FnOnce(&mut State, Result<Vec<u8>, ApiErr>) + Send + 'static) {
+        let (base, token) = self.inner.conn.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let url = format!("{base}/api{path}");
+        let client = self.http().clone();
+        self.run(
+            async move {
+                let mut b = client.get(&url);
+                if let Some(t) = token {
+                    b = b.header("Authorization", format!("Bearer {t}"));
+                }
+                let r = b
+                    .send()
+                    .await
+                    .map_err(|e| ApiErr::local(format!("Can't reach the server ({})", short_err(&e))))?;
+                let status = r.status().as_u16();
+                let bytes = r
+                    .bytes()
+                    .await
+                    .map_err(|e| ApiErr::local(format!("The download broke ({})", short_err(&e))))?;
+                if (200..300).contains(&status) {
+                    Ok(bytes.to_vec())
+                } else {
+                    reply::<Value>(status, &String::from_utf8_lossy(&bytes)).map(|_| vec![])
+                }
+            },
+            done,
+        );
+    }
+
     /// Run blocking work (scripts, then a send) on the runtime's blocking pool. `work` gets a
     /// runtime handle so it can wait on async calls (the HTTP engine) from there.
     pub fn exec<R: Send + 'static>(
@@ -326,14 +388,19 @@ async fn request<T: DeserializeOwned>(
         .text()
         .await
         .map_err(|e| ApiErr::local(format!("The connection broke ({})", short_err(&e))))?;
+    reply(status, &text)
+}
+
+/// A reply's body: parsed on success, else the server's `error` message.
+fn reply<T: DeserializeOwned>(status: u16, text: &str) -> Result<T, ApiErr> {
     if (200..300).contains(&status) {
-        apiferry_core::de::from_json(if text.trim().is_empty() { "null" } else { &text }).map_err(|e| ApiErr {
+        apiferry_core::de::from_json(if text.trim().is_empty() { "null" } else { text }).map_err(|e| ApiErr {
             status,
             msg: format!("Unexpected reply from the server: {e}"),
             body: Value::Null,
         })
     } else {
-        let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let body: Value = serde_json::from_str(text).unwrap_or(Value::Null);
         let msg = body
             .get("error")
             .and_then(|e| e.as_str())

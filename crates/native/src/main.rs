@@ -27,6 +27,7 @@ mod gitbackup;
 mod host;
 mod local;
 mod localdata;
+mod localtime;
 mod net;
 mod oauth;
 mod persist;
@@ -35,6 +36,7 @@ mod proto;
 mod runner;
 #[cfg(feature = "shots")]
 mod shots;
+mod snippet;
 mod state;
 mod team;
 mod theme;

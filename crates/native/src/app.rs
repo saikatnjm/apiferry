@@ -43,6 +43,7 @@ impl App {
         net.set_ctx(&cc.egui_ctx);
         let st = State::new(net, files);
         theme::apply(&cc.egui_ctx, st.settings.theme);
+        theme::add_emoji(&cc.egui_ctx);
         App {
             st,
             start,

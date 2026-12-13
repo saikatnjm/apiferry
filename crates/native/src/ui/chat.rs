@@ -2,13 +2,15 @@
 //! the sidebar, and the conversation in the work area (day separators, messages grouped by
 //! author, `@mentions` highlighted, request cards that open with a click, Enter to send).
 //! Only the messages on screen are laid out; the rest keep their measured height.
+mod list;
+
 use crate::chat::{self, View};
 use crate::state::State;
 use crate::team;
 use crate::theme::{self, p};
 use crate::ui;
-use crate::ui::team::{avatar, badge};
-use apiferry_core::{ChatCard, ChatChannel, ChatMessage};
+use crate::ui::team::badge;
+use apiferry_core::{ChatCard, ChatMessage};
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use eframe::egui::{self, pos2, vec2, Align, Align2, CornerRadius, Key, Rect, RichText, Sense, Stroke, Ui, UiBuilder};
 
@@ -28,6 +30,12 @@ enum Do {
     Older,
     Newest,
     Open(ChatCard),
+    Attach(std::path::PathBuf),
+    /// "Create snippet" with this text, for the open channel (its id and name).
+    NewSnippet(String, String, String),
+    FetchSnippet(String),
+    OpenSnippet(String),
+    Copied,
 }
 
 /// The rail entry under the others, with the unread count (a team workspace only).
@@ -83,7 +91,23 @@ pub fn rail(ui: &mut Ui, st: &mut State) {
     });
 }
 
-/// The channel list in the sidebar. False when Chat isn't open (the sidebar draws its own).
+/// One line of the chat list: a channel or a person (with or without a conversation yet).
+struct Entry {
+    /// The channel to open; None: a person with no direct message yet.
+    channel: Option<String>,
+    person: Option<String>,
+    title: String,
+    preview: String,
+    at: i64,
+    unread: i64,
+    mentions: i64,
+    /// A team channel (rename / archive menu).
+    named: bool,
+}
+
+/// The chat list in the sidebar, newest conversation first (like a phone's messenger): channels
+/// and people together, each with its last message, time and unread count. False when Chat isn't
+/// open (the sidebar draws its own).
 pub fn left_panel(ui: &mut Ui, st: &mut State) -> bool {
     if !st.chat.open {
         return false;
@@ -91,77 +115,121 @@ pub fn left_panel(ui: &mut Ui, st: &mut State) -> bool {
     chat::sync(st);
     let me = team::my_id(st);
     let can_edit = st.can_edit();
-    let ws_name = st.workspace().map(|w| w.name.clone()).unwrap_or_default();
     let Some(mut v) = st.chat.view.take() else { return true };
     let mut todo = vec![];
-    ui.horizontal(|ui| {
-        ui.set_min_height(28.0);
-        ui.label(RichText::new("Chat").color(p().text).strong());
-        ui.label(RichText::new(ws_name).color(p().text_faint).small());
+    heading(ui, "Chats", can_edit.then_some("New channel"), || {
+        v.new_channel = Some(String::new());
+        v.rename = None;
     });
-    ui.add_space(4.0);
-    egui::ScrollArea::vertical().id_salt("chat-left").auto_shrink(false).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        if !ui::team::loaded(ui, &v.channels) {
-            return;
-        }
-        heading(ui, "Channels", can_edit.then_some("New channel"), || {
-            v.new_channel = Some(String::new());
-            v.rename = None;
-        });
-        let list: Vec<ChatChannel> = v.channels.ready().cloned().unwrap_or_default();
-        for c in list.iter().filter(|c| c.members.is_empty() && !c.archived) {
-            if v.rename.as_deref() == Some(c.id.as_str()) {
-                name_box(ui, &mut v, &mut todo);
-                continue;
-            }
-            let r = row(
-                ui,
-                &format!("# {}", c.name),
-                None,
-                v.current.as_ref() == Some(&c.id),
-                c.unread,
-                c.mentions,
-            );
-            if r.clicked() {
-                todo.push(Do::Select(c.id.clone()));
-            }
-            if can_edit && c.name != "general" {
-                r.context_menu(|ui| {
-                    if ui::menu_item(ui, "edit", "Rename") {
-                        v.rename = Some(c.id.clone());
-                        v.new_channel = Some(c.name.clone());
-                    }
-                    if ui::menu_item(ui, "trash", "Archive") {
-                        todo.push(Do::Archive(c.id.clone()));
-                    }
-                });
-            }
-        }
-        if v.new_channel.is_some() && v.rename.is_none() {
-            name_box(ui, &mut v, &mut todo);
-        }
-        ui.add_space(10.0);
-        heading(ui, "Direct messages", None, || {});
-        let people: Vec<(String, String)> = v.people.iter().filter(|(id, _)| *id != me).cloned().collect();
-        if people.is_empty() {
-            ui::team::hint(ui, "Nobody else is in this workspace yet.");
-        }
-        for (id, name) in people {
-            let dm = list.iter().find(|c| c.members.contains(&id));
-            let (n, m) = dm.map(|c| (c.unread, c.mentions)).unwrap_or_default();
-            let on = dm.is_some_and(|c| v.current.as_ref() == Some(&c.id));
-            if row(ui, &name, Some(&name), on, n, m).clicked() {
-                todo.push(match dm {
-                    Some(c) => Do::Select(c.id.clone()),
-                    None => Do::Dm(id.clone()),
-                });
-            }
-        }
-    });
+    ui.add(
+        egui::TextEdit::singleline(&mut v.search)
+            .hint_text("Search chats")
+            .desired_width(f32::INFINITY),
+    );
+    ui.add_space(6.0);
+    if !ui::team::loaded(ui, &v.channels) {
+        st.chat.view = Some(v);
+        return true;
+    }
+    // a new or renamed channel's name, above the list
+    if v.new_channel.is_some() {
+        name_box(ui, &mut v, &mut todo);
+        ui.add_space(4.0);
+    }
+    list::draw(ui, &mut v, &me, can_edit, &mut todo);
     st.chat.view = Some(v);
     run(st, todo);
     true
+}
+
+/// A round picture: a person's initials, or `#` for a channel.
+fn round(painter: &egui::Painter, at: egui::Pos2, r: f32, name: &str, channel: bool) {
+    let (fill, text) = if channel {
+        (theme::alpha(p().accent, 0.22), "#".to_string())
+    } else {
+        (theme::alpha(name_color(name), 0.30), initials(name))
+    };
+    painter.circle_filled(at, r, fill);
+    painter.text(at, Align2::CENTER_CENTER, text, theme::body(r * 0.8), p().text);
+}
+
+/// A steady color per name (the sender's name in channels, avatars).
+fn name_color(name: &str) -> egui::Color32 {
+    let h = name.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
+    let pal = p();
+    [pal.accent, pal.accent2, pal.ok, pal.warn, pal.post, pal.put, pal.patch, pal.get][h as usize % 8]
+}
+
+/// A chat list row: picture, name and time, last message and unread count.
+fn chat_row(ui: &mut Ui, e: &Entry, on: bool, now: i64) -> egui::Response {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 58.0), Sense::click());
+    let painter = ui.painter();
+    if on || resp.hovered() {
+        painter.rect_filled(rect, CornerRadius::same(theme::RADIUS), if on { p().raised } else { p().surface });
+    }
+    let name = e.title.trim_start_matches("# ");
+    round(painter, pos2(rect.min.x + 26.0, rect.center().y), 19.0, name, e.person.is_none());
+    let x = rect.min.x + 54.0;
+    let right = rect.max.x - 10.0;
+    let unread = e.unread > 0;
+    // first line: name, time
+    let time = if e.at > 0 {
+        crate::localtime::short(e.at, now)
+    } else {
+        String::new()
+    };
+    let time_g = painter.layout_no_wrap(time, theme::body(11.0), if unread { p().accent } else { p().text_faint });
+    let tw = time_g.size().x;
+    painter.galley(pos2(right - tw, rect.min.y + 12.0), time_g, p().text_faint);
+    let title_font = if unread { theme::body(13.5) } else { theme::body(13.0) };
+    painter
+        .with_clip_rect(Rect::from_min_max(pos2(x, rect.min.y), pos2(right - tw - 8.0, rect.max.y)))
+        .text(
+            pos2(x, rect.min.y + 18.0),
+            Align2::LEFT_CENTER,
+            &e.title,
+            title_font,
+            if unread || on { p().text } else { p().text_weak },
+        );
+    // second line: last message, unread count
+    let badge_w = if unread { 30.0 } else { 0.0 };
+    let preview = if e.preview.is_empty() {
+        if e.channel.is_some() {
+            "No messages yet".to_string()
+        } else {
+            "Say hello".to_string()
+        }
+    } else {
+        e.preview.clone()
+    };
+    painter
+        .with_clip_rect(Rect::from_min_max(pos2(x, rect.min.y), pos2(right - badge_w, rect.max.y)))
+        .text(
+            pos2(x, rect.min.y + 39.0),
+            Align2::LEFT_CENTER,
+            preview,
+            theme::body(12.0),
+            if unread { p().text_weak } else { p().text_faint },
+        );
+    if unread {
+        let at = pos2(right - 10.0, rect.min.y + 39.0);
+        if e.mentions > 0 {
+            painter.text(at - vec2(20.0, 0.0), Align2::CENTER_CENTER, "@", theme::body(12.0), p().accent);
+        }
+        badge(ui, at, e.unread);
+    }
+    let tip = match (e.unread, e.mentions) {
+        (0, _) => String::new(),
+        (n, 0) => format!("{n} unread"),
+        (n, m) => format!("{n} unread, {m} mention you"),
+    };
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if tip.is_empty() {
+        resp
+    } else {
+        resp.on_hover_text(tip)
+    }
 }
 
 fn heading(ui: &mut Ui, text: &str, add: Option<&str>, on_add: impl FnOnce()) {
@@ -199,54 +267,6 @@ fn name_box(ui: &mut Ui, v: &mut View, todo: &mut Vec<Do>) {
         }
         v.new_channel = None;
         v.rename = None;
-    }
-}
-
-/// A channel or person row: selected bar, name (bold when unread), count.
-fn row(ui: &mut Ui, label: &str, person: Option<&str>, on: bool, unread: i64, mentions: i64) -> egui::Response {
-    let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
-    if on || resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(theme::RADIUS), if on { p().raised } else { p().surface });
-    }
-    if on {
-        ui.painter().rect_filled(
-            Rect::from_min_size(pos2(rect.min.x, rect.min.y + 6.0), vec2(2.0, 16.0)),
-            1.0,
-            p().accent,
-        );
-    }
-    let mut x = rect.min.x + 10.0;
-    if let Some(name) = person {
-        let c = pos2(x + 8.0, rect.center().y);
-        ui.painter().circle_filled(c, 9.0, theme::alpha(p().accent2, 0.35));
-        ui.painter()
-            .text(c, Align2::CENTER_CENTER, initials(name), theme::body(8.5), p().text);
-        x += 24.0;
-    }
-    let color = if unread > 0 || on { p().text } else { p().text_weak };
-    let clip = Rect::from_min_max(pos2(x, rect.min.y), pos2(rect.max.x - 34.0, rect.max.y));
-    ui.painter()
-        .with_clip_rect(clip)
-        .text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, theme::body(13.0), color);
-    if unread > 0 {
-        let at = pos2(rect.max.x - 16.0, rect.center().y);
-        if mentions > 0 {
-            ui.painter().circle_filled(at - vec2(22.0, 0.0), 3.0, p().warn);
-        }
-        badge(ui, at, unread);
-    }
-    let tip = match (unread, mentions) {
-        (0, _) => String::new(),
-        (n, 0) => format!("{n} unread"),
-        (n, m) => format!("{n} unread, {m} mention you"),
-    };
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if tip.is_empty() {
-        resp
-    } else {
-        resp.on_hover_text(tip)
     }
 }
 
@@ -324,16 +344,22 @@ fn conversation(ui: &mut Ui, st: &State, v: &mut View, todo: &mut Vec<Do>) {
         .and_then(|id| v.channels.ready()?.iter().find(|c| &c.id == id))
         .is_some_and(|c| !c.members.is_empty());
     ui.horizontal(|ui| {
-        ui.set_min_height(34.0);
-        ui.label(RichText::new(&title).size(15.0).strong().color(p().text));
-        let note = if archived {
-            "archived: read only"
-        } else if dm {
-            "only the two of you see this"
-        } else {
-            "everyone in this workspace sees this"
-        };
-        ui.label(RichText::new(note).color(p().text_faint).small());
+        ui.set_min_height(44.0);
+        let (r, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
+        round(ui.painter(), r.center(), 17.0, title.trim_start_matches("# "), !dm);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add_space(3.0);
+            ui.label(RichText::new(title.trim_start_matches("# ")).size(15.0).strong().color(p().text));
+            let note = if archived {
+                "archived: read only".to_string()
+            } else if dm {
+                "only the two of you see this".to_string()
+            } else {
+                format!("channel · {} people in the team", v.people.len())
+            };
+            ui.label(RichText::new(note).color(p().text_faint).small());
+        });
     });
     ui.separator();
     // the composer stays at the bottom, the messages scroll above it
@@ -346,15 +372,42 @@ fn conversation(ui: &mut Ui, st: &State, v: &mut View, todo: &mut Vec<Do>) {
                 composer(ui, st, v, &title, todo);
             }
         });
-    messages(ui, v, &me, manage && !dm, todo);
+    let peer_read = v
+        .current
+        .as_ref()
+        .and_then(|id| v.channels.ready()?.iter().find(|c| &c.id == id))
+        .map(|c| c.peer_read)
+        .unwrap_or(0);
+    messages(ui, v, &me, manage && !dm, dm, peer_read, &st.extras.snippets, todo);
 }
 
-/// Day separator text for a unix time.
-fn day(at: i64) -> String {
-    ui::day_label(at as u64 * 1000, crate::state::now_ms()).replace("0 days ago", "Today")
+/// How a message is drawn: its place in the conversation.
+struct Place<'a> {
+    new_day: bool,
+    /// The first of a run of messages by one person.
+    head: bool,
+    /// "N unread messages" goes above it.
+    divider: Option<i64>,
+    me: &'a str,
+    my_name: &'a str,
+    names: &'a [String],
+    manage: bool,
+    dm: bool,
+    peer_read: i64,
+    snips: &'a crate::snippet::Snippets,
 }
 
-fn messages(ui: &mut Ui, v: &mut View, me: &str, manage: bool, todo: &mut Vec<Do>) {
+#[allow(clippy::too_many_arguments)]
+fn messages(
+    ui: &mut Ui,
+    v: &mut View,
+    me: &str,
+    manage: bool,
+    dm: bool,
+    peer_read: i64,
+    snips: &crate::snippet::Snippets,
+    todo: &mut Vec<Do>,
+) {
     let w = ui.available_width();
     if (w - v.width).abs() > 1.0 {
         v.width = w;
@@ -364,13 +417,12 @@ fn messages(ui: &mut Ui, v: &mut View, me: &str, manage: bool, todo: &mut Vec<Do
     let anchor = v.anchor.take();
     let names: Vec<String> = v.people.iter().map(|(_, n)| n.clone()).collect();
     let my_name = v.people.iter().find(|(id, _)| id == me).map(|(_, n)| n.clone()).unwrap_or_default();
-    let mut area = egui::ScrollArea::vertical()
+    // to the bottom: the last message is drawn and scrolled to below. (A huge scroll offset here
+    // pushed every position to about -1e38, and the layout's sizes became NaN: nothing showed.)
+    let area = egui::ScrollArea::vertical()
         .id_salt(("chat-msgs", v.current.clone()))
         .auto_shrink([false, false])
         .stick_to_bottom(true);
-    if to_bottom {
-        area = area.vertical_scroll_offset(f32::MAX / 4.0);
-    }
     area.show_viewport(ui, |ui, view| {
         let origin = ui.max_rect().min;
         let mut y = 0.0;
@@ -402,9 +454,16 @@ fn messages(ui: &mut Ui, v: &mut View, me: &str, manage: bool, todo: &mut Vec<Do
         for i in 0..n {
             let m = &v.msgs[i];
             let prev = i.checked_sub(1).map(|j| &v.msgs[j]);
-            let new_day = prev.is_none_or(|q| q.at.div_euclid(86_400) != m.at.div_euclid(86_400));
-            let head = new_day || prev.is_none_or(|q| q.user_id != m.user_id || m.at - q.at > GROUP_S || q.card.is_some());
-            let guess = if head { 52.0 } else { 24.0 } + if new_day { 30.0 } else { 0.0 } + if m.card.is_some() { 56.0 } else { 0.0 };
+            let new_day = prev.is_none_or(|q| crate::localtime::day(q.at) != crate::localtime::day(m.at));
+            let head = new_day || prev.is_none_or(|q| q.user_id != m.user_id || m.at - q.at > GROUP_S);
+            let divider = v
+                .divider
+                .filter(|(after, _)| m.id > *after && prev.is_none_or(|q| q.id <= *after))
+                .map(|(_, n)| n);
+            let guess = if head { 50.0 } else { 40.0 }
+                + if new_day { 30.0 } else { 0.0 }
+                + if divider.is_some() { 30.0 } else { 0.0 }
+                + if m.card.is_some() { 56.0 } else { 0.0 };
             let h = v.heights.get(&m.id).copied().unwrap_or(guess);
             let force = (to_bottom && i + 1 == n) || anchor == Some(m.id);
             let on_screen = y + h >= view.min.y - 200.0 && y <= view.max.y + 200.0;
@@ -412,7 +471,19 @@ fn messages(ui: &mut Ui, v: &mut View, me: &str, manage: bool, todo: &mut Vec<Do
                 let r = Rect::from_min_size(pos2(origin.x, origin.y + y), vec2(w, 4000.0));
                 let mut child = ui.new_child(UiBuilder::new().max_rect(r).id_salt(("chat-msg", m.id)));
                 let id = m.id;
-                draw_message(&mut child, v, i, new_day, head, me, &my_name, &names, manage, todo);
+                let place = Place {
+                    new_day,
+                    head,
+                    divider,
+                    me,
+                    my_name: &my_name,
+                    names: &names,
+                    manage,
+                    dm,
+                    peer_read,
+                    snips,
+                };
+                draw_message(&mut child, v, i, &place, todo);
                 let used = child.min_rect().height() + 2.0;
                 v.heights.insert(id, used);
                 let drawn = Rect::from_min_size(r.min, vec2(w, used));
@@ -440,107 +511,196 @@ fn messages(ui: &mut Ui, v: &mut View, me: &str, manage: bool, todo: &mut Vec<Do
     });
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_message(
-    ui: &mut Ui,
-    v: &mut View,
-    i: usize,
-    new_day: bool,
-    head: bool,
-    me: &str,
-    my_name: &str,
-    names: &[String],
-    manage: bool,
-    todo: &mut Vec<Do>,
-) {
+/// One message as a bubble: yours on the right, others' on the left (with their name and picture
+/// in a channel), the time and, for yours in a direct message, ticks (✓ sent, ✓✓ read) inside.
+fn draw_message(ui: &mut Ui, v: &mut View, i: usize, at: &Place, todo: &mut Vec<Do>) {
     let m: ChatMessage = v.msgs[i].clone();
-    if new_day {
-        ui.add_space(6.0);
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
-        let label = day(m.at);
-        let tw = 9.0 * label.len() as f32 * 0.62 + 20.0;
-        ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, p().border));
-        let pill = Rect::from_center_size(r.center(), vec2(tw, 18.0));
-        ui.painter().rect_filled(pill, 9.0, p().surface);
-        ui.painter()
-            .rect_stroke(pill, 9.0, Stroke::new(1.0, p().border), egui::StrokeKind::Inside);
-        ui.painter()
-            .text(pill.center(), Align2::CENTER_CENTER, label, theme::body(11.0), p().text_weak);
-        ui.add_space(4.0);
-    }
-    if head {
-        ui.add_space(8.0);
-    }
     let w = ui.available_width();
-    let hover_rect = Rect::from_min_size(ui.cursor().min, vec2(w, 22.0));
-    let hovered = ui.rect_contains_pointer(Rect::from_min_size(ui.cursor().min, vec2(w, if head { 44.0 } else { 22.0 })));
-    let mine = m.user_id == me;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        if head {
-            avatar(ui, &m.user_name);
-        } else {
-            ui.add_space(24.0);
-        }
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            if head {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&m.user_name).strong().color(p().text));
-                    let edited = if m.edited_at > 0 { " · edited" } else { "" };
-                    ui.label(
-                        RichText::new(format!("{}{edited}", team::ago(m.at, team::now_s())))
-                            .color(p().text_faint)
-                            .small(),
-                    )
-                    .on_hover_text(team::date(m.at));
-                });
-            }
-            let mut cancel = false;
-            match &mut v.editing {
-                Some((id, text)) if *id == m.id => {
-                    ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY));
-                    ui.horizontal(|ui| {
-                        if ui::team::accent_if(ui, !text.trim().is_empty(), "Save") {
-                            todo.push(Do::SaveEdit);
-                        }
-                        cancel = ui::button(ui, "Cancel").clicked();
-                    });
-                }
-                _ => {
-                    if !m.body.is_empty() {
-                        ui.add(egui::Label::new(body_job(&m.body, names, my_name)).wrap());
-                    }
-                    if !head && m.edited_at > 0 && m.body.is_empty() {
-                        ui.label(RichText::new("edited").color(p().text_faint).small());
-                    }
-                }
-            }
-            if cancel {
-                v.editing = None;
-            }
-            if let Some(c) = &m.card {
-                if card(ui, c, m.id).clicked() {
-                    todo.push(Do::Open(c.clone()));
-                }
-            }
-        });
-    });
-    // actions on hover, at the right of the first line
-    let can_delete = mine || manage;
-    if (hovered || v.deleting == Some(m.id)) && v.editing.is_none() && (mine || can_delete) {
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(hover_rect)
-                .layout(egui::Layout::right_to_left(Align::Center)),
+    if at.new_day {
+        ui.add_space(6.0);
+        let (r, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
+        let g = ui
+            .painter()
+            .layout_no_wrap(crate::localtime::day_name(m.at, team::now_s()), theme::body(11.0), p().text_weak);
+        let pill = Rect::from_center_size(r.center(), g.size() + vec2(20.0, 8.0));
+        ui.painter().rect_filled(pill, 11.0, p().raised);
+        ui.painter().galley(pill.center() - g.size() / 2.0, g, p().text_weak);
+        ui.add_space(2.0);
+    }
+    if let Some(n) = at.divider {
+        ui.add_space(6.0);
+        let (r, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
+        ui.painter().rect_filled(r, 0.0, theme::alpha(p().accent, 0.10));
+        ui.painter().text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            format!("{n} unread message{}", if n == 1 { "" } else { "s" }),
+            theme::body(11.5),
+            p().accent,
         );
-        if can_delete {
+    }
+    ui.add_space(if at.head { 6.0 } else { 2.0 });
+    let mine = m.user_id == at.me;
+    let pic = !at.dm && !mine;
+    let maxw = (w * 0.68).clamp(200.0, 560.0);
+    let row = Rect::from_min_size(ui.cursor().min, vec2(w, 30.0));
+    let hovered = ui.rect_contains_pointer(row.expand2(vec2(0.0, 10.0)));
+    let layout = if mine {
+        egui::Layout::right_to_left(Align::Min)
+    } else {
+        egui::Layout::left_to_right(Align::Min)
+    };
+    ui.with_layout(layout, |ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if pic {
+            let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+            if at.head {
+                round(ui.painter(), r.center(), 14.0, &m.user_name, false);
+            }
+        }
+        // the bubble, with a pointed corner on the first of a run
+        let tail = if at.head { 3 } else { 12 };
+        let radius = if mine {
+            CornerRadius {
+                nw: 12,
+                ne: tail,
+                sw: 12,
+                se: 12,
+            }
+        } else {
+            CornerRadius {
+                nw: tail,
+                ne: 12,
+                sw: 12,
+                se: 12,
+            }
+        };
+        let fill = if mine { mine_fill() } else { p().raised };
+        let edited = m.edited_at > 0;
+        let foot = format!("{}{}", if edited { "edited  " } else { "" }, crate::localtime::clock(m.at));
+        let foot_g = ui.painter().layout_no_wrap(foot, theme::body(10.5), p().text_faint);
+        let ticks_w = if mine { 18.0 } else { 0.0 };
+        // the bubble fits its content: the text's width when laid out, the card, the name, the time
+        let inner_max = maxw - 20.0;
+        let editing = v.editing.as_ref().is_some_and(|(id, _)| *id == m.id);
+        let body_w = if m.body.is_empty() {
+            0.0
+        } else {
+            let mut job = body_job(&m.body, at.names, at.my_name);
+            job.wrap.max_width = inner_max;
+            ui.painter().layout_job(job).size().x
+        };
+        let name_w = if pic && at.head {
+            ui.painter()
+                .layout_no_wrap(m.user_name.clone(), theme::body(11.0), p().text)
+                .size()
+                .x
+        } else {
+            0.0
+        };
+        let snippet = m.card.as_ref().is_some_and(|c| c.kind == "snippet");
+        let card_w = match &m.card {
+            Some(_) if snippet => inner_max.min(520.0),
+            Some(_) => inner_max.min(280.0),
+            None => 0.0,
+        };
+        let content_w = if editing {
+            inner_max
+        } else {
+            (body_w.max(name_w).max(card_w).max(foot_g.size().x + ticks_w + 8.0).min(inner_max) + 1.0).ceil()
+        };
+        let mut cancel = false;
+        let bubble = egui::Frame::new()
+            .fill(fill)
+            .corner_radius(radius)
+            .inner_margin(egui::Margin {
+                left: 10,
+                right: 10,
+                top: 6,
+                bottom: 5,
+            })
+            .show(ui, |ui| {
+                ui.set_max_width(content_w);
+                ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    if pic && at.head {
+                        ui.label(RichText::new(&m.user_name).small().strong().color(name_color(&m.user_name)));
+                    }
+                    match &mut v.editing {
+                        Some((id, text)) if *id == m.id => {
+                            ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(maxw - 20.0));
+                            ui.horizontal(|ui| {
+                                if ui::team::accent_if(ui, !text.trim().is_empty(), "Save") {
+                                    todo.push(Do::SaveEdit);
+                                }
+                                cancel = ui::button(ui, "Cancel").clicked();
+                            });
+                        }
+                        _ => {
+                            if !m.body.is_empty() {
+                                ui.add(egui::Label::new(body_job(&m.body, at.names, at.my_name)).wrap());
+                            }
+                        }
+                    }
+                    match &m.card {
+                        Some(c) if c.kind == "snippet" => {
+                            let got = at.snips.cache.get(&c.id);
+                            if got.is_none() {
+                                todo.push(Do::FetchSnippet(c.id.clone()));
+                            }
+                            match ui::snippet::card(ui, c, got, card_w) {
+                                Some(ui::snippet::CardAct::Open) => todo.push(Do::OpenSnippet(c.id.clone())),
+                                Some(ui::snippet::CardAct::Copy(text)) => {
+                                    ui.ctx().copy_text(text);
+                                    todo.push(Do::Copied);
+                                }
+                                None => {}
+                            }
+                        }
+                        Some(c) if card(ui, c, m.id).clicked() => {
+                            todo.push(Do::Open(c.clone()));
+                        }
+                        Some(_) => {}
+                        None => {}
+                    }
+                    // room for the time (and ticks) at the bottom right
+                    ui.allocate_exact_size(vec2(foot_g.size().x + ticks_w, 12.0), Sense::hover());
+                });
+            });
+        let r = bubble.response.rect;
+        let foot_at = pos2(r.max.x - 10.0 - ticks_w - foot_g.size().x, r.max.y - 5.0 - foot_g.size().y);
+        ui.painter().galley(foot_at, foot_g, p().text_faint);
+        if mine {
+            let seen = at.dm && at.peer_read >= m.id;
+            let tip = pos2(r.max.x - 10.0 - 14.0, r.max.y - 8.5);
+            ticks(ui.painter(), tip, at.dm, seen);
+            let what = if seen {
+                "Read"
+            } else if at.dm {
+                "Sent"
+            } else {
+                "Sent to the channel"
+            };
+            ui.interact(
+                Rect::from_min_size(tip - vec2(2.0, 8.0), vec2(18.0, 10.0)),
+                egui::Id::unique(("chat-ticks", m.id)),
+                Sense::hover(),
+            )
+            .on_hover_text(what);
+        }
+        if cancel {
+            v.editing = None;
+        }
+        // actions beside the bubble on hover
+        let can_delete = mine || at.manage;
+        if (hovered || v.deleting == Some(m.id)) && v.editing.is_none() && can_delete {
+            ui.add_space(2.0);
             let label = if v.deleting == Some(m.id) {
                 "Delete for everyone?"
             } else {
                 "Delete"
             };
-            if child
+            if ui
                 .add(egui::Button::new(RichText::new(label).color(p().err).small()).frame(false))
                 .clicked()
             {
@@ -551,14 +711,35 @@ fn draw_message(
                     v.deleting = Some(m.id);
                 }
             }
+            if mine
+                && ui
+                    .add(egui::Button::new(RichText::new("Edit").color(p().accent).small()).frame(false))
+                    .clicked()
+            {
+                v.editing = Some((m.id, m.body.clone()));
+            }
         }
-        if mine
-            && child
-                .add(egui::Button::new(RichText::new("Edit").color(p().accent).small()).frame(false))
-                .clicked()
-        {
-            v.editing = Some((m.id, m.body.clone()));
-        }
+    });
+}
+
+/// Your bubbles: the accent, softly.
+fn mine_fill() -> egui::Color32 {
+    let pal = p();
+    let a = if pal.dark { 0.30 } else { 0.18 };
+    theme::alpha(pal.accent, a)
+}
+
+/// ✓ (sent) or ✓✓ (a direct message: read when `seen`), drawn as strokes so no font is needed.
+fn ticks(painter: &egui::Painter, at: egui::Pos2, dm: bool, seen: bool) {
+    let color = if seen { p().accent } else { p().text_faint };
+    let stroke = Stroke::new(1.4, color);
+    let check = |x: f32| {
+        painter.line_segment([pos2(x, at.y - 2.5), pos2(x + 2.5, at.y)], stroke);
+        painter.line_segment([pos2(x + 2.5, at.y), pos2(x + 7.5, at.y - 6.0)], stroke);
+    };
+    check(at.x);
+    if dm && seen {
+        check(at.x + 4.5);
     }
 }
 
@@ -600,7 +781,7 @@ fn card(ui: &mut Ui, c: &ChatCard, key: i64) -> egui::Response {
         .corner_radius(CornerRadius::same(theme::RADIUS))
         .inner_margin(egui::Margin::symmetric(10, 6))
         .show(ui, |ui| {
-            ui.set_max_width(420.0);
+            ui.set_max_width(380.0);
             ui.horizontal(|ui| {
                 match c.kind.as_str() {
                     "request" => {
@@ -616,6 +797,9 @@ fn card(ui: &mut Ui, c: &ChatCard, key: i64) -> egui::Response {
                     "environment" => {
                         crate::icons::icon(ui, "env", 14.0, p().text_weak);
                     }
+                    "file" => {
+                        crate::icons::icon(ui, "file", 18.0, p().accent);
+                    }
                     _ => {
                         crate::icons::icon(ui, "folder", 14.0, p().text_weak);
                     }
@@ -623,10 +807,11 @@ fn card(ui: &mut Ui, c: &ChatCard, key: i64) -> egui::Response {
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&c.name).strong().color(p().text));
                     let kind = match c.kind.as_str() {
-                        "request" => "Request",
-                        "collection" => "Collection",
-                        "environment" => "Environment",
-                        _ => "Folder",
+                        "request" => "Request".to_string(),
+                        "collection" => "Collection".to_string(),
+                        "environment" => "Environment".to_string(),
+                        "file" => crate::chat::size_label(c.size),
+                        _ => "Folder".to_string(),
                     };
                     ui.label(RichText::new(format!("{kind} · click to open")).small().color(p().text_faint));
                 });
@@ -663,9 +848,19 @@ fn suggest(draft: &str, people: &[(String, String)], me: &str) -> Vec<(String, S
         .collect()
 }
 
+/// Emoji for the picker: a fixed set the bundled emoji font draws.
+const EMOJI: &[&str] = &[
+    "😀", "😂", "😊", "😍", "😉", "😎", "🤔", "😅", "😢", "😡", "😴", "🙃", "👍", "👎", "👏", "🙏", "🙌", "💪", "👌", "👋", "🤝", "👀",
+    "🔥", "✅", "❌", "⚠", "🎉", "🚀", "💡", "📌", "📎", "⏰", "☕", "❤", "💯", "🐛", "📦", "🔒", "🔑", "📝", "📅", "⭐",
+];
+
 fn composer(ui: &mut Ui, st: &State, v: &mut View, title: &str, todo: &mut Vec<Do>) {
     let me = team::my_id(st);
     let id = egui::Id::unique("chat-composer-text");
+    let file_pick = egui::Id::unique("chat-attach-file");
+    if let Some(path) = ui::filepick::take(ui.ctx(), file_pick) {
+        todo.push(Do::Attach(path));
+    }
     let focused = ui.memory(|m| m.has_focus(id));
     let sugg = if focused { suggest(&v.draft, &v.people, &me) } else { vec![] };
     let mut picked: Option<(String, String)> = None;
@@ -719,81 +914,146 @@ fn composer(ui: &mut Ui, st: &State, v: &mut View, title: &str, todo: &mut Vec<D
             }
         }
     }
-    if let Some(c) = v.card.clone() {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Attached:").color(p().text_faint).small());
-            let label = if c.method.is_empty() {
-                c.name.clone()
-            } else {
-                format!("{} {}", c.method, c.name)
-            };
-            ui.label(RichText::new(label).color(p().text).small());
-            if ui::icon_button(ui, "close", "Remove").clicked() {
-                v.card = None;
-            }
-        });
+    // what goes with the message: a file, request, collection or environment
+    if v.uploading || v.card.is_some() {
+        egui::Frame::new()
+            .fill(p().raised)
+            .corner_radius(CornerRadius::same(theme::RADIUS))
+            .inner_margin(egui::Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if v.uploading {
+                        ui.spinner();
+                        ui.label(RichText::new("Uploading…").color(p().text_weak).small());
+                    } else if let Some(c) = v.card.clone() {
+                        let icon = if c.kind == "file" { "paperclip" } else { "send" };
+                        crate::icons::icon(ui, icon, 14.0, p().accent);
+                        let label = match c.kind.as_str() {
+                            "file" => format!("{} ({})", c.name, crate::chat::size_label(c.size)),
+                            _ if !c.method.is_empty() => format!("{} {}", c.method, c.name),
+                            _ => c.name.clone(),
+                        };
+                        ui.label(RichText::new(label).color(p().text).small());
+                        if ui::icon_button(ui, "close", "Remove").clicked() {
+                            v.card = None;
+                        }
+                    }
+                });
+            });
+        ui.add_space(4.0);
     }
-    let r = ui.add(
-        egui::TextEdit::multiline(&mut v.draft)
-            .id(id)
-            .hint_text(format!(
-                "Message {title}   (Enter to send, Shift+Enter for a new line, @ to mention)"
-            ))
-            .desired_rows(2)
-            .desired_width(f32::INFINITY),
-    );
-    if std::mem::take(&mut v.focus) {
-        r.request_focus();
-    }
-    ui.add_space(4.0);
     ui.horizontal(|ui| {
-        let attach = ui::icon_button(ui, "plus", "Attach a request, collection or environment");
-        egui::Popup::menu(&attach).show(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        // emoji
+        let smile = ui::icon_button(ui, "smile", "Emoji");
+        egui::Popup::menu(&smile)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                egui::Grid::new("chat-emoji").spacing(vec2(2.0, 2.0)).show(ui, |ui| {
+                    for (k, e) in EMOJI.iter().enumerate() {
+                        let b = egui::Button::new(RichText::new(*e).size(18.0))
+                            .frame(false)
+                            .min_size(vec2(30.0, 30.0));
+                        if ui.add(b).clicked() {
+                            v.draft.push_str(e);
+                            v.focus = true;
+                        }
+                        if k % 9 == 8 {
+                            ui.end_row();
+                        }
+                    }
+                });
+            });
+        // attach
+        let clip = ui::icon_button(ui, "paperclip", "Attach a file, request, collection or environment");
+        egui::Popup::menu(&clip).show(|ui| {
             ui.set_max_height(320.0);
+            if ui::menu_item(ui, "code", "Text snippet (code, a log, a response)") {
+                if let Some(ch) = v.current.clone() {
+                    todo.push(Do::NewSnippet(ch, title.to_string(), std::mem::take(&mut v.draft)));
+                }
+            }
+            if ui::menu_item(ui, "file", "A file from this computer (up to 10 MB)") {
+                ui::filepick::open(
+                    ui.ctx(),
+                    ui::filepick::FilePick::open_file(ui::filepick::Purpose::Field(file_pick), "Attach a file", &[]),
+                );
+            }
+            ui.separator();
             egui::ScrollArea::vertical().show(ui, |ui| {
-                let mut any = false;
                 for t in st.tabs.iter() {
                     let Some(it) = t.item_id.as_ref().and_then(|i| st.item(i)) else {
                         continue;
                     };
-                    any = true;
                     if ui::menu_item(ui, "send", &format!("Request: {}", it.name)) {
                         v.card = Some(item_card(it));
                     }
                 }
                 for c in &st.collections {
-                    any = true;
                     if ui::menu_item(ui, "collection", &format!("Collection: {}", c.name)) {
                         v.card = Some(ChatCard {
                             kind: "collection".into(),
                             id: c.id.clone(),
                             name: c.name.clone(),
-                            method: String::new(),
+                            ..Default::default()
                         });
                     }
                 }
                 for e in &st.envs {
-                    any = true;
                     if ui::menu_item(ui, "env", &format!("Environment: {}", e.name)) {
                         v.card = Some(ChatCard {
                             kind: "environment".into(),
                             id: e.id.clone(),
                             name: e.name.clone(),
-                            method: String::new(),
+                            ..Default::default()
                         });
                     }
                 }
-                if !any {
-                    ui.label(RichText::new("Nothing to attach yet").color(p().text_faint));
-                }
             });
         });
-        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            let can = !v.draft.trim().is_empty() || v.card.is_some();
-            if ui::team::accent_if(ui, can, "Send") && can {
-                todo.push(Do::Send);
-            }
-        });
+        // the message box, rounded, then the round send button
+        let can = (!v.draft.trim().is_empty() || v.card.is_some()) && !v.uploading;
+        let box_w = (ui.available_width() - 48.0).max(120.0);
+        egui::Frame::new()
+            .fill(p().raised)
+            .stroke(Stroke::new(1.0, p().border))
+            .corner_radius(CornerRadius::same(18))
+            .inner_margin(egui::Margin::symmetric(12, 7))
+            .show(ui, |ui| {
+                let r = ui.add(
+                    egui::TextEdit::multiline(&mut v.draft)
+                        .id(id)
+                        .frame(egui::Frame::NONE)
+                        .hint_text(format!("Message {}", title.trim_start_matches("# ")))
+                        .desired_rows(1)
+                        .desired_width(box_w - 24.0),
+                );
+                if std::mem::take(&mut v.focus) {
+                    r.request_focus();
+                }
+            });
+        let (r, resp) = ui.allocate_exact_size(vec2(38.0, 38.0), if can { Sense::click() } else { Sense::hover() });
+        let fill = if !can {
+            theme::alpha(p().accent, 0.35)
+        } else if resp.hovered() {
+            p().accent2
+        } else {
+            p().accent
+        };
+        ui.painter().circle_filled(r.center(), 19.0, fill);
+        ui::icon_at(
+            ui,
+            "send",
+            Rect::from_center_size(r.center() + vec2(-1.0, 1.0), vec2(17.0, 17.0)),
+            p().on_accent,
+        );
+        if resp
+            .on_hover_text("Send (Enter). Shift+Enter: new line, @: mention")
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            todo.push(Do::Send);
+        }
     });
 }
 
@@ -808,6 +1068,7 @@ pub fn item_card(it: &apiferry_core::Item) -> ChatCard {
         id: it.id.clone(),
         name: it.name.clone(),
         method,
+        ..Default::default()
     }
 }
 
@@ -863,7 +1124,13 @@ fn run(st: &mut State, todo: Vec<Do>) {
                     chat::select(st, &id);
                 }
             }
+            Do::Open(c) if c.kind == "file" => chat::open_file(st, c),
             Do::Open(c) => open_card(st, c),
+            Do::Attach(path) => chat::attach_file(st, path),
+            Do::NewSnippet(ch, to, body) => crate::snippet::start(st, ch, to, body),
+            Do::FetchSnippet(id) => crate::snippet::fetch(st, &id),
+            Do::OpenSnippet(id) => crate::snippet::open(st, id),
+            Do::Copied => st.toast("Snippet copied"),
         }
     }
 }
@@ -957,6 +1224,7 @@ pub(crate) mod tests {
                         id: "r".into(),
                         name: "List pets".into(),
                         method: "POST".into(),
+                        ..Default::default()
                     }),
                     ..msg(3, "me", "Me Myself", day + 86_400, "I changed this request.")
                 },
@@ -991,6 +1259,25 @@ pub(crate) mod tests {
         });
         let measured = st.chat.view.as_ref().unwrap().heights.len();
         assert!(measured > 0 && measured < 100, "{measured} of 200 were laid out");
+    }
+
+    #[test]
+    fn opening_at_the_bottom_still_draws_every_message() {
+        // a huge scroll offset made every size NaN in release builds: nothing was drawn
+        let mut st = crate::chat::tests::chat_state();
+        st.chat.open = true;
+        if let Some(v) = st.chat.view.as_deref_mut() {
+            v.msgs = (1..=4)
+                .map(|i| msg(i, if i % 2 == 0 { "u1" } else { "u2" }, "Ann", 1_797_139_861 + i * 30, "hello"))
+                .collect();
+            v.to_bottom = true;
+        }
+        frames(&mut st, |ui, st| {
+            center(ui, st);
+        });
+        let v = st.chat.view.as_ref().unwrap();
+        assert_eq!(v.heights.len(), 4);
+        assert!(v.heights.values().all(|h| h.is_finite() && *h > 10.0), "{:?}", v.heights);
     }
 
     #[test]

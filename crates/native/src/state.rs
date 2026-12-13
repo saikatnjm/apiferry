@@ -268,6 +268,10 @@ pub enum Modal {
     Import,
     /// "Unsaved changes": Save, Don't save or Cancel before closing this tab.
     Unsaved(u64),
+    /// Create a text snippet (its draft: `State::extras.snippets.draft`).
+    NewSnippet,
+    /// A snippet, whole (read only, with Copy).
+    ViewSnippet(String),
 }
 
 #[derive(Default)]

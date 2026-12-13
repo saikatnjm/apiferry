@@ -578,7 +578,16 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<ChatMessage>,
         deleted: i64,
+        /// Someone read the channel up to `read_to` (seen ticks in a direct message).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        read_by: String,
+        #[serde(default, skip_serializing_if = "zero_i64")]
+        read_to: i64,
     },
+}
+
+fn zero_i64(n: &i64) -> bool {
+    *n == 0
 }
 
 /// A chat channel of a team (shared by its workspaces) or a personal workspace, or a direct message between two people.
@@ -601,17 +610,49 @@ pub struct ChatChannel {
     /// workspace's channel.
     #[serde(default)]
     pub team_id: String,
+    /// A direct message: how far the other person has read (seen ticks).
+    pub peer_read: i64,
+    /// The newest message, for the chat list: its text (a file's or card's name when it has
+    /// none), who wrote it and when.
+    pub last_body: String,
+    pub last_user: String,
+    pub last_at: i64,
 }
 
 /// A request, folder, collection or environment attached to a chat message.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChatCard {
-    /// request | folder | collection | environment
+    /// request | folder | collection | environment | file | snippet
+    /// (a snippet: `name` is its title, `mime` its language, `size` its number of lines)
     pub kind: String,
     pub id: String,
     pub name: String,
     pub method: String,
+    /// A file: its size in bytes and type ("image/png").
+    #[serde(skip_serializing_if = "zero_i64")]
+    pub size: i64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mime: String,
+}
+
+/// A text snippet: code, a log, a response body. Its own thing (the `/snippets` API), shared into
+/// a chat by a `snippet` card; who can read it follows the channel it was shared in.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Snippet {
+    pub id: String,
+    pub workspace_id: String,
+    /// The chat channel it was shared in (readers of that channel can open it).
+    pub channel_id: String,
+    pub title: String,
+    /// auto | json | javascript | xml | html | graphql | shell | sql | python | yaml | text ...
+    pub lang: String,
+    pub body: String,
+    pub user_id: String,
+    pub user_name: String,
+    pub at: i64,
+    pub lines: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -1,0 +1,5 @@
+run 1: window 0.10s  ready 0.10s  idle PSS 59 MB  peak RSS 99 MB  processes 1  idle CPU 0.0%
+run 2: window 0.23s  ready 0.23s  idle PSS 58 MB  peak RSS 99 MB  processes 1  idle CPU 0.0%
+run 3: window 0.10s  ready 0.10s  idle PSS 57 MB  peak RSS 99 MB  processes 1  idle CPU 0.0%
+
+Apiferry (median of 3): window 0.10s, ready 0.10s, idle memory 58 MB PSS, peak 99 MB RSS, 1 processes, idle CPU 0.0% of a core

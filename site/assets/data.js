@@ -1,7 +1,7 @@
 /* Every number on this site comes from this file.
    Reproduce: scripts/bench-desktop.py (desktop apps) and scripts/bench.py (server). */
 window.RESULTS = {
-  date: "2026-12-12",
+  date: "2026-12-12 (Apiferry 0.2.10: 2026-12-13)",
   machine: "Intel Core i5-7400 (4 cores, 2017), 8 GB RAM, Ubuntu with GNOME (apps on X11 via XWayland), SATA SSD",
   runs: 3,
   apps: [
@@ -12,7 +12,9 @@ window.RESULTS = {
     // cpu: CPU while idle (% of one core). disk: installed size (MB). download: package size (MB).
     // Insomnia: on 2026-12-12 its GPU process kept redrawing on this PC (about 87% CPU, never settled),
     // so ready and cpu are its lower figures from 2026-12-07 on the same PC (bench/insomnia-2.txt), to be fair to it.
-    { name: "Apiferry", version: "0.2.1", us: true, window: 0.10, ready: 0.10, idle: 85, peak: 91, procs: 1, cpu: 0.0, disk: 16, download: 7 },
+    // Apiferry 0.2.10 (WhatsApp-style chat, files, snippets) re-measured on 2026-12-13, same PC, same
+    // script and settings, from the SSD: bench/2026-12-13-apiferry.txt. 0.2.1 was 85 MB idle, 16 MB installed.
+    { name: "Apiferry", version: "0.2.10", us: true, window: 0.10, ready: 0.10, idle: 58, peak: 99, procs: 1, cpu: 0.0, disk: 18, download: 8.5 },
     { name: "Postman", version: "11.71.7", window: 0.68, ready: 9.29, idle: 599, peak: 995, procs: 7, cpu: 13.5, disk: 653, download: 174 },
     { name: "Insomnia", version: "13.5.0", window: 2.16, ready: 7.71, idle: 755, peak: 1215, procs: 7, cpu: 2.9, disk: 1654, download: 463 },
     { name: "Yaak", version: "2026.9.1", window: 0.10, ready: 1.99, idle: 438, peak: 613, procs: 4, cpu: 0.6, disk: 229, download: 80 },

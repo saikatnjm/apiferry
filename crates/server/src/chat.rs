@@ -11,7 +11,8 @@ use crate::AppState;
 use apiferry_core::*;
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery, State};
-use axum::http::{Method, StatusCode};
+use axum::http::{header, HeaderMap, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -25,6 +26,8 @@ use std::collections::HashMap;
 //   PUT       /api/chat/{id}                     {name?, archived?}
 //   POST      /api/chat/{id}/read                {last_id}
 //   PUT/DEL   /api/chat/messages/{id}            edit / delete a message
+//   POST      /api/chat/{id}/files?name=         raw file body (10 MB at most) -> {id,name,size,mime}
+//   GET       /api/chat/files/{id}               the file, as a download
 
 /// The request body as JSON (empty: null).
 fn body(b: &Bytes) -> Result<Value, ApiError> {
@@ -49,11 +52,17 @@ pub async fn workspace(State(st): S, AuthUser(u): AuthUser, m: Method, Path(wid)
 }
 
 /// `/api/chat/...`
-pub async fn chat(State(st): S, AuthUser(u): AuthUser, m: Method, Path(path): Path<String>, RawQuery(q): RawQuery, b: Bytes) -> ApiResult<Value> {
+pub async fn chat(State(st): S, AuthUser(u): AuthUser, m: Method, hd: HeaderMap, Path(path): Path<String>, RawQuery(q): RawQuery, b: Bytes) -> Result<Response, ApiError> {
     let parts: Vec<&str> = path.split('/').collect();
     let num = |s: &str| s.parse::<i64>().map_err(|_| ApiError::not_found());
     let v = match (&m, parts.as_slice()) {
         (&Method::GET, ["unread"]) => json!(unread(&st, &u)?),
+        (&Method::GET, ["files", id]) => return download(&st, &u, id),
+        (&Method::POST, [id, "files"]) => {
+            let name = q.as_deref().unwrap_or("").split('&').find_map(|p| p.strip_prefix("name=")).map(unescape).unwrap_or_default();
+            let mime = hd.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
+            upload(&st, &u, id, &name, mime, &b)?
+        }
         (&Method::PUT, ["messages", id]) => json!(edit(&st, &u, num(id)?, &body(&b)?)?),
         (&Method::DELETE, ["messages", id]) => delete(&st, &u, num(id)?)?,
         (&Method::PUT, [id]) => json!(update(&st, &u, id, &body(&b)?)?),
@@ -65,7 +74,7 @@ pub async fn chat(State(st): S, AuthUser(u): AuthUser, m: Method, Path(path): Pa
         (&Method::POST, [id, "read"]) => read(&st, &u, id, body(&b)?.get("last_id").and_then(Value::as_i64).unwrap_or(0))?,
         _ => return Err(ApiError::not_found()),
     };
-    Ok(Json(v))
+    Ok(Json(v).into_response())
 }
 
 pub const SCHEMA: &str = "
@@ -84,7 +93,12 @@ pub const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS chat_reads(
        channel_id TEXT NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-       last_read INTEGER NOT NULL, PRIMARY KEY(channel_id, user_id));";
+       last_read INTEGER NOT NULL, PRIMARY KEY(channel_id, user_id));
+    CREATE TABLE IF NOT EXISTS chat_files(
+       id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+       user_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+       data BLOB NOT NULL, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS chat_files_by_channel ON chat_files(channel_id);";
 
 /// Chat used to live in each workspace (and went with it). Now a team's channels are shared by all
 /// its workspaces and a direct message is one per pair of people. Rebuilds the table once, without
@@ -141,6 +155,8 @@ pub fn merge(c: &Connection) -> rusqlite::Result<()> {
         let keep = &ids[0];
         for gone in &ids[1..] {
             c.execute("UPDATE chat_messages SET channel_id=?1 WHERE channel_id=?2", params![keep, gone])?;
+            c.execute("UPDATE chat_files SET channel_id=?1 WHERE channel_id=?2", params![keep, gone])?;
+            c.execute("UPDATE snippets SET channel_id=?1 WHERE channel_id=?2", params![keep, gone])?;
             c.execute(
                 "INSERT INTO chat_reads(channel_id,user_id,last_read) SELECT ?1,user_id,last_read FROM chat_reads WHERE channel_id=?2 AND true
                  ON CONFLICT(channel_id,user_id) DO UPDATE SET last_read=MAX(last_read, excluded.last_read)",
@@ -184,17 +200,17 @@ fn dm_members(dm: &str) -> Vec<String> {
 /// A channel the user may see: (workspace, direct message people). "Not found" otherwise.
 /// Where a channel belongs. A team's channels are the same in all its workspaces; a direct message
 /// is its two people's, wherever they are; a personal workspace (no team) has its own channels.
-struct Scope {
+pub(crate) struct Scope {
     /// The workspace it was started in (only meaningful for a personal workspace's channel).
-    wid: String,
+    pub(crate) wid: String,
     team: String,
     /// A direct message's two people.
     to: Vec<String>,
-    archived: bool,
+    pub(crate) archived: bool,
 }
 
 /// A channel the user may see. "Not found" otherwise.
-fn channel_for(st: &AppState, id: &str, u: &User) -> Result<Scope, ApiError> {
+pub(crate) fn channel_for(st: &AppState, id: &str, u: &User) -> Result<Scope, ApiError> {
     let row: Option<(String, String, String, bool)> = st
         .conn()
         .query_row("SELECT workspace_id,team_id,dm,archived FROM chat_channels WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
@@ -253,6 +269,11 @@ fn taken(c: &Connection, team: &str, wid: &str, name: &str, except: &str) -> rus
 }
 
 fn emit(st: &AppState, s: &Scope, channel_id: &str, channel: Option<ChatChannel>, message: Option<ChatMessage>, deleted: i64) {
+    emit_read(st, s, channel_id, channel, message, deleted, "", 0);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_read(st: &AppState, s: &Scope, channel_id: &str, channel: Option<ChatChannel>, message: Option<ChatMessage>, deleted: i64, read_by: &str, read_to: i64) {
     st.emit(Event::Chat {
         workspace_id: s.wid.clone(),
         team_id: s.team.clone(),
@@ -261,12 +282,18 @@ fn emit(st: &AppState, s: &Scope, channel_id: &str, channel: Option<ChatChannel>
         channel,
         message,
         deleted,
+        read_by: read_by.into(),
+        read_to,
     });
 }
 
 const CHANNEL_COLS: &str = "ch.id,ch.workspace_id,ch.name,ch.dm,ch.archived,
     COALESCE((SELECT MAX(id) FROM chat_messages WHERE channel_id=ch.id),0),
-    COALESCE((SELECT last_read FROM chat_reads WHERE channel_id=ch.id AND user_id=?1),0), ch.team_id";
+    COALESCE((SELECT last_read FROM chat_reads WHERE channel_id=ch.id AND user_id=?1),0), ch.team_id,
+    COALESCE((SELECT last_read FROM chat_reads WHERE channel_id=ch.id AND user_id<>?1 AND instr(ch.dm, ',' || user_id || ',') > 0),0),
+    COALESCE((SELECT COALESCE(NULLIF(body,''), json_extract(card,'$.name'), '') FROM chat_messages WHERE channel_id=ch.id ORDER BY id DESC LIMIT 1),''),
+    COALESCE((SELECT user_name FROM chat_messages WHERE channel_id=ch.id ORDER BY id DESC LIMIT 1),''),
+    COALESCE((SELECT at FROM chat_messages WHERE channel_id=ch.id ORDER BY id DESC LIMIT 1),0)";
 
 fn channel_row(r: &rusqlite::Row) -> rusqlite::Result<ChatChannel> {
     Ok(ChatChannel {
@@ -278,8 +305,13 @@ fn channel_row(r: &rusqlite::Row) -> rusqlite::Result<ChatChannel> {
         last_id: r.get(5)?,
         last_read: r.get(6)?,
         team_id: r.get(7)?,
+        peer_read: r.get(8)?,
+        last_body: r.get(9)?,
+        last_user: r.get(10)?,
+        last_at: r.get(11)?,
         unread: 0,
         mentions: 0,
+        ..Default::default()
     })
 }
 
@@ -491,7 +523,7 @@ fn clean_body(b: &str, card: bool) -> Result<String, ApiError> {
 /// What a card shows, read from the database (so it can't point anywhere the readers can't go): in a
 /// team channel, a workspace of that team; in a direct message, one both people can open; in a
 /// personal workspace's channel, that workspace. The sender must be able to open it too.
-fn card(c: &Connection, s: &Scope, me: &str, r: &Value) -> Result<ChatCard, ApiError> {
+fn card(c: &Connection, s: &Scope, cid: &str, me: &str, r: &Value) -> Result<ChatCard, ApiError> {
     let gone = || ApiError::bad("That is no longer in this workspace.");
     let ok = |w: &str| -> Result<bool, ApiError> {
         if db::role_in(c, w, me)?.is_none() {
@@ -519,6 +551,14 @@ fn card(c: &Connection, s: &Scope, me: &str, r: &Value) -> Result<ChatCard, ApiE
             }
             ("collection", col.name, String::new())
         }
+        "file" => {
+            let (name, size, mime): (String, i64, String) = c
+                .query_row("SELECT name,size,mime FROM chat_files WHERE id=?1 AND channel_id=?2 AND user_id=?3", params![rid, cid, me], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .optional()?
+                .ok_or_else(|| ApiError::bad("Upload the file again."))?;
+            return Ok(ChatCard { kind: "file".into(), id: rid, name, size, mime, method: String::new() });
+        }
+        "snippet" => return crate::snippets::card(c, cid, me, rid),
         "environment" => {
             let e = db::get_env(c, &rid)?.ok_or_else(gone)?;
             if !ok(&e.workspace_id)? {
@@ -538,10 +578,10 @@ fn card(c: &Connection, s: &Scope, me: &str, r: &Value) -> Result<ChatCard, ApiE
             }
         }
     };
-    Ok(ChatCard { kind: kind.into(), id: rid, name: name.chars().take(200).collect(), method })
+    Ok(ChatCard { kind: kind.into(), id: rid, name: name.chars().take(200).collect(), method, ..Default::default() })
 }
 
-fn too_fast(st: &AppState, user_id: &str) -> bool {
+pub(crate) fn too_fast(st: &AppState, user_id: &str) -> bool {
     let mut m = st.notice_posts.lock().unwrap_or_else(|e| e.into_inner());
     let t = now();
     let e = m.entry(format!("chat:{user_id}")).or_insert((0, t));
@@ -566,7 +606,7 @@ fn post(st: &AppState, u: &User, id: &str, b: &Value) -> Result<ChatMessage, Api
     }
     let msg = {
         let c = st.conn();
-        let card = card_ref.map(|r| card(&c, &sc, &u.id, r)).transpose()?;
+        let card = card_ref.map(|r| card(&c, &sc, id, &u.id, r)).transpose()?;
         let mut mentions: Vec<String> = vec![];
         let picked = b.get("mentions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         for m in picked.iter().filter_map(Value::as_str).take(20) {
@@ -624,7 +664,15 @@ fn delete(st: &AppState, u: &User, id: i64) -> Result<Value, ApiError> {
     if m.user_id != u.id && !manage {
         return Err(ApiError::forbidden());
     }
-    st.conn().execute("DELETE FROM chat_messages WHERE id=?1", [id])?;
+    let c = st.conn();
+    c.execute("DELETE FROM chat_messages WHERE id=?1", [id])?;
+    if let Some(f) = m.card.as_ref().filter(|x| x.kind == "file") {
+        c.execute("DELETE FROM chat_files WHERE id=?1 AND channel_id=?2", params![f.id, m.channel_id])?;
+    }
+    if let Some(f) = m.card.as_ref().filter(|x| x.kind == "snippet") {
+        c.execute("DELETE FROM snippets WHERE id=?1 AND channel_id=?2", params![f.id, m.channel_id])?;
+    }
+    drop(c);
     emit(st, &s, &m.channel_id, None, None, id);
     Ok(json!({ "ok": true }))
 }
@@ -640,9 +688,96 @@ fn mark(c: &Connection, channel: &str, user: &str, last: i64) -> rusqlite::Resul
 
 /// "I have read up to here" (only ever moves forward).
 fn read(st: &AppState, u: &User, id: &str, last_id: i64) -> Result<Value, ApiError> {
-    channel_for(st, id, u)?;
-    mark(&st.conn(), id, &u.id, last_id)?;
+    let s = channel_for(st, id, u)?;
+    let moved = {
+        let c = st.conn();
+        let before: i64 = c.query_row("SELECT COALESCE((SELECT last_read FROM chat_reads WHERE channel_id=?1 AND user_id=?2),0)", params![id, u.id], |r| r.get(0))?;
+        mark(&c, id, &u.id, last_id)?;
+        last_id > before
+    };
+    // the other person's seen ticks
+    if moved && !s.to.is_empty() {
+        emit_read(st, &s, id, None, None, 0, &u.id, last_id);
+    }
     Ok(json!({ "ok": true }))
+}
+
+const MAX_FILE: usize = 10 * 1024 * 1024;
+
+/// Percent-decoding of a query value (`+` is a space).
+fn unescape(s: &str) -> String {
+    let b = s.as_bytes();
+    let hex = |x: u8| (x as char).to_digit(16);
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() && hex(b[i + 1]).is_some() && hex(b[i + 2]).is_some() => {
+                out.push((hex(b[i + 1]).unwrap_or(0) * 16 + hex(b[i + 2]).unwrap_or(0)) as u8);
+                i += 3;
+                continue;
+            }
+            b'+' => out.push(b' '),
+            x => out.push(x),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A file name without folders or control characters, 200 characters at most.
+fn clean_file_name(n: &str) -> String {
+    let n: String = n.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\')).collect();
+    let n: String = n.trim().trim_start_matches('.').chars().take(200).collect();
+    if n.trim().is_empty() { "file".into() } else { n }
+}
+
+/// Keep a file (the request body, `mime` from its Content-Type) for the channel. Post a message
+/// with `card: {kind: "file", id}` to share it.
+fn upload(st: &AppState, u: &User, id: &str, name: &str, mime: &str, data: &Bytes) -> Result<Value, ApiError> {
+    let sc = channel_for(st, id, u)?;
+    if sc.archived {
+        return Err(ApiError::bad("This channel is archived."));
+    }
+    if data.is_empty() {
+        return Err(ApiError::bad("That file is empty."));
+    }
+    if data.len() > MAX_FILE {
+        return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "Files can be up to 10 MB."));
+    }
+    if too_fast(st, &u.id) {
+        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "You're sending very fast. Wait a minute and try again."));
+    }
+    let mime = mime.trim();
+    let mime = if mime.is_empty() || mime.len() > 100 || !mime.chars().all(|c| c.is_ascii_graphic() || c == ' ') { "application/octet-stream" } else { mime };
+    let (fid, name) = (new_id(), clean_file_name(name));
+    st.conn().execute(
+        "INSERT INTO chat_files(id,channel_id,user_id,name,mime,size,data,at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+        params![fid, id, u.id, name, mime, data.len() as i64, &data[..], now()],
+    )?;
+    Ok(json!({ "id": fid, "name": name, "size": data.len(), "mime": mime }))
+}
+
+/// A file of a channel the user can read, as a download.
+fn download(st: &AppState, u: &User, fid: &str) -> Result<Response, ApiError> {
+    let row: Option<(String, String, String, Vec<u8>)> = st
+        .conn()
+        .query_row("SELECT channel_id,name,mime,data FROM chat_files WHERE id=?1", [fid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .optional()?;
+    let (cid, name, mime, data) = row.ok_or_else(ApiError::not_found)?;
+    channel_for(st, &cid, u).map_err(|_| ApiError::not_found())?;
+    let plain: String = name.chars().map(|c| if (c.is_ascii_graphic() && c != '"' && c != '\\' && c != '%') || c == ' ' { c } else { '_' }).collect();
+    let utf8: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let hv = |s: String| header::HeaderValue::from_str(&s).unwrap_or_else(|_| header::HeaderValue::from_static("application/octet-stream"));
+    Ok((
+        [
+            (header::CONTENT_TYPE, hv(mime)),
+            (header::CONTENT_DISPOSITION, hv(format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{utf8}"))),
+            (header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff")),
+        ],
+        data,
+    )
+        .into_response())
 }
 
 #[cfg(test)]

@@ -36,6 +36,8 @@ pub struct Extras {
     pub settings_page: crate::ui::settings::Page,
     /// A tab being renamed in the tab strip: (tab key, the name being typed).
     pub renaming: Option<(u64, String)>,
+    /// Text snippets: the one being written and those fetched to show.
+    pub snippets: crate::snippet::Snippets,
 }
 
 impl Extras {

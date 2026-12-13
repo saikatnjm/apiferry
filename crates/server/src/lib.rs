@@ -8,6 +8,7 @@
 mod api;
 mod audit;
 mod chat;
+mod snippets;
 mod comments;
 mod db;
 mod fork;
@@ -472,6 +473,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/notices/{id}", axum::routing::delete(api::delete_notice))
         .route("/workspaces/{wid}/chat", axum::routing::any(chat::workspace))
         .route("/chat/{*path}", axum::routing::any(chat::chat))
+        .route("/snippets", post(snippets::create))
+        .route("/snippets/{id}", get(snippets::get_one))
         .route("/collections/{id}", put(api::update_collection).delete(api::delete_collection))
         .route("/collections/{id}/duplicate", post(api::duplicate_collection))
         .route("/collections/{id}/export", get(api::export_collection))
