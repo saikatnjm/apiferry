@@ -37,7 +37,7 @@
     <p class="eyebrow">install</p>
     <h1>Up and running in <span class="grad">two minutes.</span></h1>
     <p class="lead">Apiferry has two parts. The <b>desktop app</b> is what you work in: a native Rust program that also works on its own. The <b>team server</b> stores shared collections, syncs your team and serves the same app to browsers. Everything is free.</p>
-    <div class="toc"><a href="#which">Which do I need?</a><a href="#client">1 · Desktop app</a><a href="#server">2 · Team server</a><a href="#update">Update &amp; uninstall</a><a href="connect.html">Connect to a server →</a></div>
+    <div class="toc"><a href="#which">Which do I need?</a><a href="#client">1 · Desktop app</a><a href="#server">2 · Team server</a><a href="#update-app">Update the app</a><a href="#update">Update &amp; uninstall</a><a href="connect.html">Connect to a server →</a></div>
   </header>
 
   <section id="which" class="first">
@@ -129,6 +129,38 @@
       <p class="small">Running it as a service, backups and HTTPS: the <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">self-hosting guide</a>, or the walk-through <a href="blog/self-hosted-postman-alternative.html">Self-host an API client for your team</a>.</p></div>
   </section>
 
+  <section id="update-app">
+    <div class="sh rv"><p class="eyebrow">new version</p><h2>Update the <span class="grad">desktop app</span></h2><p class="sub">When your team server is newer, the app shows <b>Update to …</b> at the top: one click installs it and restarts. If that doesn't work on your PC, follow the steps for your system. Your tabs, data and sign-in stay as they are.</p></div>
+    <div class="guide-grid wide">
+      <div class="card rv" id="update-windows"><h3>Windows</h3>
+        <p class="small">Close Apiferry. Open <b>PowerShell</b> (no admin needed) and run:</p>
+        <div class="cmdw"><pre class="cmd ps">irm https://saikatnjm.github.io/apiferry/app.ps1 | iex</pre></div>
+        <p class="small">It replaces the app in place and updates the Start menu and Desktop shortcuts. Or download <a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-windows-x64.exe" download>Apiferry-windows-x64.exe</a> and run it.</p></div>
+      <div class="card rv" id="update-macos"><h3>macOS</h3>
+        <p class="small">Close Apiferry. In <b>Terminal</b>, run:</p>
+        <div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh</pre></div>
+        <p class="small">Or download the .dmg (<a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-macos-aarch64.dmg" download>Apple chip</a> or <a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-macos-x64.dmg" download>Intel</a>), open it and drag Apiferry to <b>Applications</b>, choosing <b>Replace</b>. "Apiferry is damaged"? Run:</p>
+        <div class="cmdw"><pre class="cmd">xattr -dr com.apple.quarantine /Applications/Apiferry.app</pre></div></div>
+      <div class="card rv" id="update-debian"><h3>Ubuntu, Debian, Mint, Pop!_OS</h3>
+        <p class="small">Installed from the .deb? Close Apiferry and run:</p>
+        <div class="cmdw"><pre class="cmd">cd /tmp &amp;&amp; curl -fLO https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-linux-x86_64.deb &amp;&amp; sudo apt install ./Apiferry-linux-x86_64.deb</pre></div>
+        <p class="small">Or download <a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-linux-x86_64.deb" download>Apiferry-linux-x86_64.deb</a> and open it with <b>Software Install</b>. Installed with the one-line installer instead? Use the command under <a href="#update-linux">Any other Linux</a>.</p></div>
+      <div class="card rv" id="update-fedora"><h3>Fedora, RHEL, CentOS, openSUSE</h3>
+        <p class="small">Close Apiferry and run (installs to <code>~/.local/bin</code> with a menu entry, no sudo):</p>
+        <div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh</pre></div>
+        <p class="small muted">No curl? <code>sudo dnf install curl</code> (openSUSE: <code>sudo zypper install curl</code>).</p></div>
+      <div class="card rv" id="update-arch"><h3>Arch, Manjaro, EndeavourOS</h3>
+        <p class="small">Close Apiferry and run (installs to <code>~/.local/bin</code> with a menu entry, no sudo):</p>
+        <div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh</pre></div>
+        <p class="small muted">No curl? <code>sudo pacman -S curl</code></p></div>
+      <div class="card rv" id="update-linux"><h3>Any other Linux</h3>
+        <p class="small">Close Apiferry and run:</p>
+        <div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh</pre></div>
+        <p class="small">Or download <a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-linux-x86_64.tar.gz" download>Apiferry-linux-x86_64.tar.gz</a>, unpack it and replace your old <code>apiferry</code> program with the new one.</p></div>
+    </div>
+    <p class="small muted rv">Every file and its checksum: <a href="https://github.com/saikatnjm/apiferry/releases/latest">latest release</a>.</p>
+  </section>
+
   <section id="update">
     <div class="sh rv"><p class="eyebrow">later</p><h2>Update &amp; uninstall</h2></div>
     <div class="guide-grid wide">
@@ -147,7 +179,7 @@
         <div class="cmdw"><pre class="cmd">apiferry-server --reset-password you@example.com</pre></div>
         <p class="small"><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/teams.md#forgot-your-password">How it works</a></p></div>
       <div class="card rv"><h3>Update</h3>
-        <p class="small"><b>Desktop app:</b> run the one-line installer again, or download the new file and open it.</p>
+        <p class="small"><b>Desktop app:</b> click <b>Update to …</b> in the app, or see <a href="#update-app">Update the desktop app</a>.</p>
         <p class="small"><b>Server:</b> run its install command again. With <code>--service</code> it restarts by itself.</p>
         <p class="small"><b>Docker Compose:</b></p>
         <div class="cmdw"><pre class="cmd">docker compose pull &amp;&amp; docker compose up -d</pre></div>

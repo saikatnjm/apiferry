@@ -59,11 +59,37 @@ pub fn check(st: &mut State) {
     });
 }
 
-/// The install script for this copy, and the program it leaves behind. None: installed some
-/// other way (a .deb, a build from source), so the install page says how.
+/// The .deb this copy came from (the package owns /usr/bin/apiferry): download the new one, check
+/// it against the release's SHA256SUMS, and install it through pkexec (the system's own password
+/// prompt). Only for x86_64, the one .deb that is built.
+fn deb(url: &str, exe: &std::path::Path) -> Option<Command> {
+    let ours = exe.starts_with("/usr") && std::path::Path::new("/var/lib/dpkg/info/apiferry.list").exists();
+    let pkexec = ["/usr/bin/pkexec", "/bin/pkexec"]
+        .into_iter()
+        .find(|p| std::path::Path::new(p).exists())?;
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) || !ours {
+        return None;
+    }
+    let script = format!(
+        "set -e; d=$(mktemp -d); trap 'rm -rf \"$d\"' EXIT; cd \"$d\"; \
+         get() {{ curl -fsSL -o \"$1\" \"$2\" || wget -qO \"$1\" \"$2\"; }}; \
+         get Apiferry-linux-x86_64.deb {url}/Apiferry-linux-x86_64.deb; get SHA256SUMS {url}/SHA256SUMS; \
+         grep ' Apiferry-linux-x86_64.deb$' SHA256SUMS | sha256sum -c - >/dev/null; \
+         {pkexec} dpkg -i \"$d/Apiferry-linux-x86_64.deb\""
+    );
+    let mut c = Command::new("sh");
+    c.args(["-c", &script]);
+    Some(c)
+}
+
+/// The install script for this copy, and the program it leaves behind (every system; None only
+/// when the system says nothing about where home is).
 fn installer(version: &str) -> Option<(Command, PathBuf)> {
     let url = format!("https://github.com/saikatnjm/apiferry/releases/download/v{version}");
     let exe = std::env::current_exe().ok()?;
+    if let Some(c) = deb(&url, &exe) {
+        return Some((c, exe));
+    }
     if cfg!(windows) {
         let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Programs\Apiferry");
         let mut c = Command::new("powershell");
@@ -82,28 +108,35 @@ fn installer(version: &str) -> Option<(Command, PathBuf)> {
     let script = format!("(curl -fsSL {SITE}/app.sh || wget -qO- {SITE}/app.sh) | sh");
     let mut c = Command::new("sh");
     c.args(["-c", &script]).env("APIFERRY_URL", &url);
+    let home = PathBuf::from(std::env::var_os("HOME")?);
     if cfg!(target_os = "macos") {
-        // …/Apiferry.app/Contents/MacOS/apiferry, where the script installs (/Applications or ~/Applications)
-        let app = exe.ancestors().nth(3)?;
-        let home = PathBuf::from(std::env::var_os("HOME")?);
-        let place = app.parent()?;
-        let ok = app.ends_with("Apiferry.app") && (place == std::path::Path::new("/Applications") || place == home.join("Applications"));
-        return ok.then_some((c, exe));
+        // the script installs to /Applications when it can write there, else ~/Applications,
+        // wherever this copy runs from (a disk image, Downloads): the new app opens from there
+        let probe = std::path::Path::new("/Applications/.apiferry-update");
+        let apps = if std::fs::write(probe, b"").is_ok() {
+            let _ = std::fs::remove_file(probe);
+            PathBuf::from("/Applications")
+        } else {
+            home.join("Applications")
+        };
+        return Some((c, apps.join("Apiferry.app/Contents/MacOS/apiferry")));
     }
-    // Linux: the one-line install (a program named apiferry outside /usr, which belongs to the .deb)
-    let ok = exe.file_name()? == "apiferry" && !exe.starts_with("/usr");
-    c.env("APIFERRY_DIR", exe.parent()?);
-    ok.then_some((c, exe))
+    // Linux: a one-line install (named apiferry outside /usr) is replaced where it is; any other
+    // copy (or a .deb on a system without pkexec) gets the one-line install in ~/.local/bin
+    let dir = match exe.parent() {
+        Some(d) if exe.file_name()? == "apiferry" && !exe.starts_with("/usr") => d.to_path_buf(),
+        _ => home.join(".local/bin"),
+    };
+    c.env("APIFERRY_DIR", &dir);
+    Some((c, dir.join("apiferry")))
 }
 
 /// The button: install the server's version in the background, or open the install page.
 pub fn start(st: &mut State, ctx: &eframe::egui::Context) {
     let Update::Available(version) = st.update.clone() else { return };
+    let _ = ctx;
     let Some((mut cmd, exe)) = installer(&version) else {
-        ctx.open_url(eframe::egui::OpenUrl::new_tab(INSTALL_PAGE));
-        st.toast(format!(
-            "Install Apiferry {version} the way you installed this copy: the install page says how"
-        ));
+        by_hand(st, &version);
         return;
     };
     st.update = Update::Running(version.clone());
@@ -125,13 +158,55 @@ pub fn start(st: &mut State, ctx: &eframe::egui::Context) {
                 st.update = Update::Done(exe);
                 st.toast(format!("Apiferry {version} is installed. Restart to use it"));
             } else {
-                st.update = Update::Available(version);
-                st.error(format!(
-                    "The update didn't install. Try again, or use the install page: {INSTALL_PAGE}"
-                ));
+                st.update = Update::Available(version.clone());
+                by_hand(st, &version);
             }
         });
     });
+}
+
+/// The install page's steps for this system: `#update-windows`, `#update-macos`, or the Linux
+/// family from /etc/os-release (a .deb install is always Debian's steps).
+fn steps_anchor() -> &'static str {
+    if cfg!(windows) {
+        return "update-windows";
+    }
+    if cfg!(target_os = "macos") {
+        return "update-macos";
+    }
+    if std::path::Path::new("/var/lib/dpkg/info/apiferry.list").exists() {
+        return "update-debian";
+    }
+    let os = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    linux_family(&os)
+}
+
+/// "ID=ubuntu" / "ID_LIKE=rhel fedora" → the install page's section for that family.
+fn linux_family(os_release: &str) -> &'static str {
+    let ids: Vec<String> = os_release
+        .lines()
+        .filter_map(|l| l.strip_prefix("ID=").or_else(|| l.strip_prefix("ID_LIKE=")))
+        .flat_map(|v| v.trim_matches('"').split_whitespace().map(str::to_lowercase).collect::<Vec<_>>())
+        .collect();
+    let has = |names: &[&str]| ids.iter().any(|i| names.contains(&i.as_str()));
+    if has(&["debian", "ubuntu"]) {
+        "update-debian"
+    } else if has(&["fedora", "rhel", "centos", "suse", "opensuse"]) || ids.iter().any(|i| i.starts_with("opensuse")) {
+        "update-fedora"
+    } else if has(&["arch"]) {
+        "update-arch"
+    } else {
+        "update-linux"
+    }
+}
+
+/// It couldn't update itself (no connection, the password prompt was closed): open the install
+/// page at the steps for this system.
+fn by_hand(st: &mut State, version: &str) {
+    st.open_url = Some(format!("{INSTALL_PAGE}#{}", steps_anchor()));
+    st.error(format!(
+        "Couldn't install Apiferry {version} by itself. The steps for your system are open in your browser."
+    ));
 }
 
 /// Start the new program and close this one (tabs are saved on the way out).
@@ -164,5 +239,19 @@ mod tests {
         assert!(!newer(env!("CARGO_PKG_VERSION")));
         assert!(!newer("0.0.1"));
         assert!(newer("999.0.0"));
+    }
+
+    #[test]
+    fn linux_families() {
+        assert_eq!(linux_family("NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n"), "update-debian");
+        assert_eq!(linux_family("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n"), "update-debian");
+        assert_eq!(linux_family("ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n"), "update-fedora");
+        assert_eq!(
+            linux_family("ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n"),
+            "update-fedora"
+        );
+        assert_eq!(linux_family("ID=manjaro\nID_LIKE=arch\n"), "update-arch");
+        assert_eq!(linux_family("ID=nixos\n"), "update-linux");
+        assert_eq!(linux_family(""), "update-linux");
     }
 }

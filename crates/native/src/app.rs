@@ -272,6 +272,9 @@ impl App {
                 self.shortcut_offer = crate::winlink::should_ask();
             }
         }
+        if let Some(url) = self.st.open_url.take() {
+            ctx.open_url(egui::OpenUrl::new_tab(url));
+        }
         // Windows, first run: offer shortcuts once the main screen is up (signing in resets dialogs)
         #[cfg(windows)]
         if self.shortcut_offer && self.st.screen == Screen::Main && self.st.team.ask.is_none() {

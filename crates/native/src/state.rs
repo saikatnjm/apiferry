@@ -360,6 +360,8 @@ pub struct State {
     pub notice: Option<Notice>,
     /// The team server runs a newer Apiferry: the top bar offers it (update.rs).
     pub update: crate::update::Update,
+    /// A web page to open in the browser on the next frame (code without the egui context).
+    pub open_url: Option<String>,
     /// Team features (panels, dialogs, unread counts): empty until something opens.
     pub team: crate::team::Team,
     /// Team chat: unread counts, and the view once Chat is opened.
@@ -421,6 +423,7 @@ impl State {
             focus_search: false,
             notice: None,
             update: Default::default(),
+            open_url: None,
             team: Default::default(),
             chat: Default::default(),
             device: Default::default(),

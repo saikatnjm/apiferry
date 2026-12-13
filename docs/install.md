@@ -36,10 +36,14 @@ What the installer does:
    - **Windows:** `%LOCALAPPDATA%\Programs\Apiferry\Apiferry.exe`, plus Start menu and desktop shortcuts.
 
 **Update:** when your team server runs a newer Apiferry, an **Update to x.y.z** button appears in the
-top bar (and on the sign-in screen). It installs that same version in the background with the line
-below, then **Restart to update** opens it: your tabs and data stay. Installed from the `.deb`? The
-button opens this page instead, since a package needs your password. Turn it off in Settings →
-General → App. Or run the same line again yourself. **Remove:** on Linux and macOS,
+top bar (and on the sign-in screen). It installs that same version in the background, then
+**Restart to update** opens it: your tabs and data stay. It works on every system: Windows and
+macOS run the one-line installer (a copy run from Downloads or a disk image moves to the usual
+place), a `.deb` install downloads the new package, checks its SHA-256 and installs it after the
+system's password prompt, and any other Linux copy gets the one-line install. If it can't (no
+connection, the password prompt closed), it opens the install page at the update steps for your
+system: Windows, macOS, Debian/Ubuntu, Fedora/openSUSE, Arch or other Linux. Turn the button off in
+Settings → General → App. Or run the same line again yourself. **Remove:** on Linux and macOS,
 `curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh -s -- --uninstall`. On Windows, delete
 `Apiferry.exe` from the folder above and the Start menu entry. Your saved data is never removed.
 
