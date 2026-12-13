@@ -9,7 +9,7 @@ and share every collection with your whole team.
 ## Why people switch
 
 - **Light.** The desktop app is one 18 MB program drawn natively in Rust: no Electron, no browser inside.
-  It opens in 0.1 seconds, uses about 58 MB of memory while idle, and no CPU at all when you're not using it
+  It opens in about a quarter of a second, uses about 80 MB of memory while idle, and no CPU at all when you're not using it
   ([how this was measured](docs/native-ui.md)).
 - **Familiar.** Collections, folders, environments, `{{variables}}`, request tabs, Params / Authorization /
   Headers / Body / Scripts, the same shortcuts, and `pm.*` scripts that run as they are.

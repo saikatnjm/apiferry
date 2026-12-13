@@ -42,7 +42,7 @@ changing one thing at a time. Memory and start-up: median of 3 launches on 2 cor
 | Same settings, later source with more features (2026-12-11 evening) | **16.12 MB** | **82 MB** (median of 3) | **0.10 s** |
 | With team chat and per-field privacy (2026-12-12) | **16.37 MB** | **85 MB** (median of 3, see [bench/](../bench/README.md)) | **0.10 s** |
 | 0.2.10: WhatsApp-style chat, files, snippets, emoji font (2026-12-13) | **18.36 MB** | **58 MB** (median of 3) | **0.10 s** |
-| 0.2.11: one shared copy of the server-call code, plus reset screens, notifications (2026-12-13) | **17.90 MB** (-0.49 MB) | not measured | not measured |
+| 0.2.11: one shared copy of the server-call code, plus reset screens, notifications (2026-12-13) | **17.90 MB** (-0.49 MB) | **80 MB** (median of 3; the 0.2.10 release measured the same 80 MB in the same hour, see [bench/](../bench/README.md)) | **0.24 s** |
 
 Kept:
 
