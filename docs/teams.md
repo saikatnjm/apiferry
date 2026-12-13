@@ -98,11 +98,13 @@ While an account still has a password someone else chose, it can't create API to
 
 No email server is needed. A reset is a short one-time code that an admin tells you:
 
-1. On the sign-in screen, type your email, click **Forgot password?**, then **Ask my admins**.
-2. The admins see the request in **Server admin → Requests** (with a count on the user menu). One of
-   them checks with you that you asked, then clicks **Approve**. They get a code like `K7M-P2X`
-   and tell it to you in person or in your team chat.
-3. Back on the sign-in screen: **I have a code**, type the code and a new password, and you are signed in.
+1. On the sign-in screen, click **Forgot password?** (beside Password). Type your email and click
+   **Request reset code**.
+2. The admins see it in **Server admin → Requests** (with a count on the user menu) as
+   "*Name* forgot their password". One of them checks with you that you asked, then clicks
+   **Approve & get code**. They get a code like `K7M-P2X` and give it to you in person or by phone.
+3. Back on the sign-in screen, step 2 (or **I already have a code**): type your email, the code and
+   your new password twice, then **Reset password and sign in**.
 
 An admin can also make a code without a request: **Server admin → People → Reset password**.
 
@@ -166,6 +168,11 @@ the last message, its time and how many you haven't read. **Search chats** filte
 - Your messages are on the right, others' on the left, with the time in each one. In a direct
   message, ✓ means sent and ✓✓ (coloured) means the other person has read it. A bar marks
   where the messages you hadn't read start.
+- A new message from someone else plays a short sound, also while Apiferry is minimized, but
+  not for the chat you are reading. The unread count shows in the window title, such as
+  "(3) Apiferry", and on the dock icon on Ubuntu and other GNOME or KDE desktops. In the
+  background, the taskbar button also flashes. **Settings → Notifications** turns each of these
+  off, or limits the sound to direct messages and @mentions.
 - **Enter** sends, **Shift+Enter** starts a new line. Type `@` and a name to mention someone:
   they see the message highlighted, and a banner under the bell. The smiley button adds emoji.
 - **Attach** (the paperclip) adds:

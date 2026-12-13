@@ -174,6 +174,22 @@ impl Net {
         body: Option<Value>,
         done: impl FnOnce(&mut State, Result<T, ApiErr>) + Send + 'static,
     ) {
+        // only this small step is made once per reply type and call site; the request itself is
+        // one shared copy (call_raw), which keeps ~300 call sites from each carrying their own
+        self.call_raw(
+            method,
+            path,
+            body,
+            Box::new(move |res| {
+                let res = res.and_then(|(status, text)| reply::<T>(status, &text));
+                Box::new(move |st: &mut State| done(st, res))
+            }),
+        );
+    }
+
+    /// The request behind [`Net::call`]: `finish` gets the status and text (on the runtime, so
+    /// the reply is parsed off the UI thread) and returns the job for the UI thread.
+    fn call_raw(&self, method: Method, path: &str, body: Option<Value>, finish: Finish) {
         let (base, token) = self.inner.conn.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let epoch = self.inner.epoch.load(Ordering::SeqCst);
         let url = format!("{base}/api{path}");
@@ -181,13 +197,14 @@ impl Net {
         let me = self.clone();
         let auth_path = path.starts_with("/auth/") || path == "/info";
         self.rt().spawn(async move {
-            let res = request::<T>(client, method, url, token, body).await;
+            let res = request(client, method, url, token, body).await;
             if me.inner.epoch.load(Ordering::SeqCst) != epoch {
                 return; // another server (or signed out) since
             }
-            let unauthorized = matches!(&res, Err(e) if e.status == 401) && !auth_path;
+            let unauthorized = matches!(&res, Ok((401, _))) && !auth_path;
+            let job = finish(res);
             me.push(Box::new(move |st| {
-                done(st, res);
+                job(st);
                 if unauthorized {
                     st.on_unauthorized();
                 }
@@ -315,6 +332,10 @@ impl Net {
                             if me.inner.epoch.load(Ordering::SeqCst) != epoch {
                                 return;
                             }
+                            // the sound can't wait for a frame: a hidden window draws none
+                            if let Live::Event(ev) = &live {
+                                crate::notify::arrived(ev);
+                            }
                             me.push(Box::new(move |st| st.on_live(live)));
                             if stop {
                                 break;
@@ -356,13 +377,17 @@ fn parse_live(text: &str) -> Option<Live> {
     apiferry_core::de::from_json::<Event>(text).ok().map(|e| Live::Event(Box::new(e)))
 }
 
-async fn request<T: DeserializeOwned>(
+/// What [`Net::call`] does with a reply: parse it, and give back the job for the UI thread.
+type Finish = Box<dyn FnOnce(Result<(u16, String), ApiErr>) -> Job + Send>;
+
+/// One API request: the status and the body text (errors here are the network's).
+async fn request(
     client: reqwest::Client,
     method: Method,
     url: String,
     token: Option<String>,
     body: Option<Value>,
-) -> Result<T, ApiErr> {
+) -> Result<(u16, String), ApiErr> {
     let mut b = match method {
         Method::Get => client.get(&url),
         Method::Post => client.post(&url),
@@ -388,7 +413,7 @@ async fn request<T: DeserializeOwned>(
         .text()
         .await
         .map_err(|e| ApiErr::local(format!("The connection broke ({})", short_err(&e))))?;
-    reply(status, &text)
+    Ok((status, text))
 }
 
 /// A reply's body: parsed on success, else the server's `error` message.

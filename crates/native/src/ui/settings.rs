@@ -17,6 +17,7 @@ pub enum Page {
     #[default]
     General,
     Themes,
+    Notifications,
     Shortcuts,
     Data,
     Certificates,
@@ -24,9 +25,10 @@ pub enum Page {
     About,
 }
 
-const PAGES: [(Page, &str, &str); 7] = [
+const PAGES: [(Page, &str, &str); 8] = [
     (Page::General, "settings", "General"),
     (Page::Themes, "moon", "Themes"),
+    (Page::Notifications, "bell", "Notifications"),
     (Page::Shortcuts, "lightning", "Shortcuts"),
     (Page::Data, "export", "Data"),
     (Page::Certificates, "lock", "Certificates"),
@@ -104,6 +106,7 @@ pub fn show(ui: &mut Ui, st: &mut State, close: &mut bool) {
                 .show(ui, |ui| match page {
                     Page::General => general(ui, &mut st.settings),
                     Page::Themes => themes(ui, &mut st.settings),
+                    Page::Notifications => notifications(ui, &mut st.settings),
                     Page::Shortcuts => ui::modals::shortcuts_table(ui),
                     Page::Data => {
                         act = data(ui, st.collections.len(), st.envs.len());
@@ -223,6 +226,42 @@ fn general(ui: &mut Ui, s: &mut Settings) {
         "Offer app updates",
         "Show an Update button when your team server runs a newer Apiferry. Nothing is checked in the background.",
         &mut s.prefs.update_offer,
+    );
+}
+
+/// How new chat messages are announced (all on by default, like a chat app).
+fn notifications(ui: &mut Ui, s: &mut Settings) {
+    let n = &mut s.notify;
+    heading(ui, "Chat messages");
+    toggle(
+        ui,
+        "Play a sound",
+        "A short sound when someone sends you a message, also while Apiferry is minimized. Not for the chat you are reading.",
+        &mut n.sound,
+    );
+    row(ui, "Sound for", "Which messages make a sound and flash the taskbar.", |ui| {
+        ui.add_enabled_ui(n.sound || n.flash, |ui| {
+            ui.vertical(|ui| {
+                ui.radio_value(&mut n.only_direct, false, "All messages");
+                ui.radio_value(&mut n.only_direct, true, "DMs and @mentions");
+                ui.add_space(4.0);
+                if ui::button(ui, "Play a test sound").clicked() {
+                    crate::notify::play();
+                }
+            });
+        });
+    });
+    toggle(
+        ui,
+        "Show the unread count",
+        "On the app icon in the dock (Ubuntu and other GNOME or KDE desktops) and in the window title, such as \"(3) Apiferry\".",
+        &mut n.badge,
+    );
+    toggle(
+        ui,
+        "Flash the taskbar",
+        "When a message comes in while Apiferry is in the background.",
+        &mut n.flash,
     );
 }
 

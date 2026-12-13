@@ -73,12 +73,18 @@ pub struct SignIn {
 /// Forgot password, without email: ask the admins, then type the code they tell you.
 #[derive(Default)]
 pub struct Forgot {
+    /// "Reset your password" replaces the sign-in form.
     pub open: bool,
-    /// The request went to the admins (or the person says they already have a code).
+    /// Step 2 (enter the code): after asking, or "I already have a code".
     pub have_code: bool,
+    /// This person asked the admins just now (step 2 then says what happens next).
+    pub asked: bool,
     pub code: String,
     pub new_password: String,
+    pub confirm: String,
+    pub show_password: bool,
     pub busy: bool,
+    /// What went wrong (shown in red).
     pub msg: String,
     /// What the screen asked for this frame.
     pub act: Option<ForgotAct>,
@@ -657,11 +663,12 @@ impl State {
     /// Forgot password: ask the server's admins for a reset code.
     pub fn forgot_ask(&mut self) {
         let email = self.signin.email.trim().to_string();
-        if email.is_empty() {
-            self.signin.forgot.msg = "Type your email above first.".into();
+        if !email.contains('@') {
+            self.signin.forgot.msg = "Type the email you sign in with.".into();
             return;
         }
         self.signin.forgot.busy = true;
+        self.signin.forgot.msg.clear();
         self.net
             .call::<Value>(Method::Post, "/auth/forgot", Some(json!({ "email": email })), |st, res| {
                 let f = &mut st.signin.forgot;
@@ -669,23 +676,25 @@ impl State {
                 match res {
                     Ok(_) => {
                         f.have_code = true;
-                        f.msg =
-                            "Your admins have been asked. When one approves, they tell you a short code: type it here with a new password."
-                                .into();
+                        f.asked = true;
                     }
                     Err(e) => f.msg = e.msg,
                 }
             });
     }
 
-    /// Forgot password: the code from the admin and a new password, then sign in with it.
+    /// Forgot password: the email, the code from the admin and a new password, then sign in.
     pub fn forgot_reset(&mut self) {
-        let body = json!({
-            "email": self.signin.email.trim(),
-            "code": self.signin.forgot.code.trim(),
-            "password": self.signin.forgot.new_password,
-        });
+        let f = &self.signin.forgot;
+        let email = self.signin.email.trim().to_string();
+        let problem = forgot_problem(&email, &f.code, &f.new_password, &f.confirm);
+        if let Some(p) = problem {
+            self.signin.forgot.msg = p.into();
+            return;
+        }
+        let body = json!({ "email": email, "code": f.code.trim(), "password": f.new_password });
         self.signin.forgot.busy = true;
+        self.signin.forgot.msg.clear();
         self.net.call::<Value>(Method::Post, "/auth/reset", Some(body), |st, res| {
             st.signin.forgot.busy = false;
             match res {
@@ -3229,5 +3238,41 @@ mod tests {
         assert_eq!(named("\"a:b?*.json\""), "a_b__.json");
         assert_eq!(named("\"../../evil.sh\""), ".._.._evil.sh");
         assert_eq!(named("\"name. \""), "name");
+    }
+}
+
+/// What is missing before a reset code can be sent (None: ready). Shown under the form.
+pub fn forgot_problem(email: &str, code: &str, password: &str, confirm: &str) -> Option<&'static str> {
+    let code_len = code.chars().filter(|c| c.is_ascii_alphanumeric()).count();
+    if !email.trim().contains('@') {
+        Some("Type the email you sign in with.")
+    } else if code_len != 6 {
+        Some("The reset code has 6 letters and numbers, like K7M-P2X.")
+    } else if password.chars().count() < 8 {
+        Some("The new password needs 8 characters or more.")
+    } else if password != confirm {
+        Some("The two passwords don't match.")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod forgot_tests {
+    use super::forgot_problem;
+
+    #[test]
+    fn a_reset_needs_the_email_too() {
+        assert!(forgot_problem("", "FFR-9GT", "password1", "password1").unwrap().contains("email"));
+        assert!(forgot_problem("a@b.c", "FFR9G", "password1", "password1")
+            .unwrap()
+            .contains("6 letters"));
+        assert!(forgot_problem("a@b.c", "ffr 9gt", "short", "short")
+            .unwrap()
+            .contains("8 characters"));
+        assert!(forgot_problem("a@b.c", "FFR-9GT", "password1", "password2")
+            .unwrap()
+            .contains("match"));
+        assert_eq!(forgot_problem("a@b.c", "ffr-9gt", "password1", "password1"), None);
     }
 }

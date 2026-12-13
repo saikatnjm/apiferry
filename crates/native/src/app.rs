@@ -20,6 +20,9 @@ pub struct App {
     shortcut_offer: bool,
     #[cfg(feature = "shots")]
     shots: Option<crate::shots::Shots>,
+    /// Shift+Insert pastes (Linux), as clipboard managers such as SuperV press it.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    shift_insert: crate::paste::ShiftInsert,
 }
 
 /// Length of the startup fade, in seconds.
@@ -54,6 +57,8 @@ impl App {
             shortcut_offer: false,
             #[cfg(feature = "shots")]
             shots: crate::shots::Shots::from_env(),
+            #[cfg(all(unix, not(target_os = "macos")))]
+            shift_insert: Default::default(),
         }
     }
 
@@ -253,6 +258,8 @@ impl App {
             shortcut_offer: false,
             #[cfg(feature = "shots")]
             shots: None,
+            #[cfg(all(unix, not(target_os = "macos")))]
+            shift_insert: Default::default(),
         }
     }
 
@@ -328,6 +335,7 @@ impl App {
                     shortcuts(&ctx, &mut self.st);
                 }
                 self.main_layout(ui);
+                crate::notify::tick(&ctx, &self.st);
                 self.ready.get_or_insert(self.start.elapsed().as_secs_f32());
                 let mem = self.mem.mb();
                 ui::modals::show(&ctx, &mut self.st, mem, self.ready);
@@ -349,6 +357,8 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        self.shift_insert.attach(_frame);
         #[cfg(feature = "shots")]
         if let Some(s) = self.shots.as_mut() {
             s.step(ui.ctx(), &mut self.st);
@@ -356,8 +366,12 @@ impl eframe::App for App {
         self.frame(ui);
     }
 
-    #[cfg(feature = "shots")]
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(not(any(all(unix, not(target_os = "macos")), feature = "shots")))]
+        let _ = raw; // nothing to change on Windows and macOS
+        #[cfg(all(unix, not(target_os = "macos")))]
+        self.shift_insert.input(raw);
+        #[cfg(feature = "shots")]
         if let Some(s) = self.shots.as_mut() {
             s.input(raw);
         }

@@ -43,35 +43,47 @@ pub fn show(ctx: &egui::Context, st: &State, d: &mut AdminDlg, todo: &mut Vec<Jo
     })
 }
 
-/// The code just made: big, copyable, with what to do with it.
+/// The code just made: big, copyable, with who it is for and what they do with it.
 fn code_box(ui: &mut Ui, d: &mut AdminDlg, c: &team::IssuedCode, todo: &mut Vec<Job>) {
     egui::Frame::new()
-        .fill(p().raised)
+        .fill(crate::theme::alpha(p().accent, 0.08))
         .stroke(egui::Stroke::new(1.0, p().accent))
-        .corner_radius(6)
-        .inner_margin(10)
+        .corner_radius(8)
+        .inner_margin(14)
         .show(ui, |ui| {
-            ui.label(RichText::new(format!("Reset code for {} ({})", c.name, c.email)).color(p().text));
-            ui.label(RichText::new(&c.code).font(crate::theme::mono(26.0)).color(p().accent));
-            hint(
-                ui,
-                &format!(
-                    "Tell them this code in person or in your team chat. On the sign-in screen they click \
-                     \"Forgot password?\", then \"I have a code\". It works once, for {} minutes.",
-                    c.minutes
-                ),
-            );
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                if ui::button(ui, "Copy code").clicked() {
+                crate::ui::team::avatar(ui, &c.name);
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(format!("Reset code for {}", c.name)).strong().color(p().text));
+                    ui.label(RichText::new(&c.email).small().color(p().text_faint));
+                });
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&c.code).font(crate::theme::mono(30.0)).color(p().accent));
+                ui.add_space(12.0);
+                if ui::accent_button(ui, "Copy code", 100.0).clicked() {
                     ui.ctx().copy_text(c.code.clone());
                     todo.push(Box::new(|st| st.toast("Code copied")));
                 }
-                if ui::button(ui, "Done").clicked() {
-                    d.code = None;
-                }
             });
+            ui.add_space(6.0);
+            ui.label(RichText::new("What to tell them").small().strong().color(p().text_weak));
+            for line in [
+                "1. Give them this code in person or by phone.".to_string(),
+                "2. On the sign-in screen they click Forgot password?, then I already have a code.".to_string(),
+                "3. They type their email, the code and a new password.".to_string(),
+                format!("The code works once, for {} minutes.", c.minutes),
+            ] {
+                ui.label(RichText::new(line).small().color(p().text_weak));
+            }
+            ui.add_space(6.0);
+            if ui::button(ui, "Done").clicked() {
+                d.code = None;
+            }
         });
-    ui.add_space(6.0);
+    ui.add_space(8.0);
 }
 
 fn people(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
@@ -199,53 +211,71 @@ fn access_requests(ui: &mut Ui, st: &State, d: &AdminDlg, todo: &mut Vec<Job>) {
     if d.access.is_empty() {
         return;
     }
-    section(ui, "Team access");
+    section(ui, &format!("Team access ({})", d.access.len()));
     let team = team::new_person_team(st, &None);
     hint(
         ui,
         "They have an account but no team yet, so they see no team workspaces. Add them if you know them: they join as editors (change it in the team's Members).",
     );
     let now = team::now_s();
-    egui::Grid::new("admin-access")
-        .num_columns(3)
-        .striped(true)
-        .spacing([14.0, 8.0])
+    for r in &d.access {
+        request_card(
+            ui,
+            &r.user.name,
+            &format!("{} wants to join your team", r.user.name),
+            &format!("{} · asked {}", r.user.email, team::ago(r.created_at, now)),
+            |ui| {
+                if ui::button(ui, "Decline").clicked() {
+                    let id = r.user.id.clone();
+                    todo.push(Box::new(move |st| team::deny_access(st, id)));
+                }
+                if let Some(t) = &team {
+                    if accent_if(ui, true, &format!("Add to {}", t.1)) {
+                        let (t, email) = (t.clone(), r.user.email.clone());
+                        todo.push(Box::new(move |st| team::add_to_team(st, t, email)));
+                    }
+                }
+            },
+        );
+    }
+}
+
+/// One request: picture, what they want, details, and the buttons on the right (added right to left).
+fn request_card(ui: &mut Ui, name: &str, title: &str, detail: &str, buttons: impl FnOnce(&mut Ui)) {
+    egui::Frame::new()
+        .fill(p().raised)
+        .stroke(egui::Stroke::new(1.0, p().border))
+        .corner_radius(8)
+        .inner_margin(12)
         .show(ui, |ui| {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            for r in &d.access {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                crate::ui::team::avatar(ui, name);
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(&r.user.name).color(p().text));
-                    ui.label(RichText::new(&r.user.email).color(p().text_faint).small());
+                    ui.label(RichText::new(title).strong().color(p().text));
+                    ui.label(RichText::new(detail).small().color(p().text_faint));
                 });
-                ui.label(
-                    RichText::new(format!("asked {}", team::ago(r.created_at, now)))
-                        .color(p().text_weak)
-                        .small(),
-                );
-                ui.horizontal(|ui| {
-                    if let Some(t) = &team {
-                        if accent_if(ui, true, &format!("Add to {}", t.1)) {
-                            let (t, email) = (t.clone(), r.user.email.clone());
-                            todo.push(Box::new(move |st| team::add_to_team(st, t, email)));
-                        }
-                    }
-                    if ui::button(ui, "Turn down").clicked() {
-                        let id = r.user.id.clone();
-                        todo.push(Box::new(move |st| team::deny_access(st, id)));
-                    }
-                });
-                ui.end_row();
-            }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+            });
         });
-    section(ui, "Password resets");
+    ui.add_space(6.0);
 }
 
 fn requests(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
     access_requests(ui, st, d, todo);
+    let n = d.requests.ready().map(|l| l.len()).unwrap_or(0);
+    section(
+        ui,
+        &if n > 0 {
+            format!("Password resets ({n})")
+        } else {
+            "Password resets".to_string()
+        },
+    );
     hint(
         ui,
-        "People who clicked \"Forgot password?\". Approve only if you know they asked (check with them): \
-         you get a code to tell them, and only someone who has the code can set a new password.",
+        "Someone clicked Forgot password? on the sign-in screen. Approve only if you know it's really them \
+         (ask them): you get a code to give them, and only that code lets them set a new password.",
     );
     if !loaded(ui, &d.requests) {
         return;
@@ -253,41 +283,29 @@ fn requests(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
     let list = d.requests.ready().cloned().unwrap_or_default();
     if list.is_empty() {
         ui.add_space(8.0);
-        ui.label(RichText::new("No requests waiting.").color(p().text_faint));
+        ui.label(RichText::new("No one is waiting for a reset.").color(p().text_faint));
         return;
     }
     let now = team::now_s();
-    egui::Grid::new("admin-requests")
-        .num_columns(3)
-        .striped(true)
-        .spacing([14.0, 8.0])
-        .show(ui, |ui| {
-            // names and emails on one line: wrapping lets the column shrink to a sliver
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            for r in &list {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(&r.user.name).color(p().text));
-                    ui.label(RichText::new(&r.user.email).color(p().text_faint).small());
-                });
-                ui.label(
-                    RichText::new(format!("{} · from {}", team::ago(r.created_at, now), r.ip))
-                        .color(p().text_weak)
-                        .small(),
-                );
-                ui.horizontal(|ui| {
-                    if accent_if(ui, !d.busy, "Approve") {
-                        d.busy = true;
-                        let id = r.id.clone();
-                        todo.push(Box::new(move |st| team::approve_reset(st, id)));
-                    }
-                    if ui::button(ui, "Turn down").clicked() {
-                        let id = r.id.clone();
-                        todo.push(Box::new(move |st| team::deny_reset(st, id)));
-                    }
-                });
-                ui.end_row();
-            }
-        });
+    for r in &list {
+        request_card(
+            ui,
+            &r.user.name,
+            &format!("{} forgot their password", r.user.name),
+            &format!("{} · asked {} · from {}", r.user.email, team::ago(r.created_at, now), r.ip),
+            |ui| {
+                if ui::button(ui, "Decline").on_hover_text("Not them, or they didn't ask").clicked() {
+                    let id = r.id.clone();
+                    todo.push(Box::new(move |st| team::deny_reset(st, id)));
+                }
+                if accent_if(ui, !d.busy, "Approve & get code") {
+                    d.busy = true;
+                    let id = r.id.clone();
+                    todo.push(Box::new(move |st| team::approve_reset(st, id)));
+                }
+            },
+        );
+    }
 }
 
 fn server(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {

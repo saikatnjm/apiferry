@@ -96,29 +96,33 @@ fn server_card(ui: &mut Ui, st: &mut State) {
         ui.label(RichText::new("Work with your team on an Apiferry server: shared collections, live updates.").color(p().text_weak));
         ui.add_space(12.0);
         let f = &mut st.signin;
-        ui.label(RichText::new("Server address").color(p().text_weak).small());
-        let url = ui.add(
-            egui::TextEdit::singleline(&mut f.url)
-                .hint_text("192.168.1.10:8080 or https://api.company.com")
-                .desired_width(f32::INFINITY),
-        );
-        let mut check = url.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if url.changed() {
-            f.info = None;
-            f.mode = None;
-        }
-        let mut submit = false;
-        let mut host = false;
-        match f.mode {
-            None => {
-                ui.add_space(8.0);
-                check |= full_accent(ui, if f.busy { "Connecting..." } else { "Connect" });
-                ui.add_space(10.0);
-                host = ui::link(ui, "No server? Host a team on this PC")
-                    .on_hover_text("This PC becomes your team's server: everyone on the office network connects to it, while this PC is on and Apiferry is open.")
-                    .clicked();
+        let (mut check, mut submit, mut host) = (false, false, false);
+        if f.forgot.open && f.mode == Some(SignMode::Login) {
+            // "Reset your password" takes the form's place, like on most sign-in pages
+            forgot(ui, f);
+        } else {
+            ui.label(RichText::new("Server address").color(p().text_weak).small());
+            let url = ui.add(
+                egui::TextEdit::singleline(&mut f.url)
+                    .hint_text("192.168.1.10:8080 or https://api.company.com")
+                    .desired_width(f32::INFINITY),
+            );
+            check = url.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if url.changed() {
+                f.info = None;
+                f.mode = None;
             }
-            Some(mode) => submit = form(ui, f, mode),
+            match f.mode {
+                None => {
+                    ui.add_space(8.0);
+                    check |= full_accent(ui, if f.busy { "Connecting..." } else { "Connect" });
+                    ui.add_space(10.0);
+                    host = ui::link(ui, "No server? Host a team on this PC")
+                        .on_hover_text("This PC becomes your team's server: everyone on the office network connects to it, while this PC is on and Apiferry is open.")
+                        .clicked();
+                }
+                Some(mode) => submit = form(ui, f, mode),
+            }
         }
         if !st.signin.err.is_empty() {
             ui.add_space(8.0);
@@ -209,7 +213,17 @@ fn form(ui: &mut Ui, f: &mut crate::state::SignIn, mode: SignMode) -> bool {
     line(ui, "Email", &mut f.email, false);
     // password, with Show / Hide beside it
     let mut pw_enter = false;
-    ui.label(RichText::new("Password").color(p().text_weak).small());
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Password").color(p().text_weak).small());
+        if mode == SignMode::Login {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui::link(ui, "Forgot password?").clicked() {
+                    f.forgot.open = true;
+                    f.err.clear();
+                }
+            });
+        }
+    });
     ui.horizontal(|ui| {
         let toggle_w = 52.0;
         let r = ui.add(
@@ -240,91 +254,178 @@ fn form(ui: &mut Ui, f: &mut crate::state::SignIn, mode: SignMode) -> bool {
         (SignMode::Register, _) => "Create account",
         (SignMode::Setup, _) => "Create admin account",
     };
-    let submitted = full_accent(ui, label) || enter || pw_enter;
-    if mode == SignMode::Login {
-        forgot(ui, f);
-    }
-    submitted
+    full_accent(ui, label) || enter || pw_enter
 }
 
-/// Forgot your password? Ask the admins, then type the code one of them tells you. No email
-/// needed. The server command stays as the last resort (the only admin forgot theirs).
+/// "Reset your password", in two steps: 1. ask your admins for a code (there's no email: an
+/// admin approves and tells you the code), 2. type the code and a new password. The server
+/// command stays as the last resort (the only admin forgot theirs).
 fn forgot(ui: &mut Ui, f: &mut crate::state::SignIn) {
     use crate::state::ForgotAct;
-    ui.add_space(8.0);
-    if !f.forgot.open {
-        if ui::link(ui, "Forgot password?").clicked() {
-            f.forgot.open = true;
+    let step2 = f.forgot.have_code;
+    ui.label(RichText::new("Reset your password").size(15.0).strong().color(p().text));
+    ui.add_space(6.0);
+    steps(ui, if step2 { 2 } else { 1 });
+    ui.add_space(10.0);
+    let mut enter = false;
+    let field = |ui: &mut Ui, label: &str, v: &mut String, hint: &str, secret: bool| -> bool {
+        ui.label(RichText::new(label).color(p().text_weak).small());
+        let r = ui.add(
+            egui::TextEdit::singleline(v)
+                .password(secret)
+                .hint_text(hint)
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(4.0);
+        r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+    };
+    if !step2 {
+        ui.label(
+            RichText::new("Type the email you sign in with. Your team's admin gets your request and gives you a short reset code.")
+                .color(p().text_weak),
+        );
+        ui.add_space(8.0);
+        enter |= field(ui, "Email", &mut f.email, "you@company.com", false);
+        ui.add_space(6.0);
+        let label = if f.forgot.busy {
+            "Sending request…"
+        } else {
+            "Request reset code"
+        };
+        if (full_accent(ui, label) || enter) && !f.forgot.busy {
+            f.forgot.act = Some(ForgotAct::Ask);
         }
-        return;
+        ui.add_space(8.0);
+        if ui::link(ui, "I already have a code").clicked() {
+            f.forgot.have_code = true;
+            f.forgot.msg.clear();
+        }
+    } else {
+        if f.forgot.asked {
+            note(
+                ui,
+                "Request sent to your admins",
+                "Ask an admin to open Server admin, then Requests, and click Approve. They'll give you a code like K7M-P2X, which works for 15 minutes.",
+            );
+            ui.add_space(8.0);
+        }
+        enter |= field(ui, "Email", &mut f.email, "you@company.com", false);
+        enter |= field(ui, "Reset code", &mut f.forgot.code, "K7M-P2X", false);
+        let secret = !f.forgot.show_password;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("New password").color(p().text_weak).small());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let word = if f.forgot.show_password { "Hide" } else { "Show" };
+                if ui::link(ui, word).clicked() {
+                    f.forgot.show_password = !f.forgot.show_password;
+                }
+            });
+        });
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut f.forgot.new_password)
+                .password(secret)
+                .hint_text("8 characters or more")
+                .desired_width(f32::INFINITY),
+        );
+        enter |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.add_space(4.0);
+        enter |= field(ui, "Confirm new password", &mut f.forgot.confirm, "", secret);
+        let g = &f.forgot;
+        let typed = !g.confirm.is_empty();
+        if typed && g.confirm != g.new_password {
+            ui.label(RichText::new("The two passwords don't match.").color(p().err).small());
+        }
+        ui.add_space(6.0);
+        let ready = crate::state::forgot_problem(&f.email, &g.code, &g.new_password, &g.confirm).is_none();
+        let label = if g.busy { "Please wait…" } else { "Reset password and sign in" };
+        let clicked = ui.add_enabled_ui(ready && !g.busy, |ui| full_accent(ui, label)).inner;
+        if (clicked || (enter && ready)) && !f.forgot.busy {
+            f.forgot.act = Some(ForgotAct::Reset);
+        }
+        ui.add_space(8.0);
+        if ui::link(ui, "Didn't get a code? Request one").clicked() {
+            f.forgot.have_code = false;
+            f.forgot.asked = false;
+            f.forgot.msg.clear();
+        }
     }
-    let g = &mut f.forgot;
+    if !f.forgot.msg.is_empty() {
+        ui.add_space(6.0);
+        ui.label(RichText::new(&f.forgot.msg).color(p().err));
+    }
+    ui.add_space(12.0);
+    if ui::link(ui, "Back to sign in").clicked() {
+        f.forgot = Default::default();
+    }
+    ui.add_space(10.0);
+    egui::CollapsingHeader::new(RichText::new("Are you the only admin?").color(p().text_faint).small())
+        .id_salt("forgot-admin")
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new("Nobody else can approve you. On the server computer, run:")
+                    .small()
+                    .color(p().text_weak),
+            );
+            ui.horizontal(|ui| {
+                let cmd = "apiferry-server --reset-password you@example.com";
+                ui.add(egui::Label::new(RichText::new(cmd).monospace().small().color(p().text)).selectable(true));
+                if ui.small_button("Copy").clicked() {
+                    ui.ctx().copy_text(cmd.to_string());
+                }
+            });
+            ui.label(
+                RichText::new("It prints a temporary password. Add --data DIR if the data folder isn't the default.")
+                    .small()
+                    .color(p().text_weak),
+            );
+        });
+}
+
+/// "① Request a code — ② Set a new password", the current step lit.
+fn steps(ui: &mut Ui, at: u8) {
+    ui.horizontal(|ui| {
+        for (n, text) in [(1u8, "Request a code"), (2, "Set a new password")] {
+            let on = n == at;
+            let done = n < at;
+            let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::hover());
+            let fill = if on || done { p().accent } else { p().raised };
+            ui.painter().circle_filled(r.center(), 10.0, fill);
+            let ink = if on || done { p().on_accent } else { p().text_weak };
+            if done {
+                // a drawn tick: the fonts have no check mark
+                let c = r.center();
+                let stroke = egui::Stroke::new(1.6, ink);
+                ui.painter().line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.0)], stroke);
+                ui.painter().line_segment([c + vec2(-1.0, 3.0), c + vec2(4.5, -3.5)], stroke);
+            } else {
+                ui.painter().text(
+                    r.center(),
+                    egui::Align2::CENTER_CENTER,
+                    n.to_string(),
+                    crate::theme::body(11.0),
+                    ink,
+                );
+            }
+            ui.label(RichText::new(text).small().color(if on { p().text } else { p().text_weak }));
+            if n == 1 {
+                let (r, _) = ui.allocate_exact_size(vec2(22.0, 20.0), egui::Sense::hover());
+                ui.painter()
+                    .line_segment([r.left_center(), r.right_center()], egui::Stroke::new(1.0, p().border_strong));
+            }
+        }
+    });
+}
+
+/// A boxed note with a title (what happens next).
+fn note(ui: &mut Ui, title: &str, text: &str) {
     egui::Frame::new()
-        .fill(p().raised)
+        .fill(crate::theme::alpha(p().accent, 0.10))
+        .stroke(egui::Stroke::new(1.0, crate::theme::alpha(p().accent, 0.45)))
         .corner_radius(6)
         .inner_margin(10)
         .show(ui, |ui| {
-            ui.label(RichText::new("Forgot password?").strong().color(p().text));
-            if !g.have_code {
-                ui.label(
-                    RichText::new("Type your email above, then ask your admins. One of them approves and tells you a short code.")
-                        .small()
-                        .color(p().text_weak),
-                );
-                ui.horizontal(|ui| {
-                    if ui::button(ui, if g.busy { "Asking..." } else { "Ask my admins" }).clicked() && !g.busy {
-                        g.act = Some(ForgotAct::Ask);
-                    }
-                    if ui::link(ui, "I have a code").clicked() {
-                        g.have_code = true;
-                        g.msg.clear();
-                    }
-                });
-            } else {
-                ui.add(
-                    egui::TextEdit::singleline(&mut g.code)
-                        .hint_text("Code from your admin, e.g. K7M-P2X")
-                        .desired_width(f32::INFINITY),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut g.new_password)
-                        .password(true)
-                        .hint_text("New password (8 characters or more)")
-                        .desired_width(f32::INFINITY),
-                );
-                let ready = g.code.trim().len() >= 6 && g.new_password.chars().count() >= 8 && !g.busy;
-                if ui
-                    .add_enabled(
-                        ready,
-                        egui::Button::new(if g.busy { "Please wait..." } else { "Set password and sign in" }),
-                    )
-                    .clicked()
-                {
-                    g.act = Some(ForgotAct::Reset);
-                }
-            }
-            if !g.msg.is_empty() {
-                ui.label(RichText::new(&g.msg).small().color(p().text_weak));
-            }
-            egui::CollapsingHeader::new(RichText::new("You are the only admin?").color(p().text_faint).small())
-                .id_salt("forgot-admin")
-                .show(ui, |ui| {
-                    ui.label(RichText::new("On the server computer, run:").small().color(p().text_weak));
-                    ui.horizontal(|ui| {
-                        let cmd = "apiferry-server --reset-password you@example.com";
-                        ui.add(egui::Label::new(RichText::new(cmd).monospace().small().color(p().text)).selectable(true));
-                        if ui.small_button("Copy").clicked() {
-                            ui.ctx().copy_text(cmd.to_string());
-                        }
-                    });
-                    ui.label(
-                        RichText::new("It prints a temporary password. Add --data DIR if the data folder isn't the default.")
-                            .small()
-                            .color(p().text_weak),
-                    );
-                });
-            if ui::link(ui, "Back to sign in").clicked() {
-                *g = Default::default();
-            }
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(title).strong().color(p().text));
+            ui.label(RichText::new(text).small().color(p().text_weak));
         });
 }

@@ -1,6 +1,6 @@
 [package]
 name = "apiferry-native"
-version = "0.2.10"
+version = "0.2.11"
 edition = "2021"
 license = "MIT"
 description = "Apiferry desktop app: a native (egui) API client for you and your team. No Electron, no WebView."
@@ -45,6 +45,9 @@ windows-sys = { version = "0.61", features = ["Win32_System_Time"] }
 # library only when it is there. Without them the buttons were blank boxes.
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita", "wayland-dlopen"] }
+# Shift+Insert pastes (src/paste.rs): egui-winit's clipboard, already in the build through eframe.
+egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "wayland", "x11"] }
+raw-window-handle = "0.6"
 
 # Measured, not guessed (docs/native-ui.md, "Size and memory"): "z" is 1.2 MB smaller than "s".
 # Panics still unwind (no panic = "abort"): a panic in one request, script or server task must fail

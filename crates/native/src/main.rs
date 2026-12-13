@@ -29,7 +29,10 @@ mod local;
 mod localdata;
 mod localtime;
 mod net;
+mod notify;
 mod oauth;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod paste;
 mod persist;
 mod prefs;
 mod proto;

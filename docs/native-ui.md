@@ -42,9 +42,15 @@ changing one thing at a time. Memory and start-up: median of 3 launches on 2 cor
 | Same settings, later source with more features (2026-12-11 evening) | **16.12 MB** | **82 MB** (median of 3) | **0.10 s** |
 | With team chat and per-field privacy (2026-12-12) | **16.37 MB** | **85 MB** (median of 3, see [bench/](../bench/README.md)) | **0.10 s** |
 | 0.2.10: WhatsApp-style chat, files, snippets, emoji font (2026-12-13) | **18.36 MB** | **58 MB** (median of 3) | **0.10 s** |
+| 0.2.11: one shared copy of the server-call code, plus reset screens, notifications (2026-12-13) | **17.90 MB** (-0.49 MB) | not measured | not measured |
 
 Kept:
 
+- **One copy of the server-call code.** `Net::call` was generic over the reply type and the callback, so each
+  of its ~300 call sites carried its own copy of the whole request (1,215 copies, 445 KB). The request now
+  lives in one non-generic `call_raw`; only parsing the reply and running the callback stay per call site
+  (0.49 MB smaller, same behaviour). For comparison, v0.2.6 built the same way is 18.07 MB:
+  everything since (chat, files, snippets, reset screens, notifications) now fits in less.
 - **No response compression in the built-in server.** The server crate has a new `compression` feature (on by
   default, so the team server and Docker image still send gzip / brotli). The desktop app turns it off: its
   server only talks to the app over 127.0.0.1, where compressing every answer and unpacking it again is
@@ -88,6 +94,12 @@ cd crates/native && cargo build --release
 
 `APIFERRY_BENCH_ROUNDS=3 APIFERRY_BENCH_OUT=/tmp/out.txt` makes it send every request 3 times by itself (for
 measuring memory while in use).
+
+## Copy and paste
+
+Ctrl+C / Ctrl+X / Ctrl+V work in every text box. On Linux, **Shift+Insert** pastes too, as in GTK apps
+and terminals: clipboard managers press it to paste (SuperV does by default), and egui on its own
+treats it as paste only on Windows (`src/paste.rs`).
 
 ## Before tagging a release: look at it
 

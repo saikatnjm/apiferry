@@ -151,6 +151,8 @@ pub struct Settings {
     pub git_backup: crate::gitbackup::GitBackup,
     /// Host a team on this PC: port, start with the app (host.rs).
     pub host: crate::host::HostCfg,
+    /// Settings → Notifications: sound, unread count, taskbar flash.
+    pub notify: crate::notify::NotifyCfg,
 }
 
 impl Default for Settings {
@@ -170,6 +172,7 @@ impl Default for Settings {
             prefs: Default::default(),
             git_backup: Default::default(),
             host: Default::default(),
+            notify: Default::default(),
         }
     }
 }

@@ -21,6 +21,7 @@ pub struct Shots {
     frames: u32,
     saved: Arc<AtomicBool>,
     asked: bool,
+    begun: bool,
 }
 
 fn clear(st: &mut State) {
@@ -31,6 +32,8 @@ fn clear(st: &mut State) {
         me.must_change = false;
     }
     st.update = crate::update::Update::None;
+    st.screen = crate::state::Screen::Main;
+    st.signin.forgot = Default::default();
 }
 
 const SAMPLE_SNIPPET: &str = r#"{
@@ -197,6 +200,23 @@ fn chat_sample(st: &mut State, open: &str) {
     }));
 }
 
+/// The sign-in screen on "Reset your password": step 1, or step 2 after asking.
+fn forgot_sample(st: &mut State, step2: bool) {
+    st.screen = crate::state::Screen::SignIn;
+    st.signin.url = "https://apiferry.example.com".into();
+    st.signin.mode = Some(crate::state::SignMode::Login);
+    st.signin.email = "shihab@example.com".into();
+    let f = &mut st.signin.forgot;
+    f.open = true;
+    f.have_code = step2;
+    f.asked = step2;
+    if step2 {
+        f.code = "FFR-9GT".into();
+        f.new_password = "new-password".into();
+        f.confirm = "new-passwor".into();
+    }
+}
+
 /// Server admin with sample people (long names, so a squeezed column shows).
 fn admin(st: &mut State) {
     clear(st);
@@ -241,6 +261,9 @@ impl Shots {
             }),
             Step::Set("12-settings-shortcuts", |st| {
                 st.extras.settings_page = Page::Shortcuts;
+            }),
+            Step::Set("12b-settings-notifications", |st| {
+                st.extras.settings_page = Page::Notifications;
             }),
             Step::Set("13-settings-data", |st| {
                 st.extras.settings_page = Page::Data;
@@ -326,7 +349,38 @@ impl Shots {
                 admin(st);
                 if let Some(crate::team::Dialog::Admin(a)) = st.team.dialog.as_mut() {
                     a.page = crate::team::AdminPage::Requests;
+                    a.requests = crate::team::Load::Ready(vec![crate::team::ResetReq {
+                        id: "r1".into(),
+                        ip: "192.168.15.42".into(),
+                        created_at: crate::team::now_s() - 120,
+                        user: apiferry_core::User {
+                            id: "2".into(),
+                            name: "Shihab Ahmed".into(),
+                            email: "shihab@example.com".into(),
+                            is_admin: false,
+                        },
+                    }]);
                 }
+            }),
+            Step::Set("27c-admin-reset-code", |st| {
+                admin(st);
+                if let Some(crate::team::Dialog::Admin(a)) = st.team.dialog.as_mut() {
+                    a.page = crate::team::AdminPage::Requests;
+                    a.code = Some(crate::team::IssuedCode {
+                        code: "FFR-9GT".into(),
+                        name: "Shihab Ahmed".into(),
+                        email: "shihab@example.com".into(),
+                        minutes: 15,
+                    });
+                }
+            }),
+            Step::Set("30-forgot-request", |st| {
+                clear(st);
+                forgot_sample(st, false);
+            }),
+            Step::Set("30b-forgot-code", |st| {
+                clear(st);
+                forgot_sample(st, true);
             }),
             Step::Set("26-unsaved", |st| {
                 clear(st);
@@ -345,6 +399,14 @@ impl Shots {
                 }
             }
         }
+        // APIFERRY_SHOTS_ONLY=30,27b: only the steps whose names start with these
+        if let Ok(only) = std::env::var("APIFERRY_SHOTS_ONLY") {
+            let keep: Vec<&str> = only.split(',').filter(|p| !p.is_empty()).collect();
+            steps.retain(|s| match s {
+                Step::Set(n, _) => keep.iter().any(|k| n.starts_with(k)),
+                Step::Click(..) => true,
+            });
+        }
         Some(Shots {
             dir,
             steps,
@@ -352,6 +414,7 @@ impl Shots {
             frames: 0,
             saved: Arc::new(AtomicBool::new(false)),
             asked: false,
+            begun: false,
         })
     }
 
@@ -381,8 +444,12 @@ impl Shots {
     /// Before the frame is drawn: set up the step, picture it once it has settled, move on.
     pub fn step(&mut self, ctx: &egui::Context, st: &mut State) {
         ctx.request_repaint();
-        if !matches!(st.screen, crate::state::Screen::Main) {
-            return; // wait for the main screen
+        // wait for the main screen once at start (later steps may show the sign-in screen)
+        if !self.begun {
+            if !matches!(st.screen, crate::state::Screen::Main) {
+                return;
+            }
+            self.begun = true;
         }
         let Some(step) = self.steps.get(self.at) else {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
