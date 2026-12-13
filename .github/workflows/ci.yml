@@ -42,6 +42,7 @@ jobs:
           echo "/tmp/binaryen-$V/bin" >> "$GITHUB_PATH"
           sudo apt-get install -y --no-install-recommends brotli
       - run: cargo test -p apiferry-core
+      - run: cargo test -p apiferry-core --features chat
       - run: cargo test -p apiferry-server
       - run: ./scripts/build-web.sh
         env:

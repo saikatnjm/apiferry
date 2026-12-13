@@ -13,7 +13,7 @@ description = "Apiferry desktop app: a native (egui) API client for you and your
 shots = []
 
 [dependencies]
-apiferry-core = { path = "../core", features = ["engine"] }
+apiferry-core = { path = "../core", features = ["engine", "chat"] }
 apiferry-server = { path = "../server", default-features = false }
 base64 = "0.22"
 # gRPC over HTTP/2 and TLS for WebSocket, MQTT and gRPC connections: already in the build through apiferry-server

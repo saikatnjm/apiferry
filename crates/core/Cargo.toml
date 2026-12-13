@@ -20,3 +20,6 @@ sha2 = { version = "0.10", optional = true }
 [features]
 engine = ["dep:reqwest", "dep:tokio", "dep:sha2"]
 yaml = ["dep:serde_norway"]
+# Team chat events read in full (server, desktop). Off in the web app, which shows no chat:
+# keeps the chat types' decoders out of its WebAssembly.
+chat = []

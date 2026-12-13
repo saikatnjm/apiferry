@@ -280,7 +280,12 @@ impl<'de> Deserialize<'de> for Event {
             "reset_requests" => Event::ResetRequests { pending: o.opt("pending")? },
             "restored" => Event::Restored { workspace_id: w, ids: o.opt("ids")? },
             "comments_changed" => Event::CommentsChanged { workspace_id: w, doc_id: o.s("doc_id"), count: o.opt("count")? },
+            #[cfg(feature = "chat")]
             "chat" => Event::Chat { workspace_id: w, team_id: o.s("team_id"), to: o.opt("to")?, channel_id: o.s("channel_id"), channel: o.opt("channel")?, message: o.opt("message")?, deleted: o.opt("deleted")?, read_by: o.s("read_by"), read_to: o.opt("read_to")? },
+            // Without chat (the web app has none): known, but its content is not read, so the
+            // chat types' decoders stay out of that build.
+            #[cfg(not(feature = "chat"))]
+            "chat" => Event::Chat { workspace_id: w, team_id: String::new(), to: vec![], channel_id: String::new(), channel: None, message: None, deleted: 0, read_by: String::new(), read_to: 0 },
             "collection_roles_changed" => Event::CollectionRolesChanged { workspace_id: w, user_id: o.s("user_id") },
             _ => return Err(unknown(&t, "event")),
         })
@@ -329,13 +334,21 @@ mod tests {
         round(Event::ServerSettings { notices: true });
         round(Event::NoticeDeleted { workspace_id: "w".into(), id: 7 });
         round(Event::CommentsChanged { workspace_id: "w".into(), doc_id: "d".into(), count: 3 });
-        let msg = ChatMessage { id: 4, channel_id: "c".into(), user_id: "u".into(), user_name: "Ann".into(), body: "hi @Bo".into(), card: Some(ChatCard { kind: "request".into(), id: "r".into(), name: "Login".into(), method: "POST".into(), ..Default::default() }), mentions: vec!["b".into()], at: 9, edited_at: 0 };
-        round(Event::Chat { workspace_id: "w".into(), team_id: String::new(), to: vec!["u".into(), "b".into()], channel_id: "c".into(), channel: None, message: Some(msg), deleted: 0, read_by: String::new(), read_to: 0 });
-        round(Event::Chat { workspace_id: "w".into(), team_id: "t".into(), to: vec![], channel_id: "c".into(), channel: Some(ChatChannel { id: "c".into(), name: "general".into(), team_id: "t".into(), peer_read: 3, last_body: "hi".into(), ..Default::default() }), message: None, deleted: 0, read_by: String::new(), read_to: 0 });
-        round(Event::Chat { workspace_id: "w".into(), team_id: String::new(), to: vec!["a".into(), "b".into()], channel_id: "c".into(), channel: None, message: None, deleted: 0, read_by: "b".into(), read_to: 7 });
+        #[cfg(feature = "chat")]
+        chat_events();
+        #[cfg(not(feature = "chat"))]
+        assert!(matches!(from_json::<Event>(r#"{"type":"chat","workspace_id":"w","channel_id":"c","deleted":0}"#), Ok(Event::Chat { channel: None, .. })));
         let mut locked = req.clone();
         locked.settings.private.auth = true;
         round(ItemData::Request(locked));
         assert!(from_json::<Event>(r#"{"type":"item_upserted","workspace_id":"w"}"#).is_err());
+    }
+
+    #[cfg(feature = "chat")]
+    fn chat_events() {
+        let msg = ChatMessage { id: 4, channel_id: "c".into(), user_id: "u".into(), user_name: "Ann".into(), body: "hi @Bo".into(), card: Some(ChatCard { kind: "request".into(), id: "r".into(), name: "Login".into(), method: "POST".into(), ..Default::default() }), mentions: vec!["b".into()], at: 9, edited_at: 0 };
+        round(Event::Chat { workspace_id: "w".into(), team_id: String::new(), to: vec!["u".into(), "b".into()], channel_id: "c".into(), channel: None, message: Some(msg), deleted: 0, read_by: String::new(), read_to: 0 });
+        round(Event::Chat { workspace_id: "w".into(), team_id: "t".into(), to: vec![], channel_id: "c".into(), channel: Some(ChatChannel { id: "c".into(), name: "general".into(), team_id: "t".into(), peer_read: 3, last_body: "hi".into(), ..Default::default() }), message: None, deleted: 0, read_by: String::new(), read_to: 0 });
+        round(Event::Chat { workspace_id: "w".into(), team_id: String::new(), to: vec!["a".into(), "b".into()], channel_id: "c".into(), channel: None, message: None, deleted: 0, read_by: "b".into(), read_to: 7 });
     }
 }
