@@ -134,6 +134,9 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
       everyone can change their own name and password
 - [x] Team updates: a per-workspace "what I changed" feed with a **Notify team** button on each
       request, unread counts, system notification and sound; off until an admin switches it on
+- [x] Team chat in the desktop app: channels and direct messages, read ticks, @mentions, files
+      and snippets, notification sound and unread badge (0.2.10, 0.2.11); search one chat or all
+      chats (Ctrl+F) and pin up to 50 messages per chat (0.2.12)
 - [x] Autosave with a delay you choose (never overwrites a teammate's newer version)
 - [x] Activity feed (who changed what), version history per request with restore
 - [x] Comments on requests

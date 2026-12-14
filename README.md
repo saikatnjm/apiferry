@@ -73,6 +73,9 @@ Insomnia, Hoppscotch, OpenAPI / Swagger, HAR, cURL and Apidog import too.
 - **Teams like Postman's:** teams with as many workspaces as they need, private workspaces, personal
   workspaces, Owner / Admin / Editor / Viewer roles, invite links, history and restore, comments
   ([teams](docs/teams.md)).
+- **Team chat** in the desktop app: channels, direct messages, @mentions, files and snippets, search
+  across your chats (Ctrl+F) and pinned messages, all kept on your own team server
+  ([team chat](docs/teams.md#team-chat-desktop-app)).
 - **Sign-in:** passwords, single sign-on (Google, Microsoft, Okta and others), LDAP / Active Directory,
   two-step codes ([sign-in](docs/sign-in.md)).
 - **Extras:** mock servers, monitors, published API documentation, and a built-in MCP server so AI
