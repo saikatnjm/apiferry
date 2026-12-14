@@ -11,6 +11,7 @@ use apiferry_core::{ChatCard, ChatChannel, ChatMessage, Event, Notice};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 /// What to do with a chat call's reply.
 type Done = Box<dyn FnOnce(&mut State, Result<serde_json::Value, crate::net::ApiErr>) + Send>;
@@ -42,9 +43,16 @@ pub struct Chat {
 #[derive(Default)]
 pub struct View {
     pub ws: String,
+    /// The team server is older than chat search and pins (it doesn't know those calls): their
+    /// buttons are hidden and nothing is asked again.
+    pub no_extras: bool,
     pub channels: Load<Vec<ChatChannel>>,
     /// (id, name) of the workspace's people.
     pub people: Vec<(String, String)>,
+    /// The channel list is being fetched again (a message came for a channel it lacks).
+    pub(crate) refreshing: bool,
+    /// Channels already refetched for (a channel the server never lists isn't fetched per message).
+    pub(crate) refetched: std::collections::HashSet<String>,
     pub current: Option<String>,
     pub msgs: Vec<ChatMessage>,
     /// Older messages exist on the server.
@@ -79,7 +87,50 @@ pub struct View {
     pub search: String,
     /// A file is being uploaded.
     pub uploading: bool,
+    /// The open channel's pinned messages (last pinned first).
+    pub pins: Vec<Pin>,
+    /// The "Pinned" list is showing.
+    pub pins_open: bool,
+    /// Message search in the open chat's header.
+    pub find: Find,
+    /// Scroll this message into view (id, frames left: its neighbours' heights settle meanwhile).
+    pub goto: Option<(i64, u8)>,
+    /// Highlight this message until two seconds after it was jumped to.
+    pub flash: Option<(i64, Instant)>,
 }
+
+/// A pinned message and who pinned it.
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct Pin {
+    pub message: ChatMessage,
+    pub by: String,
+    pub at: i64,
+}
+
+#[derive(Default)]
+pub struct Find {
+    pub open: bool,
+    pub text: String,
+    /// Search every chat of the workspace (else the open one).
+    pub all: bool,
+    pub results: Vec<ChatMessage>,
+    /// `results` answer a search (so "nothing found" may be said).
+    pub searched: bool,
+    pub busy: bool,
+    /// When the text last changed (the search runs a moment after typing stops).
+    pub changed: Option<Instant>,
+    /// Counts searches: an older reply is dropped.
+    pub gen: u64,
+    /// What was last asked for (not asked twice).
+    sent: Option<(String, Option<String>)>,
+    pub focus: bool,
+}
+
+/// Wait this long after the last key before searching.
+pub const SEARCH_WAIT: Duration = Duration::from_millis(300);
+/// How long a jumped-to message stays highlighted.
+pub const FLASH: Duration = Duration::from_secs(2);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -99,12 +150,25 @@ struct Person {
 #[serde(default)]
 struct Page {
     more: bool,
+    newer: bool,
     messages: Vec<ChatMessage>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PinsReply {
+    pins: Vec<Pin>,
 }
 
 /// Chat needs a team server and a team workspace.
 pub fn available(st: &State) -> bool {
     !crate::team::is_local(st) && st.workspace().is_some_and(|w| !w.personal())
+}
+
+/// The Chat icon shows for anyone in a team on a team server, whichever workspace is open (in a
+/// personal one it lists the team workspaces to chat in).
+pub fn shown(st: &State) -> bool {
+    !crate::team::is_local(st) && st.me.as_ref().is_some_and(|m| m.workspaces.iter().any(|w| !w.personal()))
 }
 
 /// Ask for the unread counts once per connection and account.
@@ -184,6 +248,7 @@ pub fn load_channels(st: &mut State) {
             let res = res.map(parse::<ListReply>);
             {
                 let Some(v) = view_for(st, &ws) else { return };
+                v.refreshing = false;
                 match res {
                     Ok(r) => {
                         v.people = r.people.into_iter().map(|p| (p.id, p.name)).collect();
@@ -251,7 +316,223 @@ pub fn select(st: &mut State, id: &str) {
     v.newer = false;
     v.editing = None;
     v.focus = true;
+    v.pins.clear();
+    v.pins_open = false;
+    v.goto = None;
+    v.flash = None;
     load_page(st, None);
+    load_pins(st);
+}
+
+/// The open channel's pins (one call; the live `pinned` events refetch).
+pub fn load_pins(st: &mut State) {
+    let Some(ch) = st.chat.view.as_ref().and_then(|v| v.current.clone()) else {
+        return;
+    };
+    api(
+        st,
+        Method::Get,
+        &format!("/chat/{ch}/pins"),
+        None,
+        Box::new(move |st, res| {
+            let res = res.map(parse::<PinsReply>);
+            let Some(v) = st.chat.view.as_deref_mut().filter(|v| v.current.as_deref() == Some(ch.as_str())) else {
+                return;
+            };
+            match res {
+                Ok(r) => {
+                    v.pins = r.pins;
+                    v.no_extras = false;
+                }
+                // an older server: no pins there, and nothing to warn about
+                Err(e) if e.status == 404 => v.no_extras = true,
+                Err(e) => st.error(e.msg),
+            }
+        }),
+    );
+}
+
+/// The server doesn't know chat search or pins yet: hide them and say why, once.
+fn older_server(st: &mut State) {
+    if let Some(v) = st.chat.view.as_deref_mut() {
+        v.no_extras = true;
+        v.find.open = false;
+        v.pins_open = false;
+    }
+    st.error("Chat search and pins need the newer team server. Ask your admin to update it.");
+}
+
+/// Pin or unpin a message of the open channel.
+pub fn pin(st: &mut State, id: i64, on: bool) {
+    let method = if on { Method::Put } else { Method::Delete };
+    api(
+        st,
+        method,
+        &format!("/chat/messages/{id}/pin"),
+        None,
+        Box::new(move |st, res| match res {
+            Ok(_) => {
+                // the live event usually refetched already
+                let stale = st.chat.view.as_ref().is_some_and(|v| !pins_reflect(v, if on { id } else { -id }));
+                if stale {
+                    load_pins(st);
+                }
+            }
+            Err(e) if e.status == 404 => older_server(st),
+            Err(e) => st.error(e.msg),
+        }),
+    );
+}
+
+/// The pins held already show this change (`pinned` is +id pinned, -id unpinned).
+fn pins_reflect(v: &View, pinned: i64) -> bool {
+    v.pins.iter().any(|p| p.message.id == pinned.abs()) == (pinned > 0)
+}
+
+/// Run the search for what is typed (needs 2 characters; the same question isn't asked twice).
+pub fn search(st: &mut State) {
+    let Some(v) = st.chat.view.as_deref_mut() else { return };
+    v.find.changed = None;
+    let q = v.find.text.trim().to_string();
+    if q.chars().count() < 2 {
+        v.find.gen += 1; // a reply still on its way is dropped
+        v.find.results.clear();
+        v.find.searched = false;
+        v.find.busy = false;
+        v.find.sent = None;
+        return;
+    }
+    let only = if v.find.all { None } else { v.current.clone() };
+    let key = (q.clone(), only.clone());
+    if v.find.sent.as_ref() == Some(&key) {
+        return;
+    }
+    v.find.sent = Some(key);
+    v.find.gen += 1;
+    v.find.busy = true;
+    let (gen, ws) = (v.find.gen, v.ws.clone());
+    let mut path = format!("/chat/search?wid={}&q={}", enc(&ws), enc(&q));
+    if let Some(c) = only {
+        path.push_str(&format!("&channel={}", enc(&c)));
+    }
+    api(
+        st,
+        Method::Get,
+        &path,
+        None,
+        Box::new(move |st, res| {
+            let res = res.map(parse::<Page>);
+            let Some(v) = view_for(st, &ws).filter(|v| v.find.gen == gen) else {
+                return;
+            };
+            v.find.busy = false;
+            match res {
+                Ok(p) => {
+                    v.find.results = p.messages;
+                    v.find.searched = true;
+                }
+                Err(e) if e.status == 404 => older_server(st),
+                Err(e) => {
+                    v.find.sent = None;
+                    st.error(e.msg);
+                }
+            }
+        }),
+    );
+}
+
+/// Show message `mid` of channel `ch` (a search result or a pin): in the list when it is there,
+/// else the window of messages around it. Nothing is marked read for an older window.
+pub fn jump(st: &mut State, ch: &str, mid: i64) {
+    let Some(v) = st.chat.view.as_deref_mut() else { return };
+    v.find.open = false;
+    v.pins_open = false;
+    if v.current.as_deref() == Some(ch) && v.msgs.iter().any(|m| m.id == mid) {
+        v.goto = Some((mid, 3));
+        v.flash = Some((mid, Instant::now()));
+        return;
+    }
+    let switched = v.current.as_deref() != Some(ch);
+    v.current = Some(ch.to_string());
+    v.divider = None;
+    v.msgs.clear();
+    v.heights.clear();
+    v.more = false;
+    v.newer = false;
+    v.editing = None;
+    v.loading = true;
+    v.goto = None;
+    v.flash = None;
+    if switched {
+        v.pins.clear();
+    }
+    let ch = ch.to_string();
+    api(
+        st,
+        Method::Get,
+        &format!("/chat/{ch}/messages?around={mid}"),
+        None,
+        Box::new(move |st, res| {
+            let res = res.map(parse::<Page>);
+            let Some(v) = st.chat.view.as_deref_mut().filter(|v| v.current.as_deref() == Some(ch.as_str())) else {
+                return;
+            };
+            v.loading = false;
+            match res {
+                Ok(p) => {
+                    v.more = p.more;
+                    v.newer = p.newer;
+                    v.msgs = p.messages;
+                    v.goto = Some((mid, 3));
+                    v.flash = Some((mid, Instant::now()));
+                }
+                Err(e) => st.error(e.msg),
+            }
+        }),
+    );
+    if switched {
+        load_pins(st);
+    }
+}
+
+/// `text` as one line around its first match of `q` (not more than `max` characters, with …
+/// where it was cut), and the byte ranges of every match in that line. Matching ignores case.
+pub fn excerpt(text: &str, q: &str, max: usize) -> (String, Vec<(usize, usize)>) {
+    let low = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let chars: Vec<char> = text.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).collect();
+    let lowered: Vec<char> = chars.iter().map(|c| low(*c)).collect();
+    let ql: Vec<char> = q.trim().chars().map(low).collect();
+    let n = ql.len();
+    let hit = |i: usize| n > 0 && i + n <= lowered.len() && lowered[i..i + n] == ql[..];
+    let first = (0..chars.len()).find(|i| hit(*i)).unwrap_or(0);
+    let max = max.max(n).max(1);
+    let mut start = first.saturating_sub(max / 4);
+    let end = (start + max).min(chars.len());
+    start = end.saturating_sub(max).min(start);
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    let mut at = vec![];
+    for c in &chars[start..end] {
+        at.push(out.len());
+        out.push(*c);
+    }
+    at.push(out.len());
+    let mut ranges = vec![];
+    let mut i = start;
+    while i < end {
+        if hit(i) && i + n <= end {
+            ranges.push((at[i - start], at[i + n - start]));
+            i += n;
+        } else {
+            i += 1;
+        }
+    }
+    if end < chars.len() {
+        out.push('…');
+    }
+    (out, ranges)
 }
 
 /// Load the newest page, or the one before the first message held.
@@ -718,6 +999,7 @@ fn add(st: &mut State, m: ChatMessage) {
 fn remove(st: &mut State, id: i64) {
     if let Some(v) = st.chat.view.as_deref_mut() {
         v.msgs.retain(|m| m.id != id);
+        v.pins.retain(|p| p.message.id != id);
         v.heights.remove(&id);
     }
 }
@@ -734,6 +1016,7 @@ pub fn on_event(st: &mut State, ev: &Event) {
         deleted,
         read_by,
         read_to,
+        pinned,
     } = ev
     else {
         return;
@@ -762,6 +1045,9 @@ pub fn on_event(st: &mut State, ev: &Event) {
     }
     if *deleted > 0 {
         remove(st, *deleted);
+    }
+    if *pinned != 0 && view_for(st, ws).is_some_and(|v| v.current.as_deref() == Some(channel_id.as_str()) && !pins_reflect(v, *pinned)) {
+        load_pins(st);
     }
     // seen ticks: the other person read the direct message this far
     if *read_to > 0 && read_by != &crate::team::my_id(st) {
@@ -793,6 +1079,19 @@ pub fn on_event(st: &mut State, ev: &Event) {
             .as_ref()
             .is_some_and(|v| &v.ws == ws && v.current.as_deref() == Some(channel_id.as_str()));
     let fresh = m.edited_at == 0 && m.user_id != me;
+    // a channel or direct message this list lacks (a new one, maybe from someone new to the team):
+    // fetch the list once, which also brings the people
+    let missing = view_for(st, ws)
+        .filter(|v| !v.refreshing)
+        .is_some_and(|v| v.channels.ready().is_some_and(|l| !l.iter().any(|c| &c.id == channel_id)));
+    if missing {
+        if let Some(v) = view_for(st, ws) {
+            if v.refetched.len() < 64 && v.refetched.insert(channel_id.clone()) {
+                v.refreshing = true;
+                load_channels(st);
+            }
+        }
+    }
     let mention = fresh && m.mentions.contains(&me);
     add(st, m.clone());
     if viewing {
@@ -879,6 +1178,7 @@ pub(crate) mod tests {
             deleted: 0,
             read_by: String::new(),
             read_to: 0,
+            pinned: 0,
         }
     }
 
@@ -951,9 +1251,22 @@ pub(crate) mod tests {
                 deleted: 1,
                 read_by: String::new(),
                 read_to: 0,
+                pinned: 0,
             },
         );
         assert!(st.chat.view.as_ref().unwrap().msgs.is_empty());
+    }
+
+    #[test]
+    fn a_message_for_an_unlisted_channel_fetches_the_list_once() {
+        let mut st = chat_state();
+        st.chat.open = true;
+        on_event(&mut st, &ev(msg(1, "new-dm", "zed", &[])));
+        assert!(st.chat.view.as_ref().unwrap().refreshing);
+        assert_eq!(unread_here(&st), [1, 0]); // the badge shows meanwhile
+        st.chat.view.as_mut().unwrap().refreshing = false; // (the reply arrived)
+        on_event(&mut st, &ev(msg(2, "g", "bo", &[])));
+        assert!(!st.chat.view.as_ref().unwrap().refreshing); // listed: no fetch
     }
 
     #[test]
@@ -967,6 +1280,44 @@ pub(crate) mod tests {
         assert_eq!(v.msgs.len(), KEEP);
         assert_eq!(v.msgs[0].id, 31);
         assert!(v.more);
+    }
+
+    #[test]
+    fn queries_are_percent_encoded() {
+        assert_eq!(enc("a b&c=d/é"), "a%20b%26c%3Dd%2F%C3%A9");
+        assert_eq!(enc("Az09-_.~"), "Az09-_.~");
+    }
+
+    #[test]
+    fn excerpts_cut_on_characters_and_mark_every_match() {
+        let (t, r) = excerpt("Hello World, hello", "hello", 40);
+        assert_eq!(t, "Hello World, hello");
+        assert_eq!(r, vec![(0, 5), (13, 18)]);
+        // multi-byte text around the match never splits a character
+        let body = "日本語のテキストがここにあります。refund はここ。日本語のテキストがここにあります。";
+        let (t, r) = excerpt(body, "REFUND", 12);
+        assert!(t.starts_with('…') && t.ends_with('…'));
+        assert_eq!(r.len(), 1);
+        assert_eq!(&t[r[0].0..r[0].1], "refund");
+        assert!(t.chars().count() <= 14);
+        // no match, or no query: the start, one line
+        let (t, r) = excerpt("one\ntwo three", "zz", 6);
+        assert_eq!((t.as_str(), r.len()), ("one tw…", 0));
+        assert_eq!(excerpt("", "ab", 10), (String::new(), vec![]));
+    }
+
+    #[test]
+    fn pins_follow_live_events_and_deletes() {
+        let mut st = chat_state();
+        st.chat.open = true;
+        let v = st.chat.view.as_deref_mut().unwrap();
+        v.pins = vec![Pin {
+            message: msg(5, "g", "bo", &[]),
+            ..Default::default()
+        }];
+        assert!(pins_reflect(v, 5) && pins_reflect(v, -6) && !pins_reflect(v, -5) && !pins_reflect(v, 6));
+        remove(&mut st, 5);
+        assert!(st.chat.view.as_ref().unwrap().pins.is_empty());
     }
 
     #[test]

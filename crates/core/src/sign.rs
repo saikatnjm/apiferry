@@ -50,13 +50,22 @@ fn sha256(b: &[u8]) -> Vec<u8> {
     Sha256::digest(b).to_vec()
 }
 
-fn hmac(key: &[u8], msg: &[u8]) -> Vec<u8> {
+/// HMAC-SHA256.
+pub fn hmac(key: &[u8], msg: &[u8]) -> Vec<u8> {
     let mut k = if key.len() > 64 { sha256(key) } else { key.to_vec() };
     k.resize(64, 0);
     let ipad: Vec<u8> = k.iter().map(|b| b ^ 0x36).chain(msg.iter().copied()).collect();
     let inner = sha256(&ipad);
     let opad: Vec<u8> = k.iter().map(|b| b ^ 0x5c).chain(inner).collect();
     sha256(&opad)
+}
+
+// ---------- office network (LAN) check ----------
+
+/// The team server's answer to a LAN check: proof it holds this person's LAN key (given to them
+/// over the address they signed in with), so the app sends its session only to the real server.
+pub fn lan_proof(key: &str, nonce: &str) -> String {
+    hex(&hmac(key.as_bytes(), format!("apiferry-lan {nonce}").as_bytes()))
 }
 
 // ---------- Digest (RFC 7616 / 2617) ----------

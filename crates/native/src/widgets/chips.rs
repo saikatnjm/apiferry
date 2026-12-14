@@ -6,54 +6,14 @@ use eframe::egui::{
 use std::hash::Hash;
 use std::time::Duration;
 
-/// Brand accents.
-pub const CYAN: Color32 = Color32::from_rgb(0x22, 0xd3, 0xee);
-/// Brand accent: violet.
-pub const VIOLET: Color32 = Color32::from_rgb(0xa7, 0x8b, 0xfa);
-
-/// GET: green.
-pub const METHOD_GET: Color32 = Color32::from_rgb(0x34, 0xd3, 0x99);
-/// POST: amber.
-pub const METHOD_POST: Color32 = Color32::from_rgb(0xfb, 0xbf, 0x24);
-/// PUT: blue.
-pub const METHOD_PUT: Color32 = Color32::from_rgb(0x60, 0xa5, 0xfa);
-/// PATCH: violet.
-pub const METHOD_PATCH: Color32 = Color32::from_rgb(0xa7, 0x8b, 0xfa);
-/// DELETE: red.
-pub const METHOD_DELETE: Color32 = Color32::from_rgb(0xf8, 0x71, 0x71);
-/// HEAD, OPTIONS and anything else: grey.
-pub const METHOD_OTHER: Color32 = Color32::from_rgb(0x94, 0xa3, 0xb8);
-
-/// 2xx: green.
-pub const STATUS_OK: Color32 = METHOD_GET;
-/// 3xx: blue.
-pub const STATUS_REDIRECT: Color32 = METHOD_PUT;
-/// 4xx: amber.
-pub const STATUS_CLIENT: Color32 = METHOD_POST;
-/// 5xx: red.
-pub const STATUS_SERVER: Color32 = METHOD_DELETE;
-
-/// Colour for an HTTP method name (case-insensitive).
+/// Colour for an HTTP method name (case-insensitive), from the palette in use.
 pub fn method_color(method: &str) -> Color32 {
-    match method.to_ascii_uppercase().as_str() {
-        "GET" => METHOD_GET,
-        "POST" => METHOD_POST,
-        "PUT" => METHOD_PUT,
-        "PATCH" => METHOD_PATCH,
-        "DELETE" => METHOD_DELETE,
-        _ => METHOD_OTHER,
-    }
+    crate::theme::method_color(&method.to_ascii_uppercase())
 }
 
-/// Colour for an HTTP status code.
+/// Colour for an HTTP status code, from the palette in use.
 pub fn status_color(code: u16) -> Color32 {
-    match code {
-        200..=299 => STATUS_OK,
-        300..=399 => STATUS_REDIRECT,
-        400..=499 => STATUS_CLIENT,
-        500..=599 => STATUS_SERVER,
-        _ => METHOD_OTHER,
-    }
+    crate::theme::status_color(code)
 }
 
 /// Short form for tight lists (DELETE -> DEL, OPTIONS -> OPT).
@@ -148,6 +108,7 @@ pub fn sub_tabs(ui: &mut Ui, selected: &mut usize, items: &[TabItem]) -> Respons
     let font = TextStyle::Button.resolve(ui.style());
     let small = TextStyle::Small.resolve(ui.style());
     let strong = ui.visuals().strong_text_color();
+    let accent = crate::theme::p().accent;
     let weak = ui.visuals().weak_text_color();
     let text = ui.visuals().text_color();
     let line = ui.visuals().widgets.noninteractive.bg_stroke;
@@ -157,8 +118,9 @@ pub fn sub_tabs(ui: &mut Ui, selected: &mut usize, items: &[TabItem]) -> Respons
         let mut bottom = 0.0;
         for (i, it) in items.iter().enumerate() {
             let sel = *selected == i;
-            let base = ui.fonts_mut(|f| f.layout_no_wrap(it.label.to_owned(), font.clone(), Color32::WHITE));
-            let cnt = (it.count > 0).then(|| ui.fonts_mut(|f| f.layout_no_wrap(format!("{}", it.count), small.clone(), Color32::WHITE)));
+            let base = ui.fonts_mut(|f| f.layout_no_wrap(it.label.to_owned(), font.clone(), Color32::PLACEHOLDER));
+            let cnt =
+                (it.count > 0).then(|| ui.fonts_mut(|f| f.layout_no_wrap(format!("{}", it.count), small.clone(), Color32::PLACEHOLDER)));
             let w = 20.0 + base.size().x + cnt.as_ref().map_or(0.0, |c| c.size().x + 5.0) + if it.dot { 10.0 } else { 0.0 };
             let (rect, r) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::click());
             let col = if sel {
@@ -175,11 +137,11 @@ pub fn sub_tabs(ui: &mut Ui, selected: &mut usize, items: &[TabItem]) -> Respons
             if let Some(c) = cnt {
                 x += 5.0;
                 ui.painter()
-                    .galley(Pos2::new(x, cy - c.size().y / 2.0), c.clone(), if sel { CYAN } else { weak });
+                    .galley(Pos2::new(x, cy - c.size().y / 2.0), c.clone(), if sel { accent } else { weak });
                 x += c.size().x;
             }
             if it.dot {
-                ui.painter().circle_filled(Pos2::new(x + 6.0, cy), 2.5, METHOD_GET);
+                ui.painter().circle_filled(Pos2::new(x + 6.0, cy), 2.5, crate::theme::p().ok);
             }
             if sel {
                 ui.painter().rect_filled(
@@ -188,7 +150,7 @@ pub fn sub_tabs(ui: &mut Ui, selected: &mut usize, items: &[TabItem]) -> Respons
                         Pos2::new(rect.max.x - 4.0, rect.max.y),
                     ),
                     1.0,
-                    CYAN,
+                    accent,
                 );
             }
             bottom = rect.max.y;
@@ -287,9 +249,9 @@ impl Toasts {
                 ui.with_layout(egui::Layout::bottom_up(Align::Max), |ui| {
                     for (i, t) in self.items.iter().enumerate().rev() {
                         let accent = match t.kind {
-                            ToastKind::Info => CYAN,
-                            ToastKind::Success => METHOD_GET,
-                            ToastKind::Error => METHOD_DELETE,
+                            ToastKind::Info => crate::theme::p().accent,
+                            ToastKind::Success => crate::theme::p().ok,
+                            ToastKind::Error => crate::theme::p().err,
                         };
                         let fade = ((t.until - now) / 0.4).clamp(0.0, 1.0) as f32;
                         let r = Frame::popup(ui.style())
@@ -380,12 +342,9 @@ impl Confirm {
             // one button tall: a bare right-to-left layout here would take all the height left
             let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
             ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(Align::Center), |ui| {
-                let mut b = egui::Button::new(RichText::new(&self.confirm_label).strong().color(if self.danger {
-                    Color32::WHITE
-                } else {
-                    Color32::BLACK
-                }));
-                b = b.fill(if self.danger { METHOD_DELETE.gamma_multiply(0.9) } else { CYAN });
+                let mut b = egui::Button::new(RichText::new(&self.confirm_label).strong().color(crate::theme::p().on_accent));
+                let pal = crate::theme::p();
+                b = b.fill(if self.danger { pal.err } else { pal.accent });
                 if ui.add(b).clicked() || (!self.danger && ui.input(|i| i.key_pressed(Key::Enter))) {
                     result = Some(true);
                 }

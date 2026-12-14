@@ -21,7 +21,7 @@ pub use lex::{beautify_json, minify_json};
 /// What a variable lookup returns.
 #[derive(Clone, Debug, PartialEq)]
 pub enum VarState {
-    Defined(String),
+    Defined(apiferry_core::resolve::VarInfo),
     Undefined,
 }
 
@@ -844,26 +844,136 @@ impl<'a> CodeEditor<'a> {
     }
 }
 
-/// The hover card for a `{{variable}}`.
-pub(crate) fn var_tooltip(ctx: &egui::Context, layer: egui::LayerId, id: Id, name: &str, state: Option<&VarState>) {
-    egui::Tooltip::always_open(ctx.clone(), layer, id, egui::PopupAnchor::Pointer).show(|ui| {
-        ui.set_max_width(320.0);
+/// The body of a variable's hover card: scope badge and name, value, scope, copy button.
+fn var_card(ui: &mut Ui, name: &str, state: Option<&VarState>, copy: bool) {
+    use apiferry_core::resolve::VarScope;
+    let pal = crate::theme::p();
+    ui.set_max_width(320.0);
+    let (letter, scope, color) = match state {
+        Some(VarState::Defined(i)) => match i.scope {
+            VarScope::Environment => ("E", "Environment", pal.accent),
+            VarScope::Collection => ("C", "Collection", pal.accent2),
+            VarScope::Global => ("G", "Global", pal.warn),
+            VarScope::Vault => ("V", "Vault", pal.warn),
+            VarScope::Dynamic => ("D", "Dynamic (made up at send time)", pal.ok),
+        },
+        _ => ("?", "Not found", pal.err),
+    };
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+        ui.painter().rect_filled(r, 4.0, color.gamma_multiply(0.25));
+        ui.painter()
+            .text(r.center(), egui::Align2::CENTER_CENTER, letter, FontId::proportional(11.0), color);
         ui.label(egui::RichText::new(name).monospace().strong());
-        match state {
-            Some(VarState::Defined(v)) => {
-                let mut v = v.as_str();
-                let long;
-                if v.chars().count() > 200 {
-                    long = format!("{}...", v.chars().take(200).collect::<String>());
-                    v = &long;
-                }
-                ui.label(egui::RichText::new(if v.is_empty() { "(empty)" } else { v }).monospace());
+    });
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Scope").color(pal.text_weak).small());
+        ui.label(
+            egui::RichText::new(scope)
+                .color(if letter == "?" { pal.err } else { pal.text })
+                .small(),
+        );
+    });
+    if let Some(VarState::Defined(i)) = state {
+        // as in Postman: an environment variable shows its shared value and this device's one
+        match &i.initial {
+            Some(initial) => {
+                value_row(ui, "Initial", initial, i.secret, "Shared with the team", copy);
+                value_row(
+                    ui,
+                    "Current",
+                    &i.value,
+                    i.secret,
+                    "On this device only; requests use this one",
+                    copy,
+                );
             }
-            _ => {
-                ui.label(egui::RichText::new("Not set. Add it to an environment.").color(ui.visuals().error_fg_color));
-            }
+            None => value_row(ui, "Value", &i.value, i.secret, "", copy),
+        }
+    }
+}
+
+/// One value line of the hover card: label, value (dots for a secret) and a copy button.
+fn value_row(ui: &mut Ui, label: &str, value: &str, secret: bool, hint: &str, copy: bool) {
+    let pal = crate::theme::p();
+    let shown: String = if value.is_empty() {
+        "(empty)".into()
+    } else if secret {
+        "\u{2022}".repeat(8)
+    } else if value.chars().count() > 200 {
+        format!("{}...", value.chars().take(200).collect::<String>())
+    } else {
+        value.to_string()
+    };
+    ui.horizontal(|ui| {
+        let l = ui.add_sized(
+            [52.0, 18.0],
+            egui::Label::new(egui::RichText::new(label).color(pal.text_weak).small()),
+        );
+        if !hint.is_empty() {
+            l.on_hover_text(hint);
+        }
+        ui.label(
+            egui::RichText::new(shown)
+                .monospace()
+                .color(if value.is_empty() { pal.text_faint } else { pal.text }),
+        );
+        // a secret stays hidden on screen but can still be copied, as in Postman
+        if copy
+            && !value.is_empty()
+            && crate::icons::icon_button(ui, "copy", &format!("Copy the {} value", label.to_lowercase()), false).clicked()
+        {
+            ui.ctx().copy_text(value.to_string());
         }
     });
+}
+
+/// A short-lived hover card for a `{{variable}}` (read-only editors).
+pub(crate) fn var_tooltip(ctx: &egui::Context, layer: egui::LayerId, id: Id, name: &str, state: Option<&VarState>) {
+    egui::Tooltip::always_open(ctx.clone(), layer, id, egui::PopupAnchor::Pointer).show(|ui| var_card(ui, name, state, false));
+}
+
+/// Postman-style hover for the `{{variable}}` under the pointer in a single-line edit. The card
+/// opens under the token and stays while the pointer is over the token or the card, so its copy
+/// button can be clicked.
+pub(crate) fn var_hover(ui: &Ui, out: &egui::text_edit::TextEditOutput, text: &str, vars: &dyn Fn(&str) -> VarState) {
+    let ctx = ui.ctx();
+    let id = out.response.id.with("var-hover");
+    // (token rect on screen, name, card rect of the last frame)
+    let prev: Option<(Rect, String, Rect)> = ctx.data(|d| d.get_temp::<Option<(Rect, String, Rect)>>(id)).flatten();
+    let ptr = ctx.pointer_hover_pos();
+    let hit = ptr.filter(|_| out.response.hovered()).and_then(|p| {
+        let bi = byte_of_char(text, out.galley.cursor_from_pos(p - out.galley_pos).index.0);
+        let (s, e, name) = apiferry_core::resolve::var_token_at(text, bi)?;
+        let a = out.galley.pos_from_cursor(CCursor::new(char_of_byte(text, s)));
+        let z = out.galley.pos_from_cursor(CCursor::new(char_of_byte(text, e)));
+        let r = Rect::from_min_max(a.min, z.max).translate(out.galley_pos.to_vec2());
+        // the cursor snaps to the nearest char: only count the pointer actually on the token
+        r.expand2(Vec2::new(0.0, 2.0)).contains(p).then_some((r, name))
+    });
+    let keep = |p: Pos2, (tok, _, card): &(Rect, String, Rect)| tok.union(*card).expand(2.0).contains(p);
+    let cur = match (hit, prev) {
+        (Some((r, n)), old) => Some((r, n, old.map(|o| o.2).unwrap_or(Rect::NOTHING))),
+        (None, Some(old)) if ptr.is_some_and(|p| keep(p, &old)) => Some(old),
+        _ => None,
+    };
+    let Some((tok, name, _)) = cur else {
+        ctx.data_mut(|d| d.insert_temp(id, None::<(Rect, String, Rect)>));
+        return;
+    };
+    let state = vars(&name);
+    let pal = crate::theme::p();
+    let area = egui::Area::new(id.with("card"))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(tok.left_bottom())
+        .constrain(true)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style())
+                .fill(pal.raised)
+                .stroke(egui::Stroke::new(1.0, pal.border_strong))
+                .show(ui, |ui| var_card(ui, &name, Some(&state), true));
+        });
+    ctx.data_mut(|d| d.insert_temp(id, Some((tok, name, area.response.rect))));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -879,13 +989,13 @@ const CONT: u32 = 1 << 31;
 const CHUNK: usize = 1500;
 
 struct LargeIndex {
-    key: (usize, usize, u64),
+    key: (usize, usize, u64, usize),
     segs: Vec<Seg>,
     max_cols: usize,
     lines: usize,
 }
 
-fn sample_hash(t: &str) -> u64 {
+pub(crate) fn sample_hash(t: &str) -> u64 {
     let b = t.as_bytes();
     let mut h = std::collections::hash_map::DefaultHasher::new();
     b.len().hash(&mut h);
@@ -896,8 +1006,9 @@ fn sample_hash(t: &str) -> u64 {
 }
 
 /// Split into display rows once. Lines longer than `CHUNK` bytes continue on extra rows so a
-/// single minified 10 MB line stays cheap to draw.
-fn index_lines(text: &str) -> LargeIndex {
+/// single minified 10 MB line stays cheap to draw. With `cols` > 0 (wrapping) lines break every
+/// `cols` characters instead, so each row has the same height.
+fn index_lines(text: &str, cols: usize) -> LargeIndex {
     let mut segs = Vec::with_capacity(text.len() / 40 + 1);
     let mut max_cols = 0;
     let mut lines = 0;
@@ -909,7 +1020,11 @@ fn index_lines(text: &str) -> LargeIndex {
         let mut s = pos;
         let mut first = true;
         loop {
-            let mut e = (s + CHUNK).min(l_trim_end);
+            let mut e = if cols > 0 {
+                text[s..l_trim_end].char_indices().nth(cols).map_or(l_trim_end, |(o, _)| s + o)
+            } else {
+                (s + CHUNK).min(l_trim_end)
+            };
             while e < l_trim_end && !text.is_char_boundary(e) {
                 e -= 1;
             }
@@ -928,7 +1043,7 @@ fn index_lines(text: &str) -> LargeIndex {
         pos = end_line + 1;
     }
     LargeIndex {
-        key: (text.as_ptr() as usize, text.len(), sample_hash(text)),
+        key: (text.as_ptr() as usize, text.len(), sample_hash(text), cols),
         segs,
         max_cols,
         lines,
@@ -941,6 +1056,75 @@ struct LargeSel {
     range: Option<(u32, u32)>,
 }
 
+/// The find bar's state for [`view_large_with`]: the viewer fills `count` and obeys `jump`.
+#[derive(Clone, Default)]
+pub struct Find {
+    pub open: bool,
+    pub query: String,
+    /// The current match (0-based).
+    pub cur: usize,
+    /// How many matches the last frame found.
+    pub count: usize,
+    /// Scroll to the current match on the next frame.
+    pub jump: bool,
+    /// Put the cursor in the box on the next frame.
+    pub focus: bool,
+}
+
+type Hits = Arc<Vec<(u32, u32)>>;
+
+/// Case-insensitive (ASCII) matches of `q` in `text`, as byte ranges; capped so a one-letter search
+/// in a huge body stays cheap.
+fn find_all(text: &str, q: &str) -> Vec<(u32, u32)> {
+    if q.is_empty() {
+        return vec![];
+    }
+    let (t, q) = (text.to_ascii_lowercase(), q.to_ascii_lowercase());
+    t.match_indices(&q)
+        .take(20_000)
+        .map(|(i, m)| (i as u32, (i + m.len()) as u32))
+        .collect()
+}
+
+/// Mark `hits` (byte ranges of the job's text; true = the current match) with a background by
+/// splitting the layout sections they cross.
+fn mark(job: &mut LayoutJob, hits: &[(usize, usize, bool)]) {
+    let pal = crate::theme::p();
+    let old = std::mem::take(&mut job.sections);
+    for sec in old {
+        let (a, b): (usize, usize) = (sec.byte_range.start.into(), sec.byte_range.end.into());
+        let (mut at, mut lead) = (a, sec.leading_space);
+        let mut put = |from: usize, to: usize, hit: Option<bool>| {
+            if from >= to {
+                return;
+            }
+            let mut format = sec.format.clone();
+            match hit {
+                Some(true) => (format.background, format.color) = (pal.accent, pal.on_accent),
+                Some(false) => format.background = pal.accent.gamma_multiply(0.4),
+                None => {}
+            }
+            job.sections.push(egui::text::LayoutSection {
+                leading_space: std::mem::take(&mut lead),
+                byte_range: from.into()..to.into(),
+                format,
+                ..sec.clone()
+            });
+        };
+        for h in hits.iter().filter(|h| h.0 < b && h.1 > a) {
+            let (hs, he) = (h.0.max(at), h.1.min(b));
+            put(at, hs, None);
+            put(hs, he, Some(h.2));
+            at = he;
+        }
+        put(at, b, None);
+    }
+}
+
+pub fn view_large(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str, lang: Lang) {
+    view_large_with(ui, id, text, lang, false, None);
+}
+
 /// Read-only viewer for big text (responses up to many MB). Lines are indexed once per text; each
 /// frame draws and colours only the visible rows. Text can be selected and copied with the mouse
 /// (within what is on screen), click line numbers to select whole lines (Shift extends, Ctrl+C copies),
@@ -949,7 +1133,7 @@ struct LargeSel {
 /// ```ignore
 /// view_large(ui, "resp-body", &response_text, Lang::Json);
 /// ```
-pub fn view_large(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str, lang: Lang) {
+pub fn view_large_with(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str, lang: Lang, wrap: bool, mut find: Option<&mut Find>) {
     let id = Id::unique(id);
     let ctx = ui.ctx().clone();
     let dark = ui.visuals().dark_mode;
@@ -958,16 +1142,52 @@ pub fn view_large(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str, lang
     let (row_h, char_w) = ui.fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
     let pal = palette(dark, plain);
 
-    let key = (text.as_ptr() as usize, text.len(), sample_hash(text));
-    let idx: Arc<LargeIndex> = match ui.data(|d| d.get_temp::<Arc<LargeIndex>>(id)) {
+    let prev: Option<Arc<LargeIndex>> = ui.data(|d| d.get_temp(id));
+    // wrapping: characters per row, from the gutter of the previous frame
+    let cols = if wrap {
+        let digits = prev.as_ref().map_or(3, |i| i.lines.to_string().len()).max(2);
+        let w = ui.available_width() - digits as f32 * char_w - 18.0 - 6.0 - 30.0;
+        ((w / char_w) as usize).max(10)
+    } else {
+        0
+    };
+    let key = (text.as_ptr() as usize, text.len(), sample_hash(text), cols);
+    let idx: Arc<LargeIndex> = match prev {
         Some(i) if i.key == key => i,
         _ => {
-            let i = Arc::new(index_lines(text));
+            let i = Arc::new(index_lines(text, cols));
             ui.data_mut(|d| d.insert_temp(id, i.clone()));
             i
         }
     };
     let mut sel: LargeSel = ui.data(|d| d.get_temp(id.with("sel"))).unwrap_or_default();
+    let hits: Hits = match find.as_deref().filter(|f| f.open && !f.query.is_empty()) {
+        None => Hits::default(),
+        Some(f) => {
+            // text identity only: wrap width (cols) changes layout, not the matches
+            let hk = (f.query.clone(), (key.0, key.1, key.2));
+            match ui.data(|d| d.get_temp::<(Hits, (String, (usize, usize, u64)))>(id.with("hits"))) {
+                Some((h, k)) if k == hk => h,
+                _ => {
+                    let h = Arc::new(find_all(text, &f.query));
+                    ui.data_mut(|d| d.insert_temp(id.with("hits"), (h.clone(), hk)));
+                    h
+                }
+            }
+        }
+    };
+    let mut cur = 0;
+    let mut scroll_to: Option<usize> = None;
+    if let Some(f) = &mut find {
+        f.count = hits.len();
+        f.cur = f.cur.min(hits.len().saturating_sub(1));
+        cur = f.cur;
+        if f.jump && !hits.is_empty() {
+            let m = hits[cur].0;
+            scroll_to = Some(idx.segs.partition_point(|s| s.start <= m).saturating_sub(1));
+        }
+        f.jump = false;
+    }
 
     ui.horizontal(|ui| {
         ui.label(
@@ -1001,10 +1221,23 @@ pub fn view_large(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str, lang
 
     let digits = idx.lines.to_string().len().max(2);
     let gw = digits as f32 * char_w + 18.0;
-    let total_w = gw + idx.max_cols as f32 * char_w + 24.0;
+    let total_w = if wrap { 0.0 } else { gw + idx.max_cols as f32 * char_w + 24.0 };
     let n = idx.segs.len();
     let mut gutter_clicked = false;
-    let area = egui::ScrollArea::both().id_salt(id.with("sa")).auto_shrink([false, false]);
+    let mut area = if wrap {
+        egui::ScrollArea::vertical()
+    } else {
+        egui::ScrollArea::both()
+    };
+    area = area.id_salt(id.with("sa")).auto_shrink([false, false]);
+    if let Some(r) = scroll_to {
+        let seg = &idx.segs[r];
+        let col = text[seg.start as usize..hits[cur].0 as usize].chars().count();
+        area = area.vertical_scroll_offset((r as f32 * row_h - ui.available_height() / 2.0).max(0.0));
+        if !wrap {
+            area = area.horizontal_scroll_offset((col as f32 * char_w - ui.available_width() / 2.0).max(0.0));
+        }
+    }
     let out = area.show_rows(ui, row_h, n, |ui, range| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let w = total_w.max(ui.available_width());
@@ -1047,6 +1280,17 @@ pub fn view_large(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str, lang
             let spans = lex::tokenize(lang, slice);
             let mut job = build_job(slice, &spans, &pal, &font);
             job.wrap.max_width = f32::INFINITY;
+            if !hits.is_empty() {
+                let first = hits.partition_point(|m| m.1 <= seg.start);
+                let marks: Vec<_> = (first..hits.len())
+                    .take_while(|&k| hits[k].0 < seg.end)
+                    .map(|k| {
+                        let (a, b) = (hits[k].0.max(seg.start), hits[k].1.min(seg.end));
+                        ((a - seg.start) as usize, (b - seg.start) as usize, k == cur)
+                    })
+                    .collect();
+                mark(&mut job, &marks);
+            }
             let tr = Rect::from_min_max(Pos2::new(rect.min.x + gw + 6.0, rect.min.y), rect.max);
             // left-aligned in its row (`ui.put` would centre a short line in the panel)
             let row = egui::UiBuilder::new()

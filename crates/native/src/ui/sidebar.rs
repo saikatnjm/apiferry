@@ -43,6 +43,8 @@ enum Act {
     ClearHistory,
     Cookies,
     Team(ui::team::Act),
+    /// Star or unstar a collection.
+    Star(String),
 }
 
 /// Dragged sidebar item (its id).
@@ -264,6 +266,43 @@ fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, show: bool) -> Option<Resp
     None
 }
 
+/// The star left of a collection's "more" button: filled while starred (always shown), an
+/// outline on hover to add one. True when clicked.
+fn star_button(ui: &mut Ui, rect: Rect, id: &str, on: bool, row_hovered: bool) -> bool {
+    let r = Rect::from_center_size(pos2(rect.max.x - 38.0, rect.center().y), vec2(20.0, 20.0));
+    let resp = ui.interact(r, egui::Id::unique(("cstar", id)), Sense::click());
+    if !(on || row_hovered || resp.hovered()) {
+        return false;
+    }
+    let resp = resp.on_hover_text(if on {
+        "Unstar (starred collections are listed first)"
+    } else {
+        "Star: list it first"
+    });
+    let c = r.center();
+    let points: Vec<egui::Pos2> = (0..10)
+        .map(|i| {
+            let a = std::f32::consts::PI * (i as f32 / 5.0) - std::f32::consts::FRAC_PI_2;
+            let rad = if i % 2 == 0 { 6.5 } else { 2.7 };
+            pos2(c.x + rad * a.cos(), c.y + rad * a.sin())
+        })
+        .collect();
+    let color = if on || resp.hovered() { p().text } else { p().text_faint };
+    if on {
+        // a star isn't convex: fill it as a pentagon plus its five points
+        let inner: Vec<egui::Pos2> = points.iter().skip(1).step_by(2).copied().collect();
+        ui.painter().add(egui::Shape::convex_polygon(inner.clone(), color, Stroke::NONE));
+        for k in 0..5 {
+            let tip = points[2 * k];
+            let (a, b) = (points[(2 * k + 9) % 10], points[2 * k + 1]);
+            ui.painter().add(egui::Shape::convex_polygon(vec![a, tip, b], color, Stroke::NONE));
+        }
+    } else {
+        ui.painter().add(egui::Shape::closed_line(points, Stroke::new(1.2, color)));
+    }
+    resp.clicked()
+}
+
 /// Requests whose name or URL matches the filter, with their folders and collections.
 fn visible_ids(st: &State) -> Option<HashSet<String>> {
     let q = st.filter.trim().to_lowercase();
@@ -315,7 +354,14 @@ fn collections(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
         return;
     }
     let visible = visible_ids(st);
-    for c in &st.collections {
+    // starred collections first, each group in its usual order
+    let starred = |id: &String| st.settings.starred.contains(id);
+    let order = st
+        .collections
+        .iter()
+        .filter(|c| starred(&c.id))
+        .chain(st.collections.iter().filter(|c| !starred(&c.id)));
+    for c in order {
         if visible.as_ref().is_some_and(|v| !v.contains(&c.id)) {
             continue;
         }
@@ -330,6 +376,9 @@ fn collections(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
         );
         row_text(ui, rect, rect.min.x + 44.0, &c.name, p().text, false);
         let more = more_button(ui, rect, egui::Id::unique(("cmore", &c.id)), resp.hovered());
+        if star_button(ui, rect, &c.id, starred(&c.id), resp.hovered()) {
+            acts.push(Act::Star(c.id.clone()));
+        }
         node_click(ui, &resp, rect.min.x + 20.0, &c.id, acts);
         drop_target(ui, &resp, rect, acts, |_, _| (c.id.clone(), None, None), true);
         let menu = |ui: &mut Ui, acts: &mut Vec<Act>| collection_menu(ui, acts, &c.id, &c.name);
@@ -792,6 +841,16 @@ fn run(st: &mut State, a: Act) {
         Act::OpenExample(id, i) => open_example(st, &id, i),
         Act::DeleteExample(id, i) => delete_example(st, &id, i),
         Act::Cookies => ui::cookies::open(st),
+        Act::Star(id) => {
+            let s = &mut st.settings.starred;
+            match s.iter().position(|x| *x == id) {
+                Some(i) => {
+                    s.remove(i);
+                }
+                None => s.push(id),
+            }
+            st.settings.save();
+        }
         Act::Toggle(id) => {
             if !st.expanded.remove(&id) {
                 st.expanded.insert(id);

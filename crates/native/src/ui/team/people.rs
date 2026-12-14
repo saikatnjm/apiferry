@@ -3,7 +3,7 @@
 //! and a team's (add people, invite links, members and roles, its workspaces, rename, delete).
 use super::{accent_if, copy_line, danger_button, frame, hint, loaded, role_combo, section, Act, Job};
 use crate::state::State;
-use crate::team::{self, NewWorkspaceDlg, TeamDlg, Then, WorkspaceDlg};
+use crate::team::{self, NewWorkspaceDlg, TeamDlg, TeamTab, Then, WorkspaceDlg, WsTab};
 use crate::theme::p;
 use crate::ui;
 use apiferry_core::{Member, Role};
@@ -116,7 +116,7 @@ fn ask(todo: &mut Vec<Job>, title: &'static str, msg: String, button: &'static s
 /// A workspace's settings.
 pub fn workspace(ctx: &egui::Context, st: &State, d: &mut WorkspaceDlg, todo: &mut Vec<Job>) -> bool {
     let ws = st.me.as_ref().and_then(|m| m.workspaces.iter().find(|w| w.id == d.id)).cloned();
-    let title = format!("Workspace: {}", ws.as_ref().map(|w| w.name.as_str()).unwrap_or(d.name.as_str()));
+    let title = ws.as_ref().map(|w| w.name.clone()).unwrap_or_else(|| d.name.clone());
     frame(ctx, "ws", &title, 600.0, false, |ui| {
         let Some(ws) = ws else {
             hint(ui, "You no longer have access to this workspace.");
@@ -124,101 +124,223 @@ pub fn workspace(ctx: &egui::Context, st: &State, d: &mut WorkspaceDlg, todo: &m
         };
         let manage = ws.role.can_manage();
         let owner = ws.role == Role::Owner;
+        let team_name = ws
+            .team_id
+            .as_ref()
+            .and_then(|t| st.me.as_ref()?.teams.iter().find(|x| &x.id == t))
+            .map(|x| x.name.clone());
+        let place = match &team_name {
+            None => "Personal workspace".to_string(),
+            Some(t) => format!("In the team {t} · you are {}", team::role_label(ws.role).to_lowercase()),
+        };
+        ui.label(RichText::new(place).color(p().text_faint).small());
+        ui.add_space(6.0);
+        let mut tabs = vec![(WsTab::General, "General", 0)];
+        if ws.team_id.is_some() {
+            tabs.push((WsTab::People, "People", d.members.ready().map_or(0, Vec::len)));
+        }
+        if owner {
+            tabs.push((
+                WsTab::Manage,
+                if ws.team_id.is_none() {
+                    "Share or delete"
+                } else {
+                    "Move or delete"
+                },
+                0,
+            ));
+        }
+        if !tabs.iter().any(|t| t.0 == d.tab) {
+            d.tab = WsTab::General;
+        }
+        let items: Vec<_> = tabs.iter().map(|t| crate::widgets::TabItem::new(t.1).count(t.2)).collect();
+        let mut sel = tabs.iter().position(|t| t.0 == d.tab).unwrap_or(0);
+        if crate::widgets::sub_tabs(ui, &mut sel, &items).changed() {
+            d.tab = tabs[sel].0;
+        }
+        ui.add_space(10.0);
         let id = d.id.clone();
-        ui.horizontal(|ui| {
-            ui.add_enabled(manage, egui::TextEdit::singleline(&mut d.name).desired_width(300.0));
-            if super::button_if(ui, manage && !d.name.trim().is_empty(), "Rename") {
-                let (id, n) = (id.clone(), d.name.trim().to_string());
-                todo.push(Box::new(move |st| {
-                    team::update_workspace(st, &id, json!({ "name": n }), "Workspace renamed")
-                }));
-            }
-        });
-        section(ui, "Who can see it");
-        match &ws.team_id {
-            None => hint(ui, "Personal: only you. Move it into a team (below) to share it."),
-            Some(t) => {
-                let team_name = st
-                    .me
-                    .as_ref()
-                    .and_then(|m| m.teams.iter().find(|x| &x.id == t))
-                    .map(|x| x.name.clone())
-                    .unwrap_or_default();
-                ui.add_enabled_ui(manage, |ui| {
-                    let open = ui.radio(!ws.private, format!("Everyone in the team \"{team_name}\""));
-                    let private = ui.radio(ws.private, "Private: only the people listed below (and the team's admins)");
-                    if open.clicked() && ws.private {
-                        let id = id.clone();
+        match d.tab {
+            WsTab::General => {
+                ui.label(RichText::new("Name").color(p().text_weak).small());
+                ui.horizontal(|ui| {
+                    ui.add_enabled(manage, egui::TextEdit::singleline(&mut d.name).desired_width(320.0));
+                    let changed = d.name.trim() != ws.name;
+                    if manage && super::button_if(ui, changed && !d.name.trim().is_empty(), "Save") {
+                        let (id, n) = (id.clone(), d.name.trim().to_string());
                         todo.push(Box::new(move |st| {
-                            team::update_workspace(st, &id, json!({ "private": false }), "Now open to the whole team")
-                        }));
-                    }
-                    if private.clicked() && !ws.private {
-                        let id = id.clone();
-                        todo.push(Box::new(move |st| {
-                            team::update_workspace(st, &id, json!({ "private": true }), "Now private")
+                            team::update_workspace(st, &id, json!({ "name": n }), "Workspace renamed")
                         }));
                     }
                 });
-                people(ui, st, d, ws.role, ws.private, todo);
+                ui.add_space(12.0);
+                ui.label(RichText::new("Who can see it").color(p().text_weak).small());
+                ui.add_space(2.0);
+                match &team_name {
+                    None => {
+                        choice_card(
+                            ui,
+                            "lock",
+                            "Only you",
+                            "A personal workspace. Share it with a team from the next tab.",
+                            true,
+                            false,
+                        );
+                    }
+                    Some(t) => {
+                        let open = choice_card(
+                            ui,
+                            "users",
+                            &format!("Everyone in {t}"),
+                            "Each person has their team role here.",
+                            !ws.private,
+                            manage,
+                        );
+                        ui.add_space(6.0);
+                        let private = choice_card(
+                            ui,
+                            "lock",
+                            "Private",
+                            "Only the people you add on the People tab, and the team's admins.",
+                            ws.private,
+                            manage,
+                        );
+                        if open && ws.private {
+                            let id = id.clone();
+                            todo.push(Box::new(move |st| {
+                                team::update_workspace(st, &id, json!({ "private": false }), "Now open to the whole team")
+                            }));
+                        }
+                        if private && !ws.private {
+                            let id = id.clone();
+                            todo.push(Box::new(move |st| {
+                                team::update_workspace(st, &id, json!({ "private": true }), "Now private")
+                            }));
+                        }
+                    }
+                }
             }
-        }
-        if owner {
-            move_and_delete(ui, st, d, ws.team_id.as_deref(), todo);
+            WsTab::People => people(ui, st, d, ws.role, ws.private, todo),
+            WsTab::Manage => move_and_delete(ui, st, d, ws.team_id.as_deref(), todo),
         }
     })
 }
 
-fn people(ui: &mut Ui, st: &State, d: &mut WorkspaceDlg, my: Role, private: bool, todo: &mut Vec<Job>) {
-    section(ui, "People");
-    if !loaded(ui, &d.members) {
-        return;
+/// A selectable option shown as a box: icon, title and a line of text; the chosen one is
+/// outlined in the accent colour. True when clicked (and `enabled`).
+fn choice_card(ui: &mut Ui, icon: &str, title: &str, text: &str, on: bool, enabled: bool) -> bool {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(w, 52.0),
+        if enabled { egui::Sense::click() } else { egui::Sense::hover() },
+    );
+    let pal = p();
+    let hover = enabled && resp.hovered();
+    let stroke = if on {
+        egui::Stroke::new(1.5, pal.accent)
+    } else {
+        egui::Stroke::new(1.0, if hover { pal.border_strong } else { pal.border })
+    };
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        crate::theme::RADIUS,
+        if on { crate::theme::alpha(pal.accent, 0.08) } else { pal.surface },
+        stroke,
+        egui::StrokeKind::Inside,
+    );
+    let ir = egui::Rect::from_center_size(egui::pos2(rect.left() + 24.0, rect.center().y), egui::vec2(18.0, 18.0));
+    ui::icon_at(ui, icon, ir, if on { pal.accent } else { pal.text_weak });
+    let painter = ui.painter();
+    painter.text(
+        egui::pos2(rect.left() + 46.0, rect.center().y - 9.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        crate::theme::body(13.0),
+        pal.text,
+    );
+    painter.text(
+        egui::pos2(rect.left() + 46.0, rect.center().y + 10.0),
+        egui::Align2::LEFT_CENTER,
+        text,
+        crate::theme::body(11.5),
+        pal.text_faint,
+    );
+    // a radio mark on the right
+    let c = egui::pos2(rect.right() - 22.0, rect.center().y);
+    painter.circle_stroke(c, 7.0, egui::Stroke::new(1.5, if on { pal.accent } else { pal.border_strong }));
+    if on {
+        painter.circle_filled(c, 3.5, pal.accent);
     }
-    let me = team::my_id(st);
+    resp.on_hover_cursor(if enabled {
+        egui::CursorIcon::PointingHand
+    } else {
+        egui::CursorIcon::Default
+    })
+    .clicked()
+}
+
+/// One person: picture, name (and "you"), email under it; `right` fills the right end.
+fn person_row(ui: &mut Ui, m: &Member, is_me: bool, right: impl FnOnce(&mut Ui)) {
+    let row = ui.horizontal(|ui| {
+        ui.set_min_height(46.0);
+        let (r, _) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(r.center(), 16.0, crate::ui::header::person_color(&m.name));
+        let initials: String = m
+            .name
+            .split_whitespace()
+            .filter_map(|w| w.chars().next())
+            .take(2)
+            .collect::<String>()
+            .to_uppercase();
+        ui.painter().text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            initials,
+            crate::theme::body(11.0),
+            p().text,
+        );
+        ui.add_space(4.0);
+        ui.vertical(|ui| {
+            ui.add_space(5.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&m.name).color(p().text).strong());
+                if is_me {
+                    ui.label(RichText::new("you").small().color(p().text_faint));
+                }
+            });
+            ui.label(RichText::new(&m.email).small().color(p().text_faint));
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), right);
+    });
+    let rect = row.response.rect;
+    ui.painter()
+        .hline(rect.x_range(), rect.bottom() + 1.0, egui::Stroke::new(1.0, p().border));
+    ui.add_space(2.0);
+}
+
+fn people(ui: &mut Ui, st: &State, d: &mut WorkspaceDlg, my: Role, private: bool, todo: &mut Vec<Job>) {
+    hint(
+        ui,
+        if private {
+            "Only these people can open this private workspace. New people join the team first (team page → Invite)."
+        } else {
+            "Everyone in the team is here with their team role. Give someone a higher role for this workspace only."
+        },
+    );
+    ui.add_space(6.0);
     let manage = my.can_manage();
     let members = d.members.ready().cloned().unwrap_or_default();
-    egui::Grid::new("ws-people")
-        .num_columns(4)
-        .striped(true)
-        .spacing([14.0, 6.0])
-        .show(ui, |ui| {
-            for m in &members {
-                let is_me = m.user_id == me;
-                name_cell(ui, m, is_me);
-                ui.label(RichText::new(&m.email).color(p().text_weak));
-                ui.horizontal(|ui| {
-                    let roles = team::assignable(my);
-                    let can = team::can_change_role(my, m.role);
-                    if let Some(r) = role_combo(ui, ("ws", &m.user_id), m.role, &roles, can) {
-                        let (ws, u) = (d.id.clone(), m.user_id.clone());
-                        todo.push(Box::new(move |st| team::set_workspace_member(st, &ws, &u, r, false)));
-                    }
-                    if m.via_team {
-                        ui.label(RichText::new("from the team").color(p().text_faint).small());
-                    }
-                });
-                if !m.via_team && (manage || is_me) && ui::button(ui, if is_me { "Leave" } else { "Remove" }).clicked() {
-                    let then = Then::RemoveWorkspaceMember {
-                        ws: d.id.clone(),
-                        user: m.user_id.clone(),
-                    };
-                    let msg = if private {
-                        format!("{} will lose access to this private workspace.", m.name)
-                    } else {
-                        format!("{} keeps their team role here; only the role given in this workspace goes.", m.name)
-                    };
-                    ask(todo, "Take away this role?", msg, "Remove", then);
-                } else {
-                    ui.label("");
-                }
-                ui.end_row();
-            }
-        });
     // teammates without their own role here yet
     let have: Vec<&str> = members.iter().filter(|m| !m.via_team).map(|m| m.user_id.as_str()).collect();
-    let addable: Vec<&Member> = d.teammates.iter().filter(|m| !have.contains(&m.user_id.as_str())).collect();
+    let addable: Vec<Member> = d
+        .teammates
+        .iter()
+        .filter(|m| !have.contains(&m.user_id.as_str()))
+        .cloned()
+        .collect();
     if manage && !addable.is_empty() {
-        ui.add_space(6.0);
         ui.horizontal(|ui| {
             let shown = d
                 .add_user
@@ -228,7 +350,7 @@ fn people(ui: &mut Ui, st: &State, d: &mut WorkspaceDlg, my: Role, private: bool
                 .unwrap_or_else(|| "Choose a teammate…".into());
             egui::ComboBox::from_id_salt("ws-add-user")
                 .selected_text(shown)
-                .width(220.0)
+                .width(230.0)
                 .show_ui(ui, |ui| {
                     for m in &addable {
                         let label = format!("{} ({})", m.name, m.email);
@@ -240,31 +362,55 @@ fn people(ui: &mut Ui, st: &State, d: &mut WorkspaceDlg, my: Role, private: bool
                         }
                     }
                 });
-            let roles = team::invite_roles(my);
-            if let Some(r) = role_combo(ui, "ws-add-role", d.add_role, &roles, true) {
+            if let Some(r) = role_combo(ui, "ws-add-role", d.add_role, &team::assignable(my), true) {
                 d.add_role = r;
             }
-            if super::button_if(ui, d.add_user.is_some(), "Add to workspace") {
+            if accent_if(ui, d.add_user.is_some(), "Add") {
                 if let Some(u) = d.add_user.take() {
                     let (ws, r) = (d.id.clone(), d.add_role);
                     todo.push(Box::new(move |st| team::set_workspace_member(st, &ws, &u, r, true)));
                 }
             }
         });
+        ui.add_space(6.0);
     }
-    hint(
-        ui,
-        if private {
-            "Only these people can open this workspace. New people join the team first (the team's Members and invites)."
-        } else {
-            "Everyone in the team has their team role here. Give someone their own role to raise it in this workspace only."
-        },
-    );
-}
-
-fn name_cell(ui: &mut Ui, m: &Member, is_me: bool) {
-    let you = if is_me { " (you)" } else { "" };
-    ui.label(RichText::new(format!("{}{you}", m.name)).color(p().text));
+    if !loaded(ui, &d.members) {
+        return;
+    }
+    let me = team::my_id(st);
+    for m in &members {
+        let is_me = m.user_id == me;
+        person_row(ui, m, is_me, |ui| {
+            if !m.via_team && (manage || is_me) {
+                let then = Then::RemoveWorkspaceMember {
+                    ws: d.id.clone(),
+                    user: m.user_id.clone(),
+                };
+                let msg = if private {
+                    format!("{} will lose access to this private workspace.", m.name)
+                } else {
+                    format!("{} keeps their team role here; only the role given in this workspace goes.", m.name)
+                };
+                if ui::icon_button(ui, "trash", "Take away this role").clicked() {
+                    ask(todo, "Take away this role?", msg, "Remove", then);
+                }
+            } else {
+                ui.add_space(28.0);
+            }
+            let can = team::can_change_role(my, m.role);
+            if can {
+                if let Some(r) = role_combo(ui, ("ws", &m.user_id), m.role, &team::assignable(my), true) {
+                    let (ws, u) = (d.id.clone(), m.user_id.clone());
+                    todo.push(Box::new(move |st| team::set_workspace_member(st, &ws, &u, r, false)));
+                }
+            } else {
+                ui.label(RichText::new(team::role_label(m.role)).color(p().text_weak));
+            }
+            if m.via_team {
+                ui.label(RichText::new("from the team").color(p().text_faint).small());
+            }
+        });
+    }
 }
 
 fn move_and_delete(ui: &mut Ui, st: &State, d: &mut WorkspaceDlg, team_id: Option<&str>, todo: &mut Vec<Job>) {
@@ -316,9 +462,13 @@ fn move_and_delete(ui: &mut Ui, st: &State, d: &mut WorkspaceDlg, team_id: Optio
                     "Make personal",
                     Then::MakePersonal(id),
                 ),
-                Some(Some(t)) => todo.push(Box::new(move |st| {
-                    team::update_workspace(st, &id, json!({ "team_id": t }), "Moved: the team can see it now")
-                })),
+                Some(Some(t)) => ask(
+                    todo,
+                    "Move this workspace into the team?",
+                    "Everyone in the team will see its collections and environments.".into(),
+                    "Move",
+                    Then::MoveToTeam(id, t),
+                ),
                 None => {}
             }
         }
@@ -349,107 +499,164 @@ fn move_and_delete(ui: &mut Ui, st: &State, d: &mut WorkspaceDlg, team_id: Optio
 /// A team's people, invite links, workspaces and settings.
 pub fn team(ctx: &egui::Context, st: &State, d: &mut TeamDlg, todo: &mut Vec<Job>) -> bool {
     let info = st.me.as_ref().and_then(|m| m.teams.iter().find(|t| t.id == d.id)).cloned();
-    let title = format!("Team: {}", info.as_ref().map(|t| t.name.as_str()).unwrap_or(""));
-    frame(ctx, "team", &title, 640.0, false, |ui| {
+    let title = info.as_ref().map(|t| t.name.clone()).unwrap_or_else(|| "Team".into());
+    frame(ctx, "team", &title, 620.0, false, |ui| {
         let Some(info) = info else {
             hint(ui, "You are no longer in this team.");
             return;
         };
         let my = info.role;
-        if my.can_manage() {
-            add_people(ui, st, d, my, todo);
-            invites(ui, st, d, my, todo);
+        let manage = my.can_manage();
+        let n_people = d.members.ready().map_or(0, Vec::len);
+        let n_ws = st.me.as_ref().map_or(0, |m| {
+            m.workspaces.iter().filter(|w| w.team_id.as_deref() == Some(d.id.as_str())).count()
+        });
+        ui.label(
+            RichText::new(format!("You are {} here", team::role_label(my).to_lowercase()))
+                .color(p().text_faint)
+                .small(),
+        );
+        ui.add_space(6.0);
+        let mut tabs = vec![(TeamTab::Members, "Members", n_people)];
+        if manage {
+            tabs.push((TeamTab::Invite, "Invite", 0));
         }
-        members(ui, st, d, my, todo);
-        workspaces(ui, st, d, my, todo);
-        if my.can_manage() {
-            settings(ui, d, my, todo);
+        tabs.push((TeamTab::Workspaces, "Workspaces", n_ws));
+        if manage {
+            tabs.push((TeamTab::Settings, "Settings", 0));
+        }
+        if !tabs.iter().any(|t| t.0 == d.tab) {
+            d.tab = TeamTab::Members;
+        }
+        let items: Vec<_> = tabs.iter().map(|t| crate::widgets::TabItem::new(t.1).count(t.2)).collect();
+        let mut sel = tabs.iter().position(|t| t.0 == d.tab).unwrap_or(0);
+        if crate::widgets::sub_tabs(ui, &mut sel, &items).changed() {
+            d.tab = tabs[sel].0;
+        }
+        ui.add_space(10.0);
+        match d.tab {
+            TeamTab::Members => members(ui, st, d, my, todo),
+            TeamTab::Invite => invite(ui, st, d, my, todo),
+            TeamTab::Workspaces => workspaces(ui, st, d, my, todo),
+            TeamTab::Settings => settings(ui, st, d, my, todo),
         }
     })
 }
 
-fn add_people(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
-    section(ui, "Add people");
-    ui.horizontal(|ui| {
-        let r = ui.add(
-            egui::TextEdit::singleline(&mut d.email)
-                .hint_text("teammate@example.com")
-                .desired_width(260.0),
-        );
-        let roles = team::assignable(my);
-        if let Some(r) = role_combo(ui, "team-add-role", d.role, &roles, true) {
-            d.role = r;
-        }
-        let ok = d.email.contains('@');
-        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if accent_if(ui, ok, "Add to team") || (enter && ok) {
-            let id = d.id.clone();
-            todo.push(Box::new(move |st| team::add_member(st, &id)));
-        }
-    });
-    let admin = st.me.as_ref().is_some_and(|m| m.user.is_admin);
-    hint(
-        ui,
-        if admin {
-            "No account for that email yet? One is made, with a temporary password for you to pass on. Or share an invite link and people sign up themselves."
-        } else {
-            "For people who already have an account on this server. Anyone else joins with an invite link (below) and chooses their own password."
-        },
-    );
-    if let Some((email, pw)) = d.temp.clone() {
-        ui.add_space(6.0);
-        ui.label(RichText::new(format!("Account made for {email}. Temporary password:")).color(p().warn));
-        if copy_line(ui, &pw) {
-            todo.push(Box::new(|st| st.toast("Password copied")));
-        }
-        let access = apiferry_core::welcome::Access::Account {
-            email: &email,
-            password: &pw,
-        };
-        super::welcome_button(ui, st, Some(&d.name), access, todo);
-        hint(ui, "It is shown only once. Pass it on; at first sign-in they choose their own.");
-    }
+/// A bordered box for one choice on a page.
+fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    egui::Frame::new()
+        .fill(p().surface)
+        .stroke(egui::Stroke::new(1.0, p().border))
+        .corner_radius(crate::theme::RADIUS)
+        .inner_margin(14.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        });
 }
 
-fn invites(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
-    section(ui, "Invite link");
-    ui.horizontal(|ui| {
-        let roles = team::invite_roles(my);
-        if let Some(r) = role_combo(ui, "invite-role", d.invite_role, &roles, true) {
-            d.invite_role = r;
-        }
-        if ui::button(ui, "Create invite link").clicked() {
-            let id = d.id.clone();
-            todo.push(Box::new(move |st| team::create_invite(st, &id)));
+/// The Invite tab: a link (the easy way: people pick their own password) or adding by email.
+fn invite(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Share an invite link").strong().color(p().text));
+            ui.label(RichText::new("Easiest").small().color(p().ok));
+        });
+        hint(
+            ui,
+            "Send the link in chat or email. They open it, make their account and are in the team. Works for 7 days, up to 25 people.",
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("They join as").color(p().text_weak));
+            if let Some(r) = role_combo(ui, "invite-role", d.invite_role, &team::invite_roles(my), true) {
+                d.invite_role = r;
+            }
+            let label = if d.new_link.is_some() { "Make another link" } else { "Create link" };
+            if ui::accent_button(ui, label, 110.0).clicked() {
+                let id = d.id.clone();
+                todo.push(Box::new(move |st| team::create_invite(st, &id)));
+            }
+        });
+        if let Some(l) = d.new_link.clone() {
+            ui.add_space(6.0);
+            if copy_line(ui, &l) {
+                todo.push(Box::new(|st| st.toast("Invite link copied")));
+            }
+            super::welcome_button(ui, st, Some(&d.name), apiferry_core::welcome::Access::Invite { link: &l }, todo);
+            hint(ui, "Copy it now: it is shown only once.");
         }
     });
-    if let Some(l) = d.new_link.clone() {
-        if copy_line(ui, &l) {
-            todo.push(Box::new(|st| st.toast("Invite link copied")));
+    ui.add_space(10.0);
+    card(ui, |ui| {
+        ui.label(RichText::new("Add someone by email").strong().color(p().text));
+        let admin = st.me.as_ref().is_some_and(|m| m.user.is_admin);
+        hint(
+            ui,
+            if admin {
+                "They are added at once. No account yet? One is made with a temporary password for you to pass on."
+            } else {
+                "For people who already have an account on this server. For anyone else, share a link."
+            },
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut d.email)
+                    .hint_text("name@company.com")
+                    .desired_width(230.0),
+            );
+            if let Some(r) = role_combo(ui, "team-add-role", d.role, &team::assignable(my), true) {
+                d.role = r;
+            }
+            let ok = d.email.contains('@');
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if accent_if(ui, ok, "Add") || (enter && ok) {
+                let id = d.id.clone();
+                todo.push(Box::new(move |st| team::add_member(st, &id)));
+            }
+        });
+        if let Some((email, pw)) = d.temp.clone() {
+            ui.add_space(6.0);
+            ui.label(RichText::new(format!("Account made for {email}. Their temporary password:")).color(p().warn));
+            if copy_line(ui, &pw) {
+                todo.push(Box::new(|st| st.toast("Password copied")));
+            }
+            let access = apiferry_core::welcome::Access::Account {
+                email: &email,
+                password: &pw,
+            };
+            super::welcome_button(ui, st, Some(&d.name), access, todo);
+            hint(ui, "Shown only once. At first sign-in they choose their own.");
         }
-        super::welcome_button(ui, st, Some(&d.name), apiferry_core::welcome::Access::Invite { link: &l }, todo);
-        hint(ui, "Valid for 7 days, up to 25 people. It is shown only once.");
-    }
+    });
     if d.invites.is_empty() {
         return;
     }
+    ui.add_space(12.0);
+    ui.label(
+        RichText::new(format!("Open links ({})", d.invites.len()))
+            .color(p().text_weak)
+            .small(),
+    );
     let now = team::now_s();
-    egui::Grid::new("invites")
-        .num_columns(5)
-        .striped(true)
-        .spacing([14.0, 6.0])
-        .show(ui, |ui| {
-            for h in ["Role", "Made by", "Used", "Expires", ""] {
-                ui.label(RichText::new(h).color(p().text_faint).small());
-            }
-            ui.end_row();
-            for i in &d.invites {
-                let role = Role::parse(&i.role).map(team::role_label).unwrap_or("");
-                ui.label(role);
-                ui.label(&i.created_by);
-                ui.label(format!("{} of {}", i.uses, i.max_uses));
-                ui.label(format!("in {} days", team::days_left(i.expires_at, now)));
-                if ui::button(ui, "Revoke").clicked() {
+    for i in &d.invites {
+        ui.horizontal(|ui| {
+            ui.set_min_height(28.0);
+            let role = Role::parse(&i.role).map(team::role_label).unwrap_or("");
+            ui.label(RichText::new(format!("{role} link")).color(p().text));
+            let left = team::days_left(i.expires_at, now);
+            let info = format!(
+                "by {} · {} of {} used · ends in {left} {}",
+                if left == 1 { "day" } else { "days" },
+                i.created_by,
+                i.uses,
+                i.max_uses
+            );
+            ui.label(RichText::new(info).color(p().text_faint).small());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui::link(ui, "Revoke").clicked() {
                     ask(
                         todo,
                         "Revoke this invite link?",
@@ -461,60 +668,78 @@ fn invites(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Jo
                         },
                     );
                 }
-                ui.end_row();
-            }
+            });
         });
+    }
 }
 
+/// The Members tab: search, then one row per person (picture, name and email, role, remove).
 fn members(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
-    section(ui, "Members");
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::TextEdit::singleline(&mut d.search)
+                .hint_text("Search people")
+                .desired_width(240.0),
+        );
+        if my.can_manage() {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui::accent_button(ui, "Invite people", 110.0).clicked() {
+                    d.tab = TeamTab::Invite;
+                }
+            });
+        }
+    });
+    ui.add_space(6.0);
     if !loaded(ui, &d.members) {
         return;
     }
     let me = team::my_id(st);
-    egui::Grid::new("team-members")
-        .num_columns(4)
-        .striped(true)
-        .spacing([14.0, 6.0])
-        .show(ui, |ui| {
-            let list = d.members.ready().map(Vec::as_slice).unwrap_or_default();
-            let owners = list.iter().filter(|m| m.role == Role::Owner).count();
-            for m in list {
-                let is_me = m.user_id == me;
-                // a team always keeps one owner: the server refuses, so don't offer it
-                let last_owner = m.role == Role::Owner && owners <= 1;
-                name_cell(ui, m, is_me);
-                ui.label(RichText::new(&m.email).color(p().text_weak));
-                let roles = team::assignable(my);
-                let can_change = team::can_change_role(my, m.role) && !last_owner;
-                if let Some(r) = role_combo(ui, ("team", &m.user_id), m.role, &roles, can_change) {
+    let q = d.search.trim().to_lowercase();
+    let list = d.members.ready().cloned().unwrap_or_default();
+    let owners = list.iter().filter(|m| m.role == Role::Owner).count();
+    let mut shown = 0;
+    for m in &list {
+        if !q.is_empty() && !m.name.to_lowercase().contains(&q) && !m.email.to_lowercase().contains(&q) {
+            continue;
+        }
+        shown += 1;
+        let is_me = m.user_id == me;
+        // a team always keeps one owner: the server refuses, so don't offer it
+        let last_owner = m.role == Role::Owner && owners <= 1;
+        person_row(ui, m, is_me, |ui| {
+            if team::can_remove(my, m.role, is_me) && !last_owner {
+                let then = Then::RemoveMember {
+                    team: d.id.clone(),
+                    user: m.user_id.clone(),
+                    leaving: is_me,
+                };
+                if is_me {
+                    if ui::link(ui, "Leave").clicked() {
+                        ask(todo, "Leave this team?", "You lose its workspaces.".into(), "Leave", then);
+                    }
+                } else if ui::icon_button(ui, "trash", "Remove from the team").clicked() {
+                    let msg = format!("{} loses this team's workspaces. Only an admin can add them again.", m.name);
+                    ask(todo, "Remove from the team?", msg, "Remove", then);
+                }
+            } else {
+                ui.add_space(28.0);
+            }
+            if team::can_change_role(my, m.role) && !last_owner {
+                if let Some(r) = role_combo(ui, ("team", &m.user_id), m.role, &team::assignable(my), true) {
                     let (t, u) = (d.id.clone(), m.user_id.clone());
                     todo.push(Box::new(move |st| team::set_member_role(st, &t, &u, r)));
                 }
-                if team::can_remove(my, m.role, is_me) && !last_owner {
-                    if ui::button(ui, if is_me { "Leave" } else { "Remove" }).clicked() {
-                        let then = Then::RemoveMember {
-                            team: d.id.clone(),
-                            user: m.user_id.clone(),
-                            leaving: is_me,
-                        };
-                        if is_me {
-                            ask(todo, "Leave this team?", "You lose its workspaces.".into(), "Leave", then);
-                        } else {
-                            let msg = format!("{} loses this team's workspaces. Only an admin can add them again.", m.name);
-                            ask(todo, "Remove from the team?", msg, "Remove", then);
-                        }
-                    }
-                } else {
-                    ui.label("");
-                }
-                ui.end_row();
+            } else {
+                ui.label(RichText::new(team::role_label(m.role)).color(p().text_weak));
             }
         });
+    }
+    if shown == 0 {
+        hint(ui, "Nobody matches that search.");
+    }
 }
 
 fn workspaces(ui: &mut Ui, st: &State, d: &TeamDlg, my: Role, todo: &mut Vec<Job>) {
-    section(ui, "Workspaces of this team");
     let list: Vec<_> = st
         .me
         .as_ref()
@@ -561,12 +786,18 @@ fn workspaces(ui: &mut Ui, st: &State, d: &TeamDlg, my: Role, todo: &mut Vec<Job
     });
 }
 
-fn settings(ui: &mut Ui, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
+fn settings(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
     section(ui, "Team settings");
     ui.horizontal(|ui| {
         ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(260.0));
-        if super::button_if(ui, !d.name.trim().is_empty(), "Rename team") {
-            let (id, n) = (d.id.clone(), d.name.clone());
+        let cur = st
+            .me
+            .as_ref()
+            .and_then(|m| m.teams.iter().find(|t| t.id == d.id))
+            .map_or("", |t| t.name.as_str());
+        let (name, same) = (d.name.trim().to_string(), d.name.trim() == cur);
+        if super::button_if(ui, !name.is_empty() && !same, "Rename team") {
+            let (id, n) = (d.id.clone(), name);
             todo.push(Box::new(move |st| team::rename_team(st, &id, n)));
         }
         if my == Role::Owner {

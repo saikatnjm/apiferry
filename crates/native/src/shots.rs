@@ -36,6 +36,38 @@ fn clear(st: &mut State) {
     st.signin.forgot = Default::default();
 }
 
+/// A sample response set straight into the active tab (nothing is sent or saved anywhere).
+fn body_sample(st: &mut State, mode: crate::state::BodyMode) {
+    clear(st);
+    if st.active.is_none() {
+        st.new_request_tab();
+    }
+    let jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiYWRtaW4iOnRydWUsImlhdCI6MTUxNjIzOTAyMiwiZXhwIjoxOTE2MjM5MDIyLCJzY29wZSI6InJlYWQgd3JpdGUgYWRtaW4ifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+    let users: Vec<String> = (1..=40)
+        .map(|i| format!(r#"{{"id":{i},"name":"User {i}","email":"user{i}@example.com","active":{},"roles":["admin","dev"],"address":{{"city":"Dhaka","zip":"12{i:02}"}}}}"#, i % 2 == 0))
+        .collect();
+    let body = format!(r#"{{"access_token":"{jwt}","token_type":"Bearer","data":[{}]}}"#, users.join(","));
+    let r = apiferry_core::SendResponse {
+        status: 200,
+        status_text: "OK".into(),
+        body_is_base64: false,
+        size: body.len() as u64,
+        headers: vec![("Content-Type".into(), "application/json".into())],
+        body,
+        ..Default::default()
+    };
+    let view = crate::ui::response::BodyView::build(&r);
+    if let Some(t) = st.active.and_then(|k| st.tabs.iter_mut().find(|t| t.key == k)) {
+        t.resp_section = crate::state::RespSection::Body;
+        t.resp_mode = mode;
+        t.response = Some(crate::state::Resp::Done(Box::new(crate::state::Done {
+            r,
+            view,
+            url: String::new(),
+        })));
+    }
+}
+
 const SAMPLE_SNIPPET: &str = r#"{
   "challan_id": "CH-2026-00481",
   "status": "PAID",
@@ -218,6 +250,25 @@ fn forgot_sample(st: &mut State, step2: bool) {
 }
 
 /// Server admin with sample people (long names, so a squeezed column shows).
+/// Made-up teammates for the team pages (you first, as the owner).
+fn sample_people(st: &State) -> Vec<apiferry_core::Member> {
+    let me = crate::team::my_id(st);
+    let m = |id: &str, name: &str, email: &str, role, via_team| apiferry_core::Member {
+        user_id: id.into(),
+        name: name.into(),
+        email: email.into(),
+        role,
+        via_team,
+    };
+    use apiferry_core::Role::*;
+    vec![
+        m(&me, "Saikat Roy", "saikat@example.com", Owner, true),
+        m("u2", "Rina Das", "rina@example.com", Admin, true),
+        m("u3", "Tanvir Hasan", "tanvir@example.com", Editor, false),
+        m("u4", "Mitu Akter", "mitu@example.com", Viewer, true),
+    ]
+}
+
 fn admin(st: &mut State) {
     clear(st);
     let user = |id: &str, name: &str, email: &str, is_admin| apiferry_core::User {
@@ -317,6 +368,51 @@ impl Shots {
             }),
             Step::Set("03-update", |st| st.update = crate::update::Update::Available("0.2.6".into())),
             Step::Set("27-server-admin", admin),
+            Step::Set("31-team-settings", |st| {
+                clear(st);
+                if let Some(id) = st.me.as_ref().and_then(|m| m.teams.first()).map(|t| t.id.clone()) {
+                    let mut d = crate::team::team_dialog(st, &id);
+                    if let crate::team::Dialog::Team(t) = &mut d {
+                        t.members = crate::team::Load::Ready(sample_people(st));
+                    }
+                    st.team.dialog = Some(d);
+                }
+            }),
+            Step::Set("31b-team-invite", |st| {
+                if let Some(crate::team::Dialog::Team(t)) = st.team.dialog.as_mut() {
+                    t.tab = crate::team::TeamTab::Invite;
+                    t.new_link = Some("https://apiferry.example.com/join/7f3a9c".into());
+                    t.invites = vec![crate::team::Invite {
+                        id: "i1".into(),
+                        role: "editor".into(),
+                        created_by: "Rina Das".into(),
+                        created_at: 0,
+                        expires_at: crate::team::now_s() + 2 * 86_400,
+                        max_uses: 25,
+                        uses: 1,
+                    }];
+                }
+            }),
+            Step::Set("31c-workspace-general", |st| {
+                clear(st);
+                let id = st
+                    .me
+                    .as_ref()
+                    .and_then(|m| m.workspaces.iter().find(|w| w.team_id.is_some()))
+                    .map(|w| w.id.clone());
+                if let Some(id) = id {
+                    let mut d = crate::team::workspace_dialog(st, &id);
+                    if let crate::team::Dialog::Workspace(w) = &mut d {
+                        w.members = crate::team::Load::Ready(sample_people(st));
+                    }
+                    st.team.dialog = Some(d);
+                }
+            }),
+            Step::Set("31d-workspace-people", |st| {
+                if let Some(crate::team::Dialog::Workspace(w)) = st.team.dialog.as_mut() {
+                    w.tab = crate::team::WsTab::People;
+                }
+            }),
             Step::Set("29-chat-dm", |st| {
                 clear(st);
                 chat_sample(st, "dm");
@@ -324,6 +420,52 @@ impl Shots {
             Step::Set("29b-chat-channel", |st| {
                 clear(st);
                 chat_sample(st, "g");
+            }),
+            Step::Set("54-chat-search", |st| {
+                clear(st);
+                chat_sample(st, "g");
+                if let Some(v) = st.chat.view.as_deref_mut() {
+                    let at = crate::team::now_s();
+                    let hit = |id: i64, ch: &str, who: &str, ago: i64, body: &str| apiferry_core::ChatMessage {
+                        id,
+                        channel_id: ch.into(),
+                        user_id: who.into(),
+                        user_name: who.into(),
+                        body: body.into(),
+                        at: at - ago,
+                        ..Default::default()
+                    };
+                    v.find.open = true;
+                    v.find.all = true;
+                    v.find.text = "refund".into();
+                    v.find.searched = true;
+                    v.find.results = vec![
+                        hit(4, "g", "Shihab Ahmed", 600, "@saikat the refund endpoint returns 500 on staging"),
+                        hit(6, "dm", "saikat", 2_940, "and the refund one:"),
+                        hit(
+                            30,
+                            "b",
+                            "Diureza",
+                            90_000,
+                            "migrations for the refund tables ran clean on staging, nothing to do",
+                        ),
+                    ];
+                }
+            }),
+            Step::Set("55-chat-pins", |st| {
+                clear(st);
+                chat_sample(st, "g");
+                if let Some(v) = st.chat.view.as_deref_mut() {
+                    let at = crate::team::now_s();
+                    let pin = |i: usize, by: &str| crate::chat::Pin {
+                        message: v.msgs[i].clone(),
+                        by: by.into(),
+                        at: at - 300,
+                    };
+                    let pins = vec![pin(3, "saikat"), pin(2, "Diureza")];
+                    v.pins = pins;
+                    v.pins_open = true;
+                }
             }),
             Step::Set("29c-snippet-new", |st| {
                 clear(st);
@@ -390,6 +532,107 @@ impl Shots {
             }),
         ];
         steps.push(Step::Set("29-closed", clear));
+        steps.push(Step::Set("40-light-main", |st| {
+            clear(st);
+            st.settings.theme = crate::theme::ThemeKind::Light;
+        }));
+        steps.push(Step::Set("40-light-request", |st| {
+            clear(st);
+            st.new_request_tab();
+        }));
+        steps.push(Step::Set("41-light-settings-themes", |st| {
+            clear(st);
+            st.extras.settings_page = Page::Themes;
+            st.modal = Some(Modal::Settings);
+        }));
+        steps.push(Step::Set("42-light-settings-general", |st| {
+            st.extras.settings_page = Page::General;
+        }));
+        steps.push(Step::Set("43-light-team", |st| {
+            st.modal = None;
+            if let Some(id) = st.me.as_ref().and_then(|m| m.teams.first()).map(|t| t.id.clone()) {
+                let mut d = crate::team::team_dialog(st, &id);
+                if let crate::team::Dialog::Team(t) = &mut d {
+                    t.members = crate::team::Load::Ready(sample_people(st));
+                }
+                st.team.dialog = Some(d);
+            }
+        }));
+        steps.push(Step::Set("44-light-workspace", |st| {
+            clear(st);
+            let id = st
+                .me
+                .as_ref()
+                .and_then(|m| m.workspaces.iter().find(|w| w.team_id.is_some()))
+                .map(|w| w.id.clone());
+            if let Some(id) = id {
+                st.team.dialog = Some(crate::team::workspace_dialog(st, &id));
+            }
+        }));
+        steps.push(Step::Set("45-light-chat", |st| {
+            clear(st);
+            st.chat.open = true;
+        }));
+        // sample data only: nothing is saved, nothing is sent to the server
+        steps.push(Step::Set("52-vault", |st| {
+            clear(st);
+            st.vault = vec![
+                apiferry_core::KV::new("stripe_key", "demo-payment-key-1234"),
+                apiferry_core::KV::new("db_password", "correct-horse-battery"),
+            ];
+            for k in st.vault.iter_mut() {
+                k.secret = true;
+            }
+            crate::ui::vault::open(st);
+        }));
+        steps.push(Step::Set("53-trash", |st| {
+            clear(st);
+            st.vault_open = false;
+            let ws = st.workspace_id.clone().unwrap_or_default();
+            let now = crate::team::now_s();
+            let v = |id: i64, kind: &str, name: &str, by: &str, ago: i64| apiferry_core::Version {
+                id,
+                workspace_id: ws.clone(),
+                kind: kind.into(),
+                doc_id: format!("d{id}"),
+                name: name.into(),
+                action: "delete".into(),
+                by: by.into(),
+                at: now - ago,
+                ..Default::default()
+            };
+            st.trash.open = true;
+            st.trash.ws = ws.clone();
+            st.trash.load = crate::team::Load::Ready(vec![
+                v(4, "request", "Create pet", "Asha Rahman", 420),
+                v(3, "folder", "Legacy v1", "Tanvir Hasan", 7200),
+                v(2, "environment", "Staging", "Asha Rahman", 90_000),
+                v(1, "collection", "Petstore (old)", "Tanvir Hasan", 400_000),
+            ]);
+        }));
+        steps.push(Step::Set("51-find-replace", |st| {
+            clear(st);
+            st.settings.theme = crate::theme::ThemeKind::Dark;
+            st.extras.find = Some(Box::new(crate::ui::find_replace::Dlg::new("http")));
+        }));
+        steps.push(Step::Set("50-0-tab", |st| {
+            clear(st);
+            st.new_request_tab();
+        }));
+        steps.push(Step::Set("50-body-wrap-find", |st| {
+            st.settings.theme = crate::theme::ThemeKind::Dark;
+            body_sample(st, crate::state::BodyMode::Pretty);
+            *crate::ui::response::SHOT_FIND.lock().unwrap() = Some("user 1".into());
+        }));
+        steps.push(Step::Set("50-body-table", |st| {
+            st.settings.theme = crate::theme::ThemeKind::Dark;
+            body_sample(st, crate::state::BodyMode::Table)
+        }));
+        steps.push(Step::Set("50-light-body", |st| {
+            body_sample(st, crate::state::BodyMode::Pretty);
+            st.settings.theme = crate::theme::ThemeKind::Light;
+            *crate::ui::response::SHOT_FIND.lock().unwrap() = Some("example".into());
+        }));
         for c in std::env::var("APIFERRY_SHOTS_CLICKS").unwrap_or_default().split(';') {
             let Some((name, xy)) = c.split_once(':') else { continue };
             let v: Vec<&str> = xy.split(',').collect();

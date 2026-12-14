@@ -14,7 +14,7 @@ and a benchmark check (startup, RAM, sync latency, bundle size) so we never get 
 
 ## Native desktop app (done, 2026-12-11)
 - [x] The desktop app is drawn natively in Rust with egui (`crates/native`), replacing the WebView
-      (Tauri) app: one 16 MB program, 0.1 s to open, about 82 MB of memory idle, one process
+      (Tauri) app: one 16 MB program, 0.1 s to open, about 80 MB of memory idle, one process
       (docs/native-ui.md). The web app stays for browsers.
 - [x] Includes This computer (built-in server) and team servers, live sync,
       teams and workspaces, `pm.*` scripts on QuickJS, the Runner, import and export, cookies,

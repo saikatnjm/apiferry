@@ -341,7 +341,10 @@ impl App {
                 ui::modals::show(&ctx, &mut self.st, mem, self.ready);
                 crate::extras::tidy(&ctx, &mut self.st);
                 ui::team::dialogs(&ctx, &mut self.st);
+                ui::vault::show(&ctx, &mut self.st);
+                ui::trash::show(&ctx, &mut self.st);
                 ui::filepick::show(&ctx, &mut self.st);
+                ui::find_replace::show(&ctx, &mut self.st);
                 // one more frame a few seconds after the last input, never a loop
                 if let Some(wait) = self.st.autosave_tabs() {
                     ctx.request_repaint_after(wait);
@@ -359,11 +362,15 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         #[cfg(all(unix, not(target_os = "macos")))]
         self.shift_insert.attach(_frame);
+        #[cfg(windows)]
+        crate::notify::attach(_frame);
         #[cfg(feature = "shots")]
         if let Some(s) = self.shots.as_mut() {
             s.step(ui.ctx(), &mut self.st);
         }
+        theme::sync(ui.ctx(), self.st.settings.theme);
         self.frame(ui);
+        hand_over_clickable(ui.ctx());
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
@@ -382,6 +389,25 @@ impl eframe::App for App {
         self.st.save_history();
         self.st.net.stop_live();
         crate::local::remove_scratch();
+    }
+}
+
+/// The pointer says what a click will do: a hand over anything clickable (buttons, links, rows,
+/// tabs, tiles). Text boxes (the I-beam), dividers (resize arrows) and drags set their own, and
+/// are left alone; so is the dimmed backdrop behind a dialog, which only closes it.
+fn hand_over_clickable(ctx: &egui::Context) {
+    if ctx.output(|o| o.cursor_icon) != egui::CursorIcon::Default {
+        return;
+    }
+    let screen = ctx.content_rect();
+    let hovered: Vec<egui::Id> = ctx.interaction_snapshot(|s| s.hovered.iter().copied().collect());
+    let clickable = hovered.into_iter().any(|id| {
+        ctx.read_response(id).is_some_and(|r| {
+            r.enabled() && r.sense.senses_click() && r.rect.width() < screen.width() * 0.9 && r.rect.height() < screen.height() * 0.7
+        })
+    });
+    if clickable {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
 }
 
@@ -445,5 +471,57 @@ pub(crate) fn shortcuts(ctx: &egui::Context, st: &mut State) {
     }
     if hit(Modifiers::NONE, Key::F5) {
         st.refresh();
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use eframe::egui::{self, CursorIcon, Pos2, RawInput, Rect};
+
+    /// The cursor the app asks for with the pointer at `at`, over a button, a text box, a row
+    /// that reacts to clicks and plain text (a few frames, as hovering is known a frame late).
+    fn cursor_at(at: Pos2) -> CursorIcon {
+        let ctx = egui::Context::default();
+        let mut text = String::from("abc");
+        let mut last = CursorIcon::Default;
+        for _ in 0..3 {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0))),
+                events: vec![egui::Event::PointerMoved(at)],
+                ..Default::default()
+            };
+            let out = ctx.run_ui(input, |ui| {
+                ui.put(
+                    Rect::from_min_size(Pos2::new(10.0, 10.0), egui::vec2(80.0, 24.0)),
+                    egui::Button::new("Send"),
+                );
+                ui.put(
+                    Rect::from_min_size(Pos2::new(10.0, 50.0), egui::vec2(200.0, 24.0)),
+                    egui::TextEdit::singleline(&mut text),
+                );
+                ui.allocate_rect(
+                    Rect::from_min_size(Pos2::new(10.0, 90.0), egui::vec2(200.0, 30.0)),
+                    egui::Sense::click(),
+                );
+                ui.put(
+                    Rect::from_min_size(Pos2::new(10.0, 130.0), egui::vec2(200.0, 20.0)),
+                    egui::Label::new("Just text"),
+                );
+                super::hand_over_clickable(ui.ctx());
+            });
+            last = out.platform_output.cursor_icon;
+            out.drop_without_applying_deltas();
+        }
+        last
+    }
+
+    #[test]
+    fn the_pointer_says_what_a_click_does() {
+        assert_eq!(cursor_at(Pos2::new(40.0, 20.0)), CursorIcon::PointingHand, "a button");
+        assert_eq!(cursor_at(Pos2::new(60.0, 100.0)), CursorIcon::PointingHand, "a clickable row");
+        assert_eq!(cursor_at(Pos2::new(60.0, 60.0)), CursorIcon::Text, "a text box");
+        // text you can select and copy (as on a web page)
+        assert_eq!(cursor_at(Pos2::new(40.0, 140.0)), CursorIcon::Text, "plain text");
+        assert_eq!(cursor_at(Pos2::new(600.0, 500.0)), CursorIcon::Default, "empty space");
     }
 }

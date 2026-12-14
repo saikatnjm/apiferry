@@ -1,0 +1,56 @@
+# Apiferry
+
+> Apiferry is a free, open-source (MIT) API client written in Rust. It is a native desktop app drawn with egui: no Electron and no WebView. It uses about 80 MB of memory at idle and 18 MB on disk (version 0.2.11, measured). It works offline with no account ("This computer" mode). For teams, it has a free self-hosted team server with live sync, roles and a web UI, with unlimited users and teams. It follows Postman's layout and names, runs `pm.*` scripts and imports Postman, Insomnia, Hoppscotch, OpenAPI, HAR and cURL. Source: https://github.com/saikatnjm/apiferry
+
+## Key pages
+
+- [Home](https://saikatnjm.github.io/apiferry/index.html): What Apiferry is and how to start.
+- [Install](https://saikatnjm.github.io/apiferry/install.html): Desktop app for Windows, macOS and Linux, and the team server.
+- [Compare](https://saikatnjm.github.io/apiferry/compare.html): Feature-by-feature comparison with Postman, Insomnia and Yaak.
+- [Benchmarks](https://saikatnjm.github.io/apiferry/benchmarks.html): Measured memory, start-up time, CPU and size, with the method.
+- [Why Rust](https://saikatnjm.github.io/apiferry/why-rust.html): Why a native Rust window instead of Electron.
+- [Apiferry vs Postman](https://saikatnjm.github.io/apiferry/vs-postman.html): Differences, measured numbers, and when Postman is the better pick.
+- [Apiferry vs Insomnia](https://saikatnjm.github.io/apiferry/vs-insomnia.html): Two open-source clients compared.
+- [Apiferry vs Bruno](https://saikatnjm.github.io/apiferry/vs-bruno.html): Git-file collections versus a live team server.
+- [Apiferry vs Hoppscotch](https://saikatnjm.github.io/apiferry/vs-hoppscotch.html): Browser tool versus a native app with a team server.
+- [AI tools](https://saikatnjm.github.io/apiferry/ai.html): Use Apiferry from Claude, Gemini, Codex, Cursor and others through its MCP server.
+- [Connect](https://saikatnjm.github.io/apiferry/connect.html): Connect the desktop app to a team server.
+
+## Features
+
+- [Find and replace across your workspace](https://saikatnjm.github.io/apiferry/features/find-and-replace.html): Search every request part at once, then replace with a clear preview. Secrets stay masked.
+- [Built for teams. Still light.](https://saikatnjm.github.io/apiferry/features/index.html): Features of Apiferry, the open-source Rust API client: office network switching, team chat, response viewer, find and replace, vault, trash, save values and team management.
+- [Office network and tunnel, automatically](https://saikatnjm.github.io/apiferry/features/office-network.html): In the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.
+- [A response viewer that stays readable](https://saikatnjm.github.io/apiferry/features/response-viewer.html): Wrap long tokens, search the body, pick a format and see a JSON list as a table.
+- [Save values from a response, without scripts](https://saikatnjm.github.io/apiferry/features/save-values.html): Pick a variable and where it comes from in the response. Apiferry saves it after each send.
+- [Built-in team chat for your API team](https://saikatnjm.github.io/apiferry/features/team-chat.html): Channels, direct messages, mentions, files and search, stored on your own team server.
+- [Team management made simple](https://saikatnjm.github.io/apiferry/features/team-management.html): See your team in the top bar, invite people with a link and choose who sees each workspace.
+- [Trash: restore what you deleted](https://saikatnjm.github.io/apiferry/features/trash.html): Deleted collections, requests and environments are listed with a Restore button.
+- [Vault: secrets that stay on your computer](https://saikatnjm.github.io/apiferry/features/vault.html): Keep tokens and passwords on this computer only. Use them in requests and scripts without sharing them.
+
+## Blog
+
+- [Insomnia vs a Rust API client: what changes?](https://saikatnjm.github.io/apiferry/blog/insomnia-vs-rust-api-client.html): Insomnia vs a Rust API client: Electron vs native Rust compared on the same PC (Insomnia 13.5.0, Apiferry 0.2.11), with licences, team sync, import and when Insomnia is the better pick.
+- [A lightweight Postman alternative, drawn natively in Rust.](https://saikatnjm.github.io/apiferry/blog/lightweight-postman-alternative.html): Why Electron API clients feel heavy, what a native Rust app does differently, and measured memory, start-up time, CPU and size of Apiferry, Postman, Insomnia and Yaak on the same PC, for Windows, macOS and Linux.
+- [How to migrate from Postman, step by step.](https://saikatnjm.github.io/apiferry/blog/migrate-from-postman.html): Move your Postman collections, environments and globals to a free, open-source API client: what to export, how to import it, what comes across, and what to check afterwards.
+- [A free Postman alternative for teams, with no seat limit.](https://saikatnjm.github.io/apiferry/blog/postman-alternative-free-for-teams.html): Postman's Free plan is now one user. How to give a whole team shared collections, environments, roles and live sync for free with Apiferry, a self-hosted, open-source API client.
+- [An API client that works offline, with no account.](https://saikatnjm.github.io/apiferry/blog/postman-offline-without-login.html): Postman's Scratch Pad is gone. How to keep collections, environments and scripts fully offline with no sign-in, using Apiferry's This computer mode, and how to run a team on a network with no internet.
+- [Postman vs Insomnia vs Yaak vs Apiferry, measured.](https://saikatnjm.github.io/apiferry/blog/postman-vs-insomnia-vs-yaak.html): A factual comparison of four desktop API clients: what each is built with, licence, where your data lives and how teams share, plus idle memory, start-up time, CPU and install size measured on the same PC.
+- [Postman vs a Rust API client: Electron vs native, measured.](https://saikatnjm.github.io/apiferry/blog/postman-vs-rust-api-client.html): Postman vs a Rust API client: measured idle memory, start-up time, CPU and install size on the same PC for Postman 11.71.7 and Apiferry 0.2.11, why Electron vs native matters, and when Postman is the better pick.
+- [A Postman alternative written in Rust.](https://saikatnjm.github.io/apiferry/blog/rust-postman-alternative.html): Looking for a Postman alternative in Rust? Apiferry is an open-source API client with a native egui desktop app, a one-file Rust team server and a Postman-style interface. Measured: 80 MB idle vs Postman&#x27;s 599 MB.
+- [Self-host your team's API client in ten minutes.](https://saikatnjm.github.io/apiferry/blog/self-hosted-postman-alternative.html): Step by step: run the Apiferry team server on a PC, a Raspberry Pi or a VPS with Docker or one command, add free HTTPS, invite your team, and back it up. Free and open source.
+
+## Docs (GitHub)
+
+- [Install](https://github.com/saikatnjm/apiferry/blob/main/docs/install.md): Desktop app and server install options.
+- [Using it alone](https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md): Use Apiferry on one computer with no account.
+- [Self-hosting](https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md): Run the team server, add HTTPS, back up, optional Git backup.
+- [Teams](https://github.com/saikatnjm/apiferry/blob/main/docs/teams.md): Invite people, roles and shared workspaces.
+- [Switching from Postman](https://github.com/saikatnjm/apiferry/blob/main/docs/switch-from-postman.md): Export, import and what carries over.
+- [Scripting](https://github.com/saikatnjm/apiferry/blob/main/docs/scripting.md): Pre-request and test scripts, including pm.* calls.
+- [Protocols](https://github.com/saikatnjm/apiferry/blob/main/docs/protocols.md): REST, GraphQL, WebSocket and gRPC.
+- [CLI](https://github.com/saikatnjm/apiferry/blob/main/docs/cli.md): Command-line use.
+- [MCP](https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md): Connect AI tools through the built-in MCP server.
+- [Settings](https://github.com/saikatnjm/apiferry/blob/main/docs/settings.md): App settings.
+- [Shortcuts](https://github.com/saikatnjm/apiferry/blob/main/docs/shortcuts.md): Keyboard shortcuts.
+- [Why Rust](https://github.com/saikatnjm/apiferry/blob/main/docs/why-rust.md): Design reasons for the native build.

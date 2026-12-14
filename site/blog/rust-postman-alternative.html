@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Postman alternative written in Rust</title>
+<meta name="description" content="Looking for a Postman alternative in Rust? Apiferry is an open-source API client with a native egui desktop app, a one-file Rust team server and a Postman-style interface. Measured: 80 MB idle vs Postman&#x27;s 599 MB.">
+<link rel="canonical" href="https://saikatnjm.github.io/apiferry/blog/rust-postman-alternative.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="A Postman alternative written in Rust">
+<meta property="og:description" content="Looking for a Postman alternative in Rust? Apiferry is an open-source API client with a native egui desktop app, a one-file Rust team server and a Postman-style interface. Measured: 80 MB idle vs Postman&#x27;s 599 MB.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/blog/rust-postman-alternative.html">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "A Postman alternative written in Rust", "description": "Looking for a Postman alternative in Rust? Apiferry is an open-source API client with a native egui desktop app, a one-file Rust team server and a Postman-style interface. Measured: 80 MB idle vs Postman's 599 MB.", "datePublished": "2026-12-14", "dateModified": "2026-12-14", "url": "https://saikatnjm.github.io/apiferry/blog/rust-postman-alternative.html", "mainEntityOfPage": "https://saikatnjm.github.io/apiferry/blog/rust-postman-alternative.html", "inLanguage": "en", "author": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "publisher": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "isPartOf": {"@type": "Blog", "name": "Apiferry guides", "url": "https://saikatnjm.github.io/apiferry/blog/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Apiferry", "item": "https://saikatnjm.github.io/apiferry/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://saikatnjm.github.io/apiferry/blog/"}, {"@type": "ListItem", "position": 3, "name": "A Postman alternative written in Rust", "item": "https://saikatnjm.github.io/apiferry/blog/rust-postman-alternative.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is there a Postman alternative written in Rust?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Apiferry is an open-source (MIT) API client with a Postman-style interface. Its desktop app is native Rust (egui), its server is one Rust binary, and its browser UI is Rust compiled to WebAssembly."}}, {"@type": "Question", "name": "Is there a Postman clone in Rust?", "acceptedAnswer": {"@type": "Answer", "text": "Apiferry uses a Postman-like layout, names and shortcuts and imports Postman v2.1 collections, but it is its own project. It adds a self-hosted team server and works with no account in This computer mode."}}, {"@type": "Question", "name": "Is Postman written in Rust?", "acceptedAnswer": {"@type": "Answer", "text": "No. Postman is an Electron app, which bundles Chromium and Node.js. Apiferry is the Rust option."}}, {"@type": "Question", "name": "Is the Rust version really lighter?", "acceptedAnswer": {"@type": "Answer", "text": "On our test PC, yes. The measured memory, start-up time, CPU and size are in the table above and on the benchmarks page, with the date and versions."}}, {"@type": "Question", "name": "Can I import my Postman collections?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Export them from Postman as v2.1 and drop the files into the Apiferry window. Environments import the same way."}}]}</script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/data.js" defer blocking="render"></script>
+<script src="../assets/site.js" defer blocking="render"></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sky" aria-hidden="true"></div>
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="../install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="../benchmarks.html">Benchmarks</a><a href="../compare.html">Compare</a><a href="../vs-postman.html">vs Postman</a><a href="../vs-insomnia.html">vs Insomnia</a><a href="../why-rust.html">Why Rust</a><a href="../blog/index.html" aria-current="page">Blog</a><a href="../ai.html">AI tools</a><a href="../connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="../install.html">Install — free</a></div>
+  </div>
+</nav>
+<main class="wrap" id="main">
+
+  <header class="page-hero post">
+    <p class="eyebrow"><a href="../blog/index.html">guides</a> · rust postman alternative</p>
+    <h1>A Postman alternative <span class="grad">written in Rust.</span></h1>
+    <p class="lead">Yes, a Postman alternative written in Rust exists: Apiferry, an open-source API client with a native desktop app, a Rust team server and a Postman-style interface. Here is what that means in practice, with measured numbers, and when you should stay with Postman.</p>
+    <p class="meta"><time datetime="2026-12-14">2026-12-14</time> · 7 min read</p>
+  </header>
+  <article class="prose">
+
+<h2 id="short">The short answer</h2>
+<p>Yes, there is a Postman alternative written in Rust. It is called Apiferry. It is open source (MIT), it looks and behaves like Postman, and its desktop app is drawn natively with <b>egui</b>: no Electron, no WebView, no browser engine. This page explains what that means, what it is like to use, and where it falls short of Postman.</p>
+
+<h2 id="what">What "Postman in Rust" actually means</h2>
+<p>People who search for a "Rust Postman" usually want one of two things. Some want an app that is built in Rust. Others want an app that feels light the way Rust programs often do. Apiferry aims at both.</p>
+<ul>
+  <li><b>The desktop app</b> is Rust all the way down. It paints its own window on the GPU with egui. It runs as a single process.</li>
+  <li><b>The team server</b> is one Rust binary. It carries SQLite inside, so there is no Node, no database server and no Docker to install.</li>
+  <li><b>The browser UI</b> is Rust too, compiled to WebAssembly. Teammates who do not want to install anything can open the server's address in a browser.</li>
+</ul>
+<p>Postman is an Electron app. That means a private copy of Chromium and Node.js inside every install. It is a good product, but it is a web page in a box. The longer story of that difference is in <a href="../blog/lightweight-postman-alternative.html">our post on lightweight Postman alternatives</a> and on <a href="../why-rust.html">the Why Rust page</a>.</p>
+
+<h2 id="numbers">What Rust changes, in numbers</h2>
+<p>We measured both apps on the same PC, with fresh profiles and a script anyone can rerun. Apiferry is version 0.2.11. Lower is better.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Measured results"><table class="cmp num"><tr><td></td><th scope="col" data-app="Apiferry">Apiferry</th><th scope="col" data-app="Postman">Postman</th></tr><tr><td class="k">Memory at idle (MB)</td><td data-app="Apiferry" class="us"><span data-v="idle:Apiferry:0">80</span></td><td data-app="Postman"><span data-v="idle:Postman:0">599</span></td></tr><tr><td class="k">Peak memory while starting (MB)</td><td data-app="Apiferry" class="us"><span data-v="peak:Apiferry:0">97</span></td><td data-app="Postman"><span data-v="peak:Postman:0">995</span></td></tr><tr><td class="k">Time to ready (s)</td><td data-app="Apiferry" class="us"><span data-v="ready:Apiferry:1">0.2</span></td><td data-app="Postman"><span data-v="ready:Postman:1">9.3</span></td></tr><tr><td class="k">CPU while idle (% of a core)</td><td data-app="Apiferry" class="us"><span data-v="cpu:Apiferry:1">0.0</span></td><td data-app="Postman"><span data-v="cpu:Postman:1">13.5</span></td></tr><tr><td class="k">Installed size (MB)</td><td data-app="Apiferry" class="us"><span data-v="disk:Apiferry:0">18</span></td><td data-app="Postman"><span data-v="disk:Postman:0">653</span></td></tr><tr><td class="k">Download size (MB)</td><td data-app="Apiferry" class="us"><span data-v="download:Apiferry:1">8.4</span></td><td data-app="Postman"><span data-v="download:Postman:1">174.0</span></td></tr><tr><td class="k">Processes</td><td data-app="Apiferry" class="us"><span data-v="procs:Apiferry:0">1</span></td><td data-app="Postman"><span data-v="procs:Postman:0">7</span></td></tr></table></div><p class="small machine" data-machine>2026-12-12 (Apiferry 0.2.11: 2026-12-13) · Intel Core i5-7400 (4 cores, 2017), 8 GB RAM, Ubuntu with GNOME (apps on X11 via XWayland), SATA SSD · median of 3 launches</p>
+<p>Apiferry uses <b class="grad" data-x="idle:Postman">7.5×</b> less memory at idle and gets to a usable window <b class="grad" data-x="ready:Postman">39×</b> faster. Postman's installed size is <b class="grad" data-x="disk:Postman">36×</b> larger. These are one PC, on one day. Your machine will give different numbers, so treat the ratios as a guide. The method, raw runs and the script are on the <a href="../benchmarks.html">benchmarks page</a>.</p>
+
+<h2 id="use">What it is like to use</h2>
+<p>The point of copying Postman's layout is that you do not have to relearn anything. The sidebar, tabs, environments, names and common shortcuts are the same kind of thing you already know. You can import a Postman v2.1 collection and your environments by dropping the files into the window. Folders, auth, variables and examples come across. The step-by-step is in <a href="../blog/migrate-from-postman.html">how to migrate from Postman</a>.</p>
+<p>The everyday kit is there: collections and folders with inherited auth, environments and globals, <code>pm.*</code> pre-request and test scripts (run in QuickJS, started only when a script exists), a collection runner, cookies, code snippets and a command palette. It speaks REST, GraphQL, WebSocket, Socket.IO, gRPC and MQTT.</p>
+<p>A few features worth a look once you are in: the <a href="../features/response-viewer.html">response viewer</a>, <a href="../features/find-and-replace.html">find and replace</a>, <a href="../features/save-values.html">save values</a> and the <a href="../features/vault.html">vault</a>. For teams on one network, see <a href="../features/office-network.html">office network</a> and <a href="../features/team-chat.html">team chat</a>. The full list is on the <a href="../features/">features page</a>.</p>
+
+<h2 id="team">The team part</h2>
+<p>Postman keeps your collections in its cloud, under a Postman account. Apiferry keeps them on a server you run, or only on your own PC. Pick <b>This computer</b> and nothing leaves the machine. For a team, run the server on any box, even a Raspberry Pi, and invite people with a link. Saves reach teammates live over WebSocket. There is no seat limit. If that is your main reason for looking, read <a href="../blog/postman-alternative-free-for-teams.html">the free-for-teams guide</a>.</p>
+
+<h2 id="better">When Postman is the better pick</h2>
+<p>Being honest helps you choose. Postman still has more in a few places: Flows, the public API Network, hosted monitors that run from Postman's cloud, a long list of integrations, and vendor support with an SLA. If your team depends on those, stay with Postman. The same list, with more detail, is on <a href="../vs-postman.html">Apiferry vs Postman</a>.</p>
+<p>Apiferry does run <code>pm.*</code> scripts, a collection runner, mock servers and monitors on your own server. But "runs on your server" is not the same as "hosted by a vendor". If you want someone else to run the monitors, that is a real difference.</p>
+<p>Also be fair about maturity. Apiferry is young and has one maintainer. Postman has a decade of polish and a huge community. If you need a particular niche feature, check the <a href="../compare.html">feature comparison</a> first.</p>
+
+<h2 id="more">More than a Rust window</h2>
+<p>A few other things come with the Rust build that people do not expect from an API client.</p>
+<ul>
+  <li><b>Old hardware is fine.</b> Our test machine is a 2017 quad-core desktop with 8 GB of RAM. Linux gets the same app as Windows and macOS: a <code>.deb</code>, a <code>.tar.gz</code> and a one-line installer, on X11 and Wayland.</li>
+  <li><b>One file for the server.</b> The server, the web app and the database engine are a single binary of about 13 MB on the <a href="../benchmarks.html">benchmarks page</a>. You can run it on a Raspberry Pi.</li>
+  <li><b>AI tools.</b> The built-in MCP server lets Claude, Gemini CLI, Codex, Cursor and others work with your collections. See <a href="../ai.html">AI integration</a>.</li>
+  <li><b>Free and open.</b> MIT licence, no account for solo use, no seat limit for teams. The source is on GitHub.</li>
+</ul>
+<h2 id="honest-rust">Rust is not magic</h2>
+<p>Rust does not make an app good by itself. A badly designed Rust app can still be slow. What helps here is the set of choices that Rust makes easy: no web engine, no garbage collector, and one language across desktop, server and browser. Those choices are what the numbers above measure. If a Rust app does not do what you need, the language will not save it, so judge Apiferry by how it handles your own requests.</p>
+
+<h2 id="who">Who it suits</h2>
+<p>It suits developers on older or shared machines, small teams that do not want to pay per seat, people who need to work with no account or no internet, and anyone who likes tools that stay out of the way. It may not suit a large company that has standardised on Postman's cloud, workflows and support contracts. Both answers are fine. For the offline case, see <a href="../blog/postman-offline-without-login.html">working offline without an account</a>.</p>
+<p>Not sure where to start? The <a href="../vs-postman.html">Apiferry vs Postman</a> page is a quick side-by-side, and the <a href="../blog/self-hosted-postman-alternative.html">self-hosting guide</a> covers the server.</p>
+
+<h2 id="try">Try it in five minutes</h2>
+<ol>
+  <li>Install the desktop app from the <a href="../install.html">install page</a> (Windows, macOS or Linux).</li>
+  <li>Open it and choose <b>This computer</b>.</li>
+  <li>Drop in your Postman export.</li>
+  <li>Send a request. See how long the window took to open.</li>
+</ol>
+<p>If it does not fit, you have lost five minutes and nothing else. Your Postman data is untouched.</p>
+
+<h2 id="faq">Questions people ask</h2><div class="faq"><details><summary>Is there a Postman alternative written in Rust?</summary><p>Yes. Apiferry is an open-source (MIT) API client with a Postman-style interface. Its desktop app is native Rust (egui), its server is one Rust binary, and its browser UI is Rust compiled to WebAssembly.</p></details><details><summary>Is there a Postman clone in Rust?</summary><p>Apiferry uses a Postman-like layout, names and shortcuts and imports Postman v2.1 collections, but it is its own project. It adds a self-hosted team server and works with no account in This computer mode.</p></details><details><summary>Is Postman written in Rust?</summary><p>No. Postman is an Electron app, which bundles Chromium and Node.js. Apiferry is the Rust option.</p></details><details><summary>Is the Rust version really lighter?</summary><p>On our test PC, yes. The measured memory, start-up time, CPU and size are in the table above and on the benchmarks page, with the date and versions.</p></details><details><summary>Can I import my Postman collections?</summary><p>Yes. Export them from Postman as v2.1 and drop the files into the Apiferry window. Environments import the same way.</p></details></div>
+  </article>
+<section class="related"><div class="sh rv"><p class="eyebrow">read next</p><h2>Keep reading</h2></div><div class="morelinks"><a class="rv" href="../vs-postman.html"><i>vs-postman</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a><a class="rv" href="../blog/lightweight-postman-alternative.html"><i>blog/lightweight-postman-alternative</i><b>A lightweight Postman alternative, drawn natively in Rust.</b><span>Why Electron API clients feel heavy, what a native Rust app does differently, and the measured numbers.</span></a><a class="rv" href="../blog/migrate-from-postman.html"><i>blog/migrate-from-postman</i><b>How to migrate from Postman, step by step.</b><span>What to export, how to import it, what comes across, and what to check afterwards.</span></a><a class="rv" href="../benchmarks.html"><i>benchmarks</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a><a class="rv" href="../install.html"><i>install</i><b>Install Apiferry</b><span>Desktop app for Windows, macOS and Linux, and the team server.</span></a></div></section>
+  <section id="get">
+    <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it in <span class="grad">one command.</span></h2></div>
+    <div class="setup">
+      <div class="term hud rv"><div class="tbar"><i class="led"></i><b>~/apiferry</b></div><pre class="tty" data-term="setup"><span class="l p">❯ ./apiferry-server</span>
+
+<span class="l ">  Apiferry server 0.1.0</span>
+<span class="l ">  local:  http://localhost:8080</span>
+<span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
+<span class="l ok">  ✓ ready · one file, nothing else to install</span>
+
+<span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
+<span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
+<span class="l p">❯ <span class="caret"></span></span></pre></div>
+      <div class="rv">
+        <ul class="pts">
+          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
+          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.</li>
+        </ul>
+        <div class="cta"><a class="btn primary" href="../install.html">Install guide</a><a class="btn" href="../connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  <p class="sbar"><b>NORMAL</b><span>blog/rust-postman-alternative.html</span><a href="../compare.html">Compare</a><a href="../blog/index.html">Blog</a><a href="../ai.html">AI tools</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
+</footer>
+</body>
+</html>

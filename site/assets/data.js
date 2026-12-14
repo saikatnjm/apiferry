@@ -11,7 +11,7 @@ window.RESULTS = {
     // idle: memory (PSS) after 30 s idle (MB). peak: largest summed RSS while starting (MB).
     // cpu: CPU while idle (% of one core). disk: installed size (MB). download: package size (MB).
     // Insomnia: on 2026-12-12 its GPU process kept redrawing on this PC (about 87% CPU, never settled),
-    // so ready and cpu are its lower figures from 2026-12-07 on the same PC (bench/insomnia-2.txt), to be fair to it.
+    // so ready and cpu are its lower figures from 2026-12-07 on the same PC (bench/archive-2026-12-07-webview/insomnia-2.txt), to be fair to it.
     // Apiferry 0.2.11 measured on 2026-12-13, same PC, script and settings, from the SSD:
     // bench/2026-12-13-apiferry-0.2.11.txt. The 0.2.10 release measured the same 80 MB in the same hour
     // (idle PSS moves with what else runs on the PC). In the 2026-12-12 pass with the other apps, 0.2.1 was 85 MB.

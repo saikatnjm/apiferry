@@ -66,14 +66,24 @@ pub fn save<T: Serialize + ?Sized>(name: &str, value: &T) {
     }
     let Ok(text) = serde_json::to_string(value) else { return };
     let path = dir.join(name);
-    let tmp = dir.join(format!(".{name}.tmp"));
-    if std::fs::write(&tmp, text).is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-        }
+    // a name of its own per save: two saves at once never share (or delete) one half-written file
+    static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".{name}.{}.{n}.tmp", std::process::id()));
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    // owner-only from the start, so a secret is never readable by others even for a moment
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let written = open.open(&tmp).and_then(|mut f| {
+        use std::io::Write;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()
+    });
+    if written.is_ok() {
         let _ = std::fs::rename(&tmp, &path);
+    } else {
+        let _ = std::fs::remove_file(&tmp);
     }
 }
 
@@ -94,6 +104,20 @@ pub fn safe(s: &str) -> String {
 /// The id of the built-in "This computer" connection.
 pub const LOCAL: &str = "local";
 
+/// A team server's office-network (LAN) address, and this person's key for checking it is the
+/// same server there (see `net::Net::set_lan`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Lan {
+    pub urls: Vec<String>,
+    /// The server's public address (a tunnel), when it has seen one: the way in from outside
+    /// for someone who signed in with the LAN address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public: Option<String>,
+    pub user: String,
+    pub key: String,
+}
+
 /// A team server this app knows, with its sign-in.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Server {
@@ -102,6 +126,9 @@ pub struct Server {
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// Its office-network address, learned after sign-in (tried before `url`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lan: Option<Lan>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -153,12 +180,16 @@ pub struct Settings {
     pub host: crate::host::HostCfg,
     /// Settings → Notifications: sound, unread count, taskbar flash.
     pub notify: crate::notify::NotifyCfg,
+    /// Starred collections (ids): listed first in the sidebar.
+    pub starred: Vec<String>,
+    /// The one-time switch to the System theme was made (see `load`).
+    pub system_theme_set: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            theme: ThemeKind::Dark,
+            theme: ThemeKind::System,
             two_pane: false,
             sidebar_w: 290.0,
             sidebar_hidden: false,
@@ -173,13 +204,26 @@ impl Default for Settings {
             git_backup: Default::default(),
             host: Default::default(),
             notify: Default::default(),
+            starred: vec![],
+            system_theme_set: false,
         }
     }
 }
 
 impl Settings {
     pub fn load() -> Settings {
-        load("settings.json")
+        let text = std::fs::read_to_string(config_dir().join("settings.json")).ok();
+        let parsed: Option<Settings> = text.as_deref().and_then(|t| apiferry_core::de::from_json(t).ok());
+        // a file that is there but can't be read is never written over here
+        let unreadable = text.is_some() && parsed.is_none();
+        let mut s = parsed.unwrap_or_default();
+        // 0.2.12: everyone starts on System (follow the computer) once; a later pick sticks
+        if !s.system_theme_set && !unreadable {
+            s.system_theme_set = true;
+            s.theme = ThemeKind::System;
+            s.save();
+        }
+        s
     }
     pub fn save(&self) {
         save("settings.json", self);

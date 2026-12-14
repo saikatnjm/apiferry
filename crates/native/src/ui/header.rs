@@ -2,7 +2,7 @@
 //! this computer or a team server), search across requests (Ctrl+K), settings and the account.
 use crate::persist::LOCAL;
 use crate::state::{host_of, Conn, Modal, State};
-use crate::theme::{self, p, ThemeKind};
+use crate::theme::{self, p};
 use crate::ui;
 use apiferry_core::ItemData;
 use eframe::egui::{self, pos2, vec2, Align2, CornerRadius, Rect, RichText, Sense, Ui};
@@ -17,13 +17,13 @@ enum Act {
     SignOut,
     Open(String),
     Modal(Modal),
-    Theme(ThemeKind),
     Team(ui::team::Act),
 }
 
 /// Draw the bar.
 pub fn show(ui: &mut Ui, st: &mut State) {
     let mut acts = vec![];
+    crate::team::ensure_crew(st);
     ui.horizontal_centered(|ui| {
         ui.add_space(4.0);
         brand(ui);
@@ -36,13 +36,15 @@ pub fn show(ui: &mut Ui, st: &mut State) {
             ui.add_space(6.0);
             account(ui, st, &mut acts);
             ui.add_space(4.0);
-            settings_menu(ui, st, &mut acts);
+            settings_menu(ui, &mut acts);
             ui::team::bell(ui, st);
             if crate::icons::icon_button(ui, "refresh", "Refresh (F5)", false).clicked() {
                 st.refresh();
             }
             update_button(ui, st);
             hosting_chip(ui, st, &mut acts);
+            ui.add_space(4.0);
+            crew(ui, st, &mut acts);
         });
     });
     for a in acts {
@@ -65,14 +67,85 @@ pub fn show(ui: &mut Ui, st: &mut State) {
                 }
             }
             Act::Modal(m) => st.modal = Some(m),
-            Act::Theme(k) => {
-                st.settings.theme = k;
-                st.settings.save();
-                theme::apply(ui.ctx(), k);
-            }
             Act::Team(a) => ui::team::run(st, a),
         }
     }
+}
+
+/// The open workspace's team, as in Postman: the first people's pictures overlapping, "+N" for
+/// the rest, and Invite for those who can add people. Both open the team's settings.
+fn crew(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
+    let Some((tid, list)) = st.team.crew.as_ref().and_then(|(t, l)| Some((t, l.ready()?))) else {
+        return;
+    };
+    if list.is_empty() {
+        return;
+    }
+    let team_name = st
+        .me
+        .as_ref()
+        .and_then(|m| m.teams.iter().find(|t| &t.id == tid))
+        .map_or("this team", |t| t.name.as_str());
+    let open = || Act::Team(ui::team::Act::TeamSettings(tid.clone()));
+    let invite = || Act::Team(ui::team::Act::TeamInvite(tid.clone()));
+    // right to left: Invite first, then the pictures to its left
+    if crate::team::my_team_role(st, tid).is_some_and(|r| r.can_manage()) {
+        if ui::accent_button(ui, "Invite", 64.0)
+            .on_hover_text(format!("Add people to {team_name}"))
+            .clicked()
+        {
+            acts.push(invite());
+        }
+        ui.add_space(6.0);
+    }
+    const SHOWN: usize = 3;
+    let (r, step) = (11.0, 15.0);
+    let shown = list.len().min(SHOWN);
+    let more = list.len() - shown;
+    let more_text = format!("+{more}");
+    let more_w = if more > 0 { 8.0 + 7.0 * more_text.len() as f32 } else { 0.0 };
+    let size = vec2(2.0 * r + step * (shown - 1) as f32 + more_w, 2.0 * r + 2.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let painter = ui.painter();
+    for (i, m) in list.iter().take(shown).enumerate() {
+        let at = pos2(rect.left() + r + step * i as f32, rect.center().y);
+        painter.circle(at, r, person_color(&m.name), egui::Stroke::new(2.0, p().bg));
+        let initials: String = m
+            .name
+            .split_whitespace()
+            .filter_map(|w| w.chars().next())
+            .take(2)
+            .collect::<String>()
+            .to_uppercase();
+        painter.text(at, Align2::CENTER_CENTER, initials, theme::body(9.5), p().text);
+    }
+    if more > 0 {
+        let at = pos2(rect.right() - more_w / 2.0 + 2.0, rect.center().y);
+        painter.text(at, Align2::CENTER_CENTER, more_text, theme::body(11.5), p().text_weak);
+    }
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_ui(|ui| {
+        let n = list.len();
+        ui.label(RichText::new(format!("{n} {} in {team_name}", if n == 1 { "person" } else { "people" })).strong());
+        for m in list.iter().take(12) {
+            ui.label(
+                RichText::new(format!("{}  ·  {}", m.name, crate::team::role_label(m.role)))
+                    .small()
+                    .color(p().text_weak),
+            );
+        }
+        if n > 12 {
+            ui.label(RichText::new(format!("and {} more", n - 12)).small().color(p().text_faint));
+        }
+        ui.label(RichText::new("Click to see everyone").small().color(p().text_faint));
+    });
+    if resp.clicked() {
+        acts.push(open());
+    }
+}
+
+/// A steady colour per name (as in chat).
+pub(crate) fn person_color(name: &str) -> egui::Color32 {
+    theme::alpha(super::chat::name_color(name), 0.55)
 }
 
 /// The Apiferry mark: a small cyan-to-violet tile with a ferry wave, and the name.
@@ -408,19 +481,12 @@ fn search(ui: &mut Ui, st: &mut State, width: f32, acts: &mut Vec<Act>) {
     ui.data_mut(|d| d.insert_temp(id, q));
 }
 
-fn settings_menu(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
+fn settings_menu(ui: &mut Ui, acts: &mut Vec<Act>) {
     let btn = ui::icon_button(ui, "settings", "Settings");
     egui::Popup::menu(&btn).show(|ui| {
         ui.set_min_width(220.0);
         if ui::menu_item(ui, "settings", "Settings") {
             acts.push(Act::Modal(Modal::Settings));
-        }
-        ui.label(RichText::new("Theme").color(p().text_faint).small());
-        for k in [ThemeKind::Dark, ThemeKind::Light, ThemeKind::Ferrous] {
-            let label = format!("{}{}", k.label(), if st.settings.theme == k { "  (in use)" } else { "" });
-            if ui::menu_item(ui, if k == ThemeKind::Light { "sun" } else { "moon" }, &label) {
-                acts.push(Act::Theme(k));
-            }
         }
         ui.separator();
         if ui::menu_item(ui, "lightning", "Keyboard shortcuts") {

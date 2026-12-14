@@ -23,6 +23,7 @@ mod mock;
 mod monitors;
 mod mqtt;
 mod history;
+mod lan;
 mod mcp;
 mod reset;
 mod signin;
@@ -432,6 +433,8 @@ fn router(state: Arc<AppState>) -> Router {
     let api = Router::new()
         .merge(auth)
         .route("/info", get(api::server_info))
+        .route("/lan", get(lan::info))
+        .route("/lan/proof", get(lan::proof))
         .route("/sso/start", get(signin::start))
         .route("/sso/callback", get(signin::callback))
         .route("/admin/signin", get(signin::get_settings).put(signin::put_settings))

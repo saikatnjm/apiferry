@@ -7,20 +7,55 @@ use std::collections::HashMap;
 #[derive(Default, Clone, PartialEq)]
 pub struct Vars {
     map: HashMap<String, String>,
+    /// Where each stored name came from, and whether it is a secret (for hover hints).
+    info: HashMap<String, (VarScope, bool)>,
+    /// The environment's shared (initial) values, when the caller knows them (hover hints).
+    initial: Option<HashMap<String, String>>,
+}
+
+/// Where a variable comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VarScope {
+    Environment,
+    Collection,
+    Global,
+    /// `{{vault:name}}`, a secret kept on this device.
+    Vault,
+    /// `{{$timestamp}}` and friends, made up at send time.
+    Dynamic,
+}
+
+/// What a hover needs to know about a `{{name}}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VarInfo {
+    /// The value requests use (for an environment: this device's current value, else the shared one).
+    pub value: String,
+    pub scope: VarScope,
+    pub secret: bool,
+    /// For an environment variable: the shared initial value ("" when it is only set here).
+    pub initial: Option<String>,
 }
 
 impl Vars {
     pub fn new(env: Option<&[KV]>, collection: &[KV]) -> Self {
-        let mut map = HashMap::new();
-        for kv in collection.iter().filter(|kv| kv.enabled && !kv.key.is_empty()) {
-            map.insert(kv.key.clone(), kv.value.clone());
+        let mut v = Vars::default();
+        for kv in collection
+            .iter()
+            .filter(|kv| kv.enabled && !kv.key.is_empty())
+        {
+            v.put(kv, VarScope::Collection);
         }
         if let Some(env) = env {
             for kv in env.iter().filter(|kv| kv.enabled && !kv.key.is_empty()) {
-                map.insert(kv.key.clone(), kv.value.clone());
+                v.put(kv, VarScope::Environment);
             }
         }
-        Vars { map }
+        v
+    }
+
+    fn put(&mut self, kv: &KV, scope: VarScope) {
+        self.map.insert(kv.key.clone(), kv.value.clone());
+        self.info.insert(kv.key.clone(), (scope, kv.secret));
     }
 
     pub fn get(&self, key: &str) -> Option<String> {
@@ -33,15 +68,73 @@ impl Vars {
     /// Set a value (a script's `pm.*.set`, which wins over what was there).
     pub fn set(&mut self, key: &str, value: &str) {
         self.map.insert(key.to_string(), value.to_string());
+        let secret = self.info.get(key).is_some_and(|i| i.1);
+        self.info
+            .entry(key.to_string())
+            .or_insert((VarScope::Environment, secret));
+    }
+
+    /// Add the local vault: each entry is `{{vault:name}}`, a secret that no other scope can shadow.
+    pub fn set_vault(&mut self, vault: &[KV]) {
+        for kv in vault.iter().filter(|kv| kv.enabled && !kv.key.is_empty()) {
+            let key = format!("vault:{}", kv.key);
+            self.map.insert(key.clone(), kv.value.clone());
+            self.info.insert(key, (VarScope::Vault, true));
+        }
     }
 
     /// Add a value only where no other scope has one (globals: the lowest scope).
     pub fn set_default(&mut self, key: &str, value: &str) {
-        self.map.entry(key.to_string()).or_insert_with(|| value.to_string());
+        if !self.map.contains_key(key) {
+            self.map.insert(key.to_string(), value.to_string());
+            self.info.insert(key.to_string(), (VarScope::Global, false));
+        }
     }
 
     pub fn remove(&mut self, key: &str) {
         self.map.remove(key);
+        self.info.remove(key);
+    }
+
+    /// Value, scope and secret flag of a name, as `get` resolves it (dynamic ones are sampled).
+    pub fn lookup(&self, key: &str) -> Option<VarInfo> {
+        match self.map.get(key) {
+            Some(v) => {
+                let (scope, secret) = self
+                    .info
+                    .get(key)
+                    .copied()
+                    .unwrap_or((VarScope::Environment, false));
+                let initial = (scope == VarScope::Environment)
+                    .then(|| {
+                        self.initial
+                            .as_ref()
+                            .map(|m| m.get(key).cloned().unwrap_or_default())
+                    })
+                    .flatten();
+                Some(VarInfo {
+                    value: v.clone(),
+                    scope,
+                    secret,
+                    initial,
+                })
+            }
+            None => dynamic_var(key).map(|value| VarInfo {
+                value,
+                scope: VarScope::Dynamic,
+                secret: false,
+                initial: None,
+            }),
+        }
+    }
+
+    /// Note the environment's shared values, so `lookup` can show them beside the current ones.
+    pub fn set_initial(&mut self, shared: &[KV]) {
+        let m = shared
+            .iter()
+            .filter(|kv| kv.enabled && !kv.key.is_empty())
+            .map(|kv| (kv.key.clone(), kv.value.clone()));
+        self.initial = Some(m.collect());
     }
 
     /// Every variable name with a value (not the dynamic `$…` ones), sorted.
@@ -146,7 +239,8 @@ fn rand_u64() -> u64 {
     static STATE: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let seed = clock_ms().wrapping_mul(0x2545_F491_4F6C_DD1D) ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let seed =
+        clock_ms().wrapping_mul(0x2545_F491_4F6C_DD1D) ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let prev = STATE
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |s| {
             let mut x = s ^ seed;
@@ -172,7 +266,14 @@ pub fn new_uuid() -> String {
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let h: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
 }
 
 /// Postman-style dynamic variables. The web build gets time from the caller's clock via
@@ -233,7 +334,9 @@ pub(crate) fn iso_time(ms: u64) -> String {
 /// Split the query string out of a URL into params (raw, not decoded: Postman keeps what you typed).
 pub fn parse_query(url: &str) -> Vec<KV> {
     let url = url.split('#').next().unwrap_or("");
-    let Some(q) = url.split_once('?').map(|(_, q)| q) else { return vec![] };
+    let Some(q) = url.split_once('?').map(|(_, q)| q) else {
+        return vec![];
+    };
     q.split('&')
         .filter(|p| !p.is_empty())
         .map(|p| match p.split_once('=') {
@@ -268,7 +371,11 @@ pub fn url_with_params(url: &str, params: &[KV]) -> String {
         .filter(|p| p.enabled && !(p.key.is_empty() && p.value.is_empty()))
         .map(|p| {
             let k = escape_query_part(&p.key, true);
-            if p.value.is_empty() && !url_has_eq(url, &p.key) { k } else { format!("{k}={}", escape_query_part(&p.value, false)) }
+            if p.value.is_empty() && !url_has_eq(url, &p.key) {
+                k
+            } else {
+                format!("{k}={}", escape_query_part(&p.value, false))
+            }
         })
         .collect();
     let mut out = base.to_string();
@@ -284,7 +391,13 @@ pub fn url_with_params(url: &str, params: &[KV]) -> String {
 }
 
 fn url_has_eq(url: &str, key: &str) -> bool {
-    let q = url.split('#').next().unwrap_or("").split_once('?').map(|(_, q)| q).unwrap_or("");
+    let q = url
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .split_once('?')
+        .map(|(_, q)| q)
+        .unwrap_or("");
     let want = format!("{key}=");
     q.split('&').any(|seg| seg.starts_with(&want))
 }
@@ -310,8 +423,8 @@ pub fn encode_url_loosely(url: &str) -> String {
     for ch in url.chars() {
         match ch {
             'A'..='Z' | 'a'..='z' | '0'..='9' => out.push(ch),
-            '-' | '.' | '_' | '~' | ':' | '/' | '?' | '#' | '[' | ']' | '@' | '!' | '$' | '&' | '\''
-            | '(' | ')' | '*' | '+' | ',' | ';' | '=' | '%' => out.push(ch),
+            '-' | '.' | '_' | '~' | ':' | '/' | '?' | '#' | '[' | ']' | '@' | '!' | '$' | '&'
+            | '\'' | '(' | ')' | '*' | '+' | ',' | ';' | '=' | '%' => out.push(ch),
             _ => {
                 let mut buf = [0u8; 4];
                 for b in ch.encode_utf8(&mut buf).bytes() {
@@ -327,7 +440,9 @@ fn encode_component(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -347,7 +462,12 @@ pub fn effective_auth<'a>(chain: impl IntoIterator<Item = &'a Auth>) -> Auth {
 }
 
 /// Walk up from an item to the collection and collect the inherited auth chain.
-pub fn auth_chain<'a>(item_auth: &'a Auth, parent_id: Option<&str>, items: &'a [Item], collection: &'a Collection) -> Vec<&'a Auth> {
+pub fn auth_chain<'a>(
+    item_auth: &'a Auth,
+    parent_id: Option<&str>,
+    items: &'a [Item],
+    collection: &'a Collection,
+) -> Vec<&'a Auth> {
     let mut chain = vec![item_auth];
     let mut cur = parent_id.map(|s| s.to_string());
     let mut guard = 0;
@@ -396,24 +516,50 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
     match auth {
         Auth::Bearer { token } => {
             if !has_header(&headers, "authorization") {
-                headers.push(("Authorization".into(), format!("Bearer {}", vars.apply(token))));
+                headers.push((
+                    "Authorization".into(),
+                    format!("Bearer {}", vars.apply(token)),
+                ));
             }
         }
-        Auth::OAuth2 { access_token, header_prefix, .. } => {
+        Auth::OAuth2 {
+            access_token,
+            header_prefix,
+            ..
+        } => {
             let t = vars.apply(access_token);
             if !t.is_empty() && !has_header(&headers, "authorization") {
-                let p = if header_prefix.trim().is_empty() { "Bearer".to_string() } else { vars.apply(header_prefix.trim()) };
+                let p = if header_prefix.trim().is_empty() {
+                    "Bearer".to_string()
+                } else {
+                    vars.apply(header_prefix.trim())
+                };
                 headers.push(("Authorization".into(), format!("{p} {t}")));
             }
         }
         Auth::Digest { username, password } => {
             if !has_header(&headers, "authorization") {
-                sign = Some(Sign::Digest { username: vars.apply(username), password: vars.apply(password) });
+                sign = Some(Sign::Digest {
+                    username: vars.apply(username),
+                    password: vars.apply(password),
+                });
             }
         }
-        Auth::AwsV4 { access_key, secret_key, session_token, region, service } => {
+        Auth::AwsV4 {
+            access_key,
+            secret_key,
+            session_token,
+            region,
+            service,
+        } => {
             if !has_header(&headers, "authorization") {
-                let or = |v: String, d: &str| if v.trim().is_empty() { d.to_string() } else { v.trim().to_string() };
+                let or = |v: String, d: &str| {
+                    if v.trim().is_empty() {
+                        d.to_string()
+                    } else {
+                        v.trim().to_string()
+                    }
+                };
                 sign = Some(Sign::Aws {
                     access_key: vars.apply(access_key).trim().into(),
                     secret_key: vars.apply(secret_key).trim().into(),
@@ -430,7 +576,11 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
                 headers.push(("Authorization".into(), format!("Basic {enc}")));
             }
         }
-        Auth::ApiKey { key, value, location } => {
+        Auth::ApiKey {
+            key,
+            value,
+            location,
+        } => {
             let (k, v) = (vars.apply(key), vars.apply(value));
             if !k.is_empty() {
                 match location {
@@ -445,7 +595,11 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
                             None => (url.clone(), String::new()),
                         };
                         let sep = if base.contains('?') { '&' } else { '?' };
-                        url = format!("{base}{sep}{}={}{frag}", encode_component(&k), encode_component(&v));
+                        url = format!(
+                            "{base}{sep}{}={}{frag}",
+                            encode_component(&k),
+                            encode_component(&v)
+                        );
                     }
                 }
             }
@@ -479,15 +633,21 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
         Body::FormData { fields } => {
             // the boundary is set by the HTTP client; a hand-written header would break it
             headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
-            for f in fields.iter().filter(|f| f.enabled && !f.key.is_empty() && f.kind == "file" && !f.data.is_empty()) {
-                files.push(SendFile { field: Some(vars.apply(&f.key)), file_name: f.value.clone(), data: f.data.clone() });
+            for f in fields.iter().filter(|f| {
+                f.enabled && !f.key.is_empty() && f.kind == "file" && !f.data.is_empty()
+            }) {
+                files.push(SendFile {
+                    field: Some(vars.apply(&f.key)),
+                    file_name: f.value.clone(),
+                    data: f.data.clone(),
+                });
             }
             SendBody::Multipart(
-            fields
-                .iter()
-                .filter(|f| f.enabled && !f.key.is_empty() && f.kind != "file")
-                .map(|f| (vars.apply(&f.key), vars.apply(&f.value)))
-                .collect(),
+                fields
+                    .iter()
+                    .filter(|f| f.enabled && !f.key.is_empty() && f.kind != "file")
+                    .map(|f| (vars.apply(&f.key), vars.apply(&f.value)))
+                    .collect(),
             )
         }
         Body::Binary { file_name, data } => {
@@ -495,7 +655,11 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
                 if !has_header(&headers, "content-type") {
                     headers.push(("Content-Type".into(), mime_for(file_name).into()));
                 }
-                files.push(SendFile { field: None, file_name: file_name.clone(), data: data.clone() });
+                files.push(SendFile {
+                    field: None,
+                    file_name: file_name.clone(),
+                    data: data.clone(),
+                });
             }
             SendBody::None
         }
@@ -503,13 +667,20 @@ pub fn build_request(req: &RequestData, auth: &Auth, vars: &Vars) -> SendRequest
             if !has_header(&headers, "content-type") {
                 headers.push(("Content-Type".into(), "application/json".into()));
             }
-            let vars_json: serde_json::Value = serde_json::from_str(&vars.apply(variables)).unwrap_or(serde_json::Value::Null);
-            SendBody::Text(serde_json::json!({ "query": vars.apply(query), "variables": vars_json }).to_string())
+            let vars_json: serde_json::Value =
+                serde_json::from_str(&vars.apply(variables)).unwrap_or(serde_json::Value::Null);
+            SendBody::Text(
+                serde_json::json!({ "query": vars.apply(query), "variables": vars_json })
+                    .to_string(),
+            )
         }
     };
 
     if !has_header(&headers, "user-agent") {
-        headers.push(("User-Agent".into(), concat!("Apiferry/", env!("CARGO_PKG_VERSION")).into()));
+        headers.push((
+            "User-Agent".into(),
+            concat!("Apiferry/", env!("CARGO_PKG_VERSION")).into(),
+        ));
     }
     if !has_header(&headers, "accept") {
         headers.push(("Accept".into(), "*/*".into()));
@@ -535,16 +706,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn vault_entries_resolve_as_secrets() {
+        let mut v = Vars::new(None, &[]);
+        v.set_vault(&[KV::new("token", "s3"), KV::new("", "x")]);
+        assert_eq!(
+            v.apply("Bearer {{vault:token}} {{vault:none}}"),
+            "Bearer s3 {{vault:none}}"
+        );
+        assert!(v.lookup("vault:token").unwrap().secret);
+    }
+
+    #[test]
     fn substitutes_and_prefers_env() {
-        let v = Vars::new(Some(&[KV::new("host", "env.example")]), &[KV::new("host", "col.example"), KV::new("p", "1")]);
-        assert_eq!(v.apply("https://{{host}}/x?p={{p}}&q={{missing}}"), "https://env.example/x?p=1&q={{missing}}");
+        let v = Vars::new(
+            Some(&[KV::new("host", "env.example")]),
+            &[KV::new("host", "col.example"), KV::new("p", "1")],
+        );
+        assert_eq!(
+            v.apply("https://{{host}}/x?p={{p}}&q={{missing}}"),
+            "https://env.example/x?p=1&q={{missing}}"
+        );
     }
 
     #[test]
     fn params_roundtrip() {
-        let p = params_from_url("http://a/b?x=1&y=2", &[KV { enabled: false, ..KV::new("z", "3") }]);
+        let p = params_from_url(
+            "http://a/b?x=1&y=2",
+            &[KV {
+                enabled: false,
+                ..KV::new("z", "3")
+            }],
+        );
         assert_eq!(p.len(), 3);
-        assert_eq!(url_with_params("http://a/b?x=1&y=2", &p), "http://a/b?x=1&y=2");
+        assert_eq!(
+            url_with_params("http://a/b?x=1&y=2", &p),
+            "http://a/b?x=1&y=2"
+        );
     }
 
     #[test]
@@ -552,15 +749,31 @@ mod tests {
         let req = RequestData {
             method: "post".into(),
             url: "{{base}}/users".into(),
-            body: Body::Raw { text: "{\"a\":1}".into(), lang: "json".into() },
+            body: Body::Raw {
+                text: "{\"a\":1}".into(),
+                lang: "json".into(),
+            },
             ..Default::default()
         };
-        let v = Vars::new(None, &[KV::new("base", "localhost:8080"), KV::new("t", "abc")]);
-        let r = build_request(&req, &Auth::Bearer { token: "{{t}}".into() }, &v);
+        let v = Vars::new(
+            None,
+            &[KV::new("base", "localhost:8080"), KV::new("t", "abc")],
+        );
+        let r = build_request(
+            &req,
+            &Auth::Bearer {
+                token: "{{t}}".into(),
+            },
+            &v,
+        );
         assert_eq!(r.url, "http://localhost:8080/users");
         assert_eq!(r.method, "POST");
-        assert!(r.headers.contains(&("Authorization".into(), "Bearer abc".into())));
-        assert!(r.headers.contains(&("Content-Type".into(), "application/json".into())));
+        assert!(r
+            .headers
+            .contains(&("Authorization".into(), "Bearer abc".into())));
+        assert!(r
+            .headers
+            .contains(&("Content-Type".into(), "application/json".into())));
     }
 
     #[test]
@@ -598,15 +811,57 @@ pub fn open_var_at(text: &str, caret: usize) -> Option<(usize, String)> {
     let before = text.get(..caret)?;
     let start = before.rfind("{{")?;
     let typed = &before[start + 2..];
-    if typed.contains("}}") || typed.chars().any(|c| c.is_whitespace() || c == '{' || c == '}') {
+    if typed.contains("}}")
+        || typed
+            .chars()
+            .any(|c| c.is_whitespace() || c == '{' || c == '}')
+    {
         return None;
     }
     Some((start, typed.to_string()))
 }
 
+/// The `{{name}}` under byte offset `at`: (start, end, trimmed name).
+pub fn var_token_at(text: &str, at: usize) -> Option<(usize, usize, String)> {
+    let mut pos = 0;
+    for (seg, name) in var_segments(text) {
+        let end = pos + seg.len();
+        if let (Some(n), true) = (name, at >= pos && at < end) {
+            return Some((pos, end, n));
+        }
+        pos = end;
+    }
+    None
+}
+
 #[cfg(test)]
 mod var_ui_tests {
     use super::*;
+
+    #[test]
+    fn token_and_scope() {
+        let t = "{{host}}/a/{{ id }}";
+        assert_eq!(var_token_at(t, 0), Some((0, 8, "host".into())));
+        assert_eq!(var_token_at(t, 7), Some((0, 8, "host".into())));
+        assert_eq!(var_token_at(t, 8), None);
+        assert_eq!(var_token_at(t, 15), Some((11, 19, "id".into())));
+        let col = [KV::new("a", "c"), KV::new("b", "c")];
+        let mut sec = KV::new("a", "e");
+        sec.secret = true;
+        let mut v = Vars::new(Some(&[sec]), &col);
+        v.set_default("g", "1");
+        v.set_default("b", "ignored");
+        let a = v.lookup("a").unwrap();
+        assert_eq!(
+            (a.scope, a.secret, a.value.as_str()),
+            (VarScope::Environment, true, "e")
+        );
+        assert_eq!(v.lookup("b").unwrap().scope, VarScope::Collection);
+        assert_eq!(v.lookup("g").unwrap().scope, VarScope::Global);
+        assert_eq!(v.lookup("$timestamp").unwrap().scope, VarScope::Dynamic);
+        assert_eq!(v.lookup("nope"), None);
+    }
+
     #[test]
     fn segments_and_open_var() {
         let s = var_segments("https://{{host}}/u/{{ id }}?x=1");

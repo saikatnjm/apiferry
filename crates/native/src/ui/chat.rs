@@ -13,6 +13,7 @@ use crate::ui::team::badge;
 use apiferry_core::{ChatCard, ChatMessage};
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use eframe::egui::{self, pos2, vec2, Align, Align2, CornerRadius, Key, Rect, RichText, Sense, Stroke, Ui, UiBuilder};
+use std::time::{Duration, Instant};
 
 /// Messages of one person within this many seconds read as one group.
 const GROUP_S: i64 = 300;
@@ -36,6 +37,10 @@ enum Do {
     FetchSnippet(String),
     OpenSnippet(String),
     Copied,
+    Search,
+    /// Show this message of this channel.
+    Jump(String, i64),
+    Pin(i64, bool),
 }
 
 /// The rail entry under the others, with the unread count (a team workspace only).
@@ -44,7 +49,7 @@ pub fn rail(ui: &mut Ui, st: &mut State) {
     if st.team.left.is_some() {
         st.chat.open = false;
     }
-    if !chat::available(st) {
+    if !chat::shown(st) {
         st.chat.open = false;
         return;
     }
@@ -76,7 +81,17 @@ pub fn rail(ui: &mut Ui, st: &mut State) {
             theme::body(9.5),
             color,
         );
-        let [n, m] = chat::unread_here(st);
+        // here: this workspace's chats; in a personal workspace: all of them
+        let [n, m] = if chat::available(st) {
+            chat::unread_here(st)
+        } else {
+            let teams = st.me.as_ref().map(|m| m.workspaces.iter().filter(|w| !w.personal()));
+            teams
+                .into_iter()
+                .flatten()
+                .filter_map(|w| st.chat.unread.get(&w.id))
+                .fold([0, 0], |a, u| [a[0] + u[0], a[1] + u[1]])
+        };
         if n > 0 {
             badge(ui, icon.right_top() + vec2(4.0, 0.0), n);
         }
@@ -89,6 +104,60 @@ pub fn rail(ui: &mut Ui, st: &mut State) {
             chat::toggle(st);
         }
     });
+}
+
+/// Chat in a personal workspace: each team workspace, with its unread count, to switch to.
+fn pick_workspace(ui: &mut Ui, st: &mut State) {
+    heading(ui, "Chats", None, || {});
+    ui.label(
+        RichText::new("Chat happens in team workspaces. Pick one:")
+            .color(p().text_weak)
+            .small(),
+    );
+    ui.add_space(6.0);
+    let list: Vec<(String, String)> = st
+        .me
+        .as_ref()
+        .map(|m| {
+            m.workspaces
+                .iter()
+                .filter(|w| !w.personal())
+                .map(|w| (w.id.clone(), w.name.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut go = None;
+    for (id, name) in &list {
+        let [n, _] = st.chat.unread.get(id).copied().unwrap_or_default();
+        let w = ui.available_width();
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS), p().surface);
+        }
+        ui::icon_at(
+            ui,
+            "users",
+            Rect::from_center_size(pos2(rect.min.x + 16.0, rect.center().y), vec2(14.0, 14.0)),
+            p().text_weak,
+        );
+        ui.painter().text(
+            pos2(rect.min.x + 32.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            name,
+            theme::body(13.0),
+            p().text,
+        );
+        if n > 0 {
+            badge(ui, pos2(rect.max.x - 20.0, rect.center().y - 8.0), n);
+        }
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            go = Some(id.clone());
+        }
+    }
+    if let Some(id) = go {
+        st.switch_workspace(id);
+        st.chat.open = true;
+    }
 }
 
 /// One line of the chat list: a channel or a person (with or without a conversation yet).
@@ -111,6 +180,10 @@ struct Entry {
 pub fn left_panel(ui: &mut Ui, st: &mut State) -> bool {
     if !st.chat.open {
         return false;
+    }
+    if !chat::available(st) {
+        pick_workspace(ui, st);
+        return true;
     }
     chat::sync(st);
     let me = team::my_id(st);
@@ -154,7 +227,7 @@ fn round(painter: &egui::Painter, at: egui::Pos2, r: f32, name: &str, channel: b
 }
 
 /// A steady color per name (the sender's name in channels, avatars).
-fn name_color(name: &str) -> egui::Color32 {
+pub(crate) fn name_color(name: &str) -> egui::Color32 {
     let h = name.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
     let pal = p();
     [pal.accent, pal.accent2, pal.ok, pal.warn, pal.post, pal.put, pal.patch, pal.get][h as usize % 8]
@@ -360,6 +433,36 @@ fn conversation(ui: &mut Ui, st: &State, v: &mut View, todo: &mut Vec<Do>) {
             };
             ui.label(RichText::new(note).color(p().text_faint).small());
         });
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if v.no_extras {
+                return; // an older team server: no search or pins there
+            }
+            // Ctrl+F (Cmd+F on a Mac) opens the search, or puts the cursor back in it
+            if ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::F))) {
+                v.find.open = true;
+                v.find.focus = true;
+                v.pins_open = false;
+            }
+            let n = v.pins.len();
+            let label = if n > 0 { format!("📌 {n}") } else { "📌".to_string() };
+            let pins = ui
+                .add(
+                    egui::Button::new(RichText::new(label).color(p().text_weak))
+                        .selected(v.pins_open)
+                        .frame(v.pins_open),
+                )
+                .on_hover_text("Pinned messages")
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if pins.clicked() {
+                v.pins_open = !v.pins_open;
+                v.find.open = false;
+            }
+            if crate::icons::icon_button(ui, "search", "Search messages (Ctrl+F)", v.find.open).clicked() {
+                v.find.open = !v.find.open;
+                v.find.focus = v.find.open;
+                v.pins_open = false;
+            }
+        });
     });
     ui.separator();
     // the composer stays at the bottom, the messages scroll above it
@@ -378,7 +481,213 @@ fn conversation(ui: &mut Ui, st: &State, v: &mut View, todo: &mut Vec<Do>) {
         .and_then(|id| v.channels.ready()?.iter().find(|c| &c.id == id))
         .map(|c| c.peer_read)
         .unwrap_or(0);
+    if v.find.open {
+        find_bar(ui, v, &me, todo);
+    } else if v.pins_open {
+        pins_panel(ui, v, &me, todo);
+    }
     messages(ui, v, &me, manage && !dm, dm, peer_read, &st.extras.snippets, todo);
+}
+
+/// A chat's name: `# channel`, or the other person of a direct message.
+fn chat_name(v: &View, id: &str, me: &str) -> String {
+    let Some(c) = v.channels.ready().and_then(|l| l.iter().find(|c| c.id == id)) else {
+        return String::new();
+    };
+    if c.members.is_empty() {
+        return format!("# {}", c.name);
+    }
+    let other = c.members.iter().find(|m| *m != me).unwrap_or(&c.members[0]);
+    v.people
+        .iter()
+        .find(|(p, _)| p == other)
+        .map(|(_, n)| n.clone())
+        .unwrap_or_else(|| "Direct message".into())
+}
+
+/// `text` as one line with the matches of `q` highlighted.
+fn hit_job(text: &str, ranges: &[(usize, usize)]) -> LayoutJob {
+    let plain = TextFormat::simple(theme::body(12.0), p().text_weak);
+    let hit = TextFormat {
+        color: p().text,
+        background: theme::alpha(p().accent, 0.30),
+        ..plain.clone()
+    };
+    let mut job = LayoutJob::default();
+    let mut at = 0;
+    for &(a, b) in ranges {
+        job.append(&text[at..a], 0.0, plain.clone());
+        job.append(&text[a..b], 0.0, hit.clone());
+        at = b;
+    }
+    job.append(&text[at..], 0.0, plain);
+    job.wrap.max_rows = 1;
+    job.wrap.max_width = f32::INFINITY;
+    job
+}
+
+/// One line of a result or a pin: "who · when" above the excerpt. `trail` leaves room at the right.
+fn hit_row(ui: &mut Ui, top: &str, text: &str, ranges: &[(usize, usize)], trail: f32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS), p().raised);
+    }
+    let clip = Rect::from_min_max(rect.min + vec2(8.0, 0.0), pos2(rect.max.x - trail, rect.max.y));
+    let painter = ui.painter().with_clip_rect(clip);
+    painter.text(
+        pos2(rect.min.x + 8.0, rect.min.y + 14.0),
+        Align2::LEFT_CENTER,
+        top,
+        theme::body(11.0),
+        p().text_faint,
+    );
+    let g = painter.layout_job(hit_job(text, ranges));
+    painter.galley(pos2(rect.min.x + 8.0, rect.min.y + 26.0), g, p().text_weak);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The search row and its results, above the messages.
+fn find_bar(ui: &mut Ui, v: &mut View, me: &str, todo: &mut Vec<Do>) {
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+        v.find.open = false;
+        return;
+    }
+    let mut close = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut v.find.text)
+                .hint_text("Search messages")
+                .char_limit(100)
+                .desired_width((ui.available_width() - 190.0).max(100.0)),
+        );
+        if std::mem::take(&mut v.find.focus) {
+            r.request_focus();
+        }
+        if r.changed() {
+            v.find.changed = Some(Instant::now());
+        }
+        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+            todo.push(Do::Search);
+        }
+        for (all, label) in [(false, "This chat"), (true, "All chats")] {
+            if ui.add(egui::Button::selectable(v.find.all == all, label)).clicked() && v.find.all != all {
+                v.find.all = all;
+                todo.push(Do::Search);
+            }
+        }
+        close = ui::icon_button(ui, "close", "Close search (Esc)").clicked();
+    });
+    if let Some(t) = v.find.changed {
+        let left = chat::SEARCH_WAIT.saturating_sub(t.elapsed());
+        if left.is_zero() {
+            todo.push(Do::Search);
+        } else {
+            ui.ctx().request_repaint_after(left);
+        }
+    }
+    let q = v.find.text.trim().to_string();
+    let note = if q.chars().count() < 2 {
+        Some("Type at least 2 characters.")
+    } else if v.find.busy {
+        Some("Searching…")
+    } else if v.find.searched && v.find.results.is_empty() {
+        Some("No messages found.")
+    } else {
+        None
+    };
+    if let Some(n) = note {
+        ui.label(RichText::new(n).small().color(p().text_faint));
+    } else {
+        let mut jump = None;
+        egui::ScrollArea::vertical()
+            .id_salt("chat-find")
+            .max_height(230.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for m in &v.find.results {
+                    let src = if m.body.to_lowercase().contains(&q.to_lowercase()) {
+                        m.body.as_str()
+                    } else {
+                        m.card.as_ref().map_or(m.body.as_str(), |c| c.name.as_str())
+                    };
+                    let (text, ranges) = chat::excerpt(src, &q, 110);
+                    let top = format!(
+                        "{} · {} · {}",
+                        chat_name(v, &m.channel_id, me),
+                        m.user_name,
+                        crate::localtime::short(m.at, team::now_s())
+                    );
+                    if hit_row(ui, &top, &text, &ranges, 8.0).clicked() {
+                        jump = Some((m.channel_id.clone(), m.id));
+                    }
+                }
+            });
+        if let Some((ch, id)) = jump {
+            todo.push(Do::Jump(ch, id));
+        }
+    }
+    ui.separator();
+    if close {
+        v.find.open = false;
+    }
+}
+
+/// The "Pinned" list of the open channel, above the messages.
+fn pins_panel(ui: &mut Ui, v: &mut View, me: &str, todo: &mut Vec<Do>) {
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+        v.pins_open = false;
+        return;
+    }
+    let mut close = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!("Pinned ({})", v.pins.len()))
+                .small()
+                .strong()
+                .color(p().text_faint),
+        );
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            close = ui::icon_button(ui, "close", "Close (Esc)").clicked();
+        });
+    });
+    if v.pins.is_empty() {
+        ui.label(
+            RichText::new("Nothing pinned yet. Hover a message and press Pin.")
+                .small()
+                .color(p().text_faint),
+        );
+    }
+    egui::ScrollArea::vertical()
+        .id_salt("chat-pins")
+        .max_height(230.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for pin in &v.pins {
+                let m = &pin.message;
+                let top = format!("{} · {} · pinned by {}", chat_name(v, &m.channel_id, me), m.user_name, pin.by);
+                let (text, ranges) = chat::excerpt(&chat::preview(m), "", 110);
+                let r = hit_row(ui, &top, &text, &ranges, 60.0);
+                let un = Rect::from_min_size(pos2(r.rect.max.x - 56.0, r.rect.min.y + 8.0), vec2(50.0, 28.0));
+                let un_r = ui.interact(un, egui::Id::unique(("unpin", m.id)), Sense::click());
+                ui.painter().text(
+                    un.center(),
+                    Align2::CENTER_CENTER,
+                    "Unpin",
+                    theme::body(11.5),
+                    if un_r.hovered() { p().accent2 } else { p().accent },
+                );
+                if un_r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    todo.push(Do::Pin(m.id, false));
+                } else if r.clicked() {
+                    todo.push(Do::Jump(m.channel_id.clone(), m.id));
+                }
+            }
+        });
+    ui.separator();
+    if close {
+        v.pins_open = false;
+    }
 }
 
 /// How a message is drawn: its place in the conversation.
@@ -415,6 +724,19 @@ fn messages(
     }
     let to_bottom = std::mem::take(&mut v.to_bottom);
     let anchor = v.anchor.take();
+    let goto = v.goto.take().map(|(id, n)| {
+        if n > 1 {
+            v.goto = Some((id, n - 1));
+        }
+        id
+    });
+    if let Some((_, t)) = v.flash {
+        if t.elapsed() >= chat::FLASH {
+            v.flash = None;
+        } else {
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        }
+    }
     let names: Vec<String> = v.people.iter().map(|(_, n)| n.clone()).collect();
     let my_name = v.people.iter().find(|(id, _)| id == me).map(|(_, n)| n.clone()).unwrap_or_default();
     // to the bottom: the last message is drawn and scrolled to below. (A huge scroll offset here
@@ -465,7 +787,7 @@ fn messages(
                 + if divider.is_some() { 30.0 } else { 0.0 }
                 + if m.card.is_some() { 56.0 } else { 0.0 };
             let h = v.heights.get(&m.id).copied().unwrap_or(guess);
-            let force = (to_bottom && i + 1 == n) || anchor == Some(m.id);
+            let force = (to_bottom && i + 1 == n) || anchor == Some(m.id) || goto == Some(m.id);
             let on_screen = y + h >= view.min.y - 200.0 && y <= view.max.y + 200.0;
             if on_screen || force {
                 let r = Rect::from_min_size(pos2(origin.x, origin.y + y), vec2(w, 4000.0));
@@ -489,6 +811,9 @@ fn messages(
                 let drawn = Rect::from_min_size(r.min, vec2(w, used));
                 if anchor == Some(id) {
                     ui.scroll_to_rect(drawn, Some(Align::TOP));
+                } else if goto == Some(id) {
+                    ui.scroll_to_rect(drawn, Some(Align::Center));
+                    ui.ctx().request_repaint();
                 } else if to_bottom && i + 1 == n {
                     ui.scroll_to_rect(drawn, Some(Align::BOTTOM));
                 }
@@ -575,9 +900,22 @@ fn draw_message(ui: &mut Ui, v: &mut View, i: usize, at: &Place, todo: &mut Vec<
                 se: 12,
             }
         };
-        let fill = if mine { mine_fill() } else { p().raised };
+        let flash = v.flash.is_some_and(|(id, _)| id == m.id);
+        let fill = if flash {
+            theme::alpha(p().accent, 0.5)
+        } else if mine {
+            mine_fill()
+        } else {
+            p().raised
+        };
         let edited = m.edited_at > 0;
-        let foot = format!("{}{}", if edited { "edited  " } else { "" }, crate::localtime::clock(m.at));
+        let pinned = v.pins.iter().any(|x| x.message.id == m.id);
+        let foot = format!(
+            "{}{}{}",
+            if pinned { "📌 " } else { "" },
+            if edited { "edited  " } else { "" },
+            crate::localtime::clock(m.at)
+        );
         let foot_g = ui.painter().layout_no_wrap(foot, theme::body(10.5), p().text_faint);
         let ticks_w = if mine { 18.0 } else { 0.0 };
         // the bubble fits its content: the text's width when laid out, the card, the name, the time
@@ -693,16 +1031,25 @@ fn draw_message(ui: &mut Ui, v: &mut View, i: usize, at: &Place, todo: &mut Vec<
         }
         // actions beside the bubble on hover
         let can_delete = mine || at.manage;
-        if (hovered || v.deleting == Some(m.id)) && v.editing.is_none() && can_delete {
+        if (hovered || v.deleting == Some(m.id)) && v.editing.is_none() {
             ui.add_space(2.0);
+            let pin_label = if pinned { "Unpin" } else { "Pin" };
+            if !v.no_extras
+                && ui
+                    .add(egui::Button::new(RichText::new(pin_label).color(p().text_weak).small()).frame(false))
+                    .clicked()
+            {
+                todo.push(Do::Pin(m.id, !pinned));
+            }
             let label = if v.deleting == Some(m.id) {
                 "Delete for everyone?"
             } else {
                 "Delete"
             };
-            if ui
-                .add(egui::Button::new(RichText::new(label).color(p().err).small()).frame(false))
-                .clicked()
+            if can_delete
+                && ui
+                    .add(egui::Button::new(RichText::new(label).color(p().err).small()).frame(false))
+                    .clicked()
             {
                 if v.deleting == Some(m.id) {
                     todo.push(Do::Delete(m.id));
@@ -1131,6 +1478,9 @@ fn run(st: &mut State, todo: Vec<Do>) {
             Do::FetchSnippet(id) => crate::snippet::fetch(st, &id),
             Do::OpenSnippet(id) => crate::snippet::open(st, id),
             Do::Copied => st.toast("Snippet copied"),
+            Do::Search => chat::search(st),
+            Do::Jump(ch, id) => chat::jump(st, &ch, id),
+            Do::Pin(id, on) => chat::pin(st, id, on),
         }
     }
 }
@@ -1144,7 +1494,7 @@ pub(crate) mod tests {
 
     /// A state with one collection and request, using a temp config and data folder.
     pub(crate) fn state() -> State {
-        let dir = std::env::temp_dir().join(format!("apiferry-native-headless-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("apiferry-native-test-{}", std::process::id()));
         std::env::set_var("APIFERRY_NATIVE_CONFIG", &dir);
         std::env::set_var("APIFERRY_NATIVE_DATA", &dir);
         let mut st = State::new(crate::net::Net::default(), vec![]);

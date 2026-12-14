@@ -6,6 +6,7 @@ pub mod console;
 pub mod cookies;
 pub mod envtab;
 pub mod filepick;
+pub mod find_replace;
 pub mod header;
 #[cfg(test)]
 mod headless;
@@ -28,6 +29,8 @@ pub mod snippet;
 pub mod statusbar;
 pub mod tabs;
 pub mod team;
+pub mod trash;
+pub mod vault;
 
 use crate::icons;
 use crate::theme::{self, p};

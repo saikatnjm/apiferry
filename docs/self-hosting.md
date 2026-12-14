@@ -150,11 +150,32 @@ Install Tailscale on the server and on each teammate's PC (free for small teams)
 `http://<server-name>:8080`, or run `tailscale serve --bg 8080` for HTTPS inside your tailnet.
 Nothing is open to the public internet.
 
+### In the office and outside, both at once
+
+Keep the server listening on the office network (the default `--host 0.0.0.0`) **and** put a
+tunnel or proxy in front of it for people outside. The app then picks the way by itself:
+
+- **In the office** it talks to the server straight over the office network. Nothing goes
+  through the tunnel, and chat and sync are near-instant. The status bar says
+  "Online · office network".
+- **Outside** it uses the public address (the tunnel). A laptop that moves between the two
+  switches on its own: when a connection drops, and every two minutes while it is outside.
+- **It only uses the office address when that really is your server.** After sign-in the server
+  gives each person a key of their own. On the office network the app asks for proof of that key
+  before it sends its session there. The server answers that check only on the local network,
+  never through a tunnel or proxy. Another machine at the same address on some other network
+  gets nothing.
+- Sign in with either address. Someone who signed in with the office address also gets the
+  public one, once the server has seen it through the tunnel (any signed-in visit through it).
+- Inside the office the traffic is plain HTTP, as on any office network. Keep port 8080 closed to
+  the internet on the router; only the tunnel should reach it from outside.
+
 ### Safety checklist for a public server
 
 - Keep `--allow-signup` **off**. Use invite links.
 - Use HTTPS (A, B or C). Passwords and tokens must not cross the internet as plain HTTP.
-- Listen on `127.0.0.1` when a proxy or tunnel is in front.
+- Listen on `127.0.0.1` when a proxy or tunnel is in front and nobody uses the office network
+  address (see "In the office and outside" above otherwise).
 - Built in: argon2 password hashing, sign-in throttling (10 failures per 15 minutes), session tokens stored
   only as hashes, all sessions signed out on a password change, an audit log for admins.
 - When someone clicks **Send** in the web app, the server sends the request, so it can reach the server's own

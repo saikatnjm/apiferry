@@ -1,6 +1,6 @@
 //! Postman-style key/value table: enable box, key, value, description, an always-present empty last row,
 //! delete on hover, drag to reorder, "Edit as text" (one `key:value` per line) and masked secret values.
-use super::code::{ac_post, ac_pre, var_line_galley, var_tooltip, CodeEditor, VarState};
+use super::code::{ac_post, ac_pre, var_hover, var_line_galley, CodeEditor, VarState};
 use super::lex::{self, Lang};
 use apiferry_core::model::KV;
 use eframe::egui::{
@@ -10,7 +10,6 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 const ROW_H: f32 = 28.0;
-const CYAN: Color32 = Color32::from_rgb(0x22, 0xd3, 0xee);
 
 // ---------------------------------------------------------------------------------------------
 // text form
@@ -554,7 +553,8 @@ impl<'a> KvTable<'a> {
                 if from < n_real {
                     let to = (((p.y - rows_top) / ROW_H).floor().max(0.0) as usize).min(n_real - 1);
                     let y = rows_top + (to + usize::from(to > from)) as f32 * ROW_H;
-                    ui.painter().hline(ui.min_rect().x_range(), y, Stroke::new(2.0, CYAN));
+                    ui.painter()
+                        .hline(ui.min_rect().x_range(), y, Stroke::new(2.0, crate::theme::p().accent));
                     ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
                     if ctx.input(|i| i.pointer.any_released()) {
                         if to != from {
@@ -612,7 +612,7 @@ fn cell_edit(
     }
     let mut lay = |ui: &Ui, buf: &dyn TextBuffer, _w: f32| -> Arc<egui::Galley> { var_line_galley(ui, buf.as_str(), vars, color, font) };
     let mut ro: &str = s.as_str();
-    let resp = {
+    let out = {
         let buf: &mut dyn TextBuffer = if read_only { &mut ro } else { &mut *s };
         let mut te = egui::TextEdit::singleline(buf)
             .id(id)
@@ -628,26 +628,31 @@ fn cell_edit(
         } else {
             te = te.layouter(&mut lay);
         }
-        ui.put(rect, te)
+        let out = ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)),
+            |ui| te.show(ui),
+        );
+        out.inner
     };
+    let resp = out.response.clone();
     if resp.changed() {
         changed = true;
     }
     if resp.has_focus() {
-        ui.painter()
-            .rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(1.5, CYAN), StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            rect.shrink(1.0),
+            0.0,
+            Stroke::new(1.5, crate::theme::p().accent),
+            StrokeKind::Inside,
+        );
         if !read_only && ac_post(ui, id, s, names, Some(rect.left_bottom() + Vec2::new(8.0, 0.0))) {
             changed = true;
         }
     }
-    if let (Some(f), true) = (vars, resp.hovered() && !mask && s.contains("{{")) {
-        let vs = lex::scan_vars(s);
-        if let Some(v) = vs.first() {
-            // show the first variable under the cursor, or the first one in the cell
-            let name = v.name(s);
-            let state = f(name);
-            var_tooltip(ui.ctx(), resp.layer_id, id.with("vtip"), name, Some(&state));
-        }
+    if let (Some(f), false) = (vars, mask) {
+        var_hover(ui, &out, s, f);
     }
     changed
 }

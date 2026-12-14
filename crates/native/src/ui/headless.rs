@@ -10,7 +10,7 @@ use eframe::egui::{self, Context, RawInput, Ui};
 
 /// A state with one collection holding one request, using a temp config and data folder.
 fn state() -> State {
-    let dir = std::env::temp_dir().join(format!("apiferry-native-headless-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("apiferry-native-test-{}", std::process::id()));
     std::env::set_var("APIFERRY_NATIVE_CONFIG", &dir);
     std::env::set_var("APIFERRY_NATIVE_DATA", &dir);
     let mut st = State::new(crate::net::Net::default(), vec![]);

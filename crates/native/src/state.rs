@@ -110,6 +110,8 @@ pub enum ReqSection {
     Headers,
     Body,
     Scripts,
+    /// "Save values": no-code captures from the response into variables.
+    Capture,
     Settings,
 }
 
@@ -127,6 +129,8 @@ pub enum BodyMode {
     Raw,
     Preview,
     Visualize,
+    /// A JSON array of objects as a grid.
+    Table,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -347,6 +351,10 @@ pub struct State {
     pub children: HashMap<String, Vec<usize>>,
     pub active_env: Option<String>,
     pub local_vars: LocalVars,
+    /// The vault: secrets kept only on this computer (`{{vault:name}}`, pm.vault).
+    pub vault: Vec<KV>,
+    pub vault_open: bool,
+    pub trash: crate::ui::trash::Trash,
     pub tabs: Vec<Tab>,
     pub active: Option<u64>,
     pub expanded: HashSet<String>,
@@ -412,6 +420,15 @@ impl State {
             children: HashMap::new(),
             active_env: None,
             local_vars: LocalVars::load(),
+            vault: persist::load::<Vec<apiferry_core::KV>>("vault.json")
+                .into_iter()
+                .map(|mut k| {
+                    k.secret = true;
+                    k
+                })
+                .collect(),
+            vault_open: false,
+            trash: Default::default(),
             tabs: vec![],
             active: None,
             expanded: HashSet::new(),
@@ -563,6 +580,7 @@ impl State {
                 Some(s) if s.token.is_some() => {
                     self.conn = Conn::Server(s.id.clone());
                     self.net.set_server(&s.url, s.token.clone());
+                    self.net.set_lan(s.lan.clone());
                     self.screen = Screen::Starting(format!("Connecting to {}", host_of(&s.url)));
                     self.fetch_me();
                 }
@@ -743,6 +761,7 @@ impl State {
                                 name: host_of(&url),
                                 url: url.clone(),
                                 token: None,
+                                lan: None,
                             });
                             id
                         }
@@ -784,6 +803,7 @@ impl State {
             Some(t) => {
                 self.conn = Conn::Server(s.id.clone());
                 self.net.set_server(&s.url, Some(t));
+                self.net.set_lan(s.lan.clone());
                 self.screen = Screen::Starting(format!("Connecting to {}", host_of(&s.url)));
                 self.fetch_me();
             }
@@ -823,10 +843,31 @@ impl State {
         self.me = Some(me);
         self.screen = Screen::Main;
         self.net.start_live();
+        self.learn_lan();
         crate::team::load_reset_count(self);
         if let Some(w) = first {
             self.switch_workspace(w);
         }
+    }
+
+    /// Ask the server for its office-network address (kept with the server, so the next start
+    /// tries it at once). An older server doesn't know the call: the public address only.
+    fn learn_lan(&mut self) {
+        let Conn::Server(id) = self.conn.clone() else { return };
+        self.net.call::<persist::Lan>(Method::Get, "/lan", None, move |st, res| {
+            let Ok(lan) = res else { return };
+            if st.conn != Conn::Server(id.clone()) {
+                return;
+            }
+            let lan = Some(lan).filter(|l| !l.urls.is_empty() && !l.key.is_empty());
+            if let Some(s) = st.servers.list.iter_mut().find(|s| s.id == id) {
+                if s.lan != lan {
+                    s.lan = lan.clone();
+                    st.servers.save();
+                }
+            }
+            st.net.set_lan(lan);
+        });
     }
 
     fn history_file(&self, user: &str) -> String {
@@ -1027,6 +1068,8 @@ impl State {
                 let again = std::mem::replace(&mut self.sync.connected_once, true) || self.sync.tabs_restored.is_some();
                 if again {
                     self.resync();
+                    // the office address may have changed (a new IP from the router)
+                    self.learn_lan();
                 }
             }
             Live::Resync => self.resync(),
@@ -1597,9 +1640,13 @@ impl State {
             .map(|c| c.variables.as_slice())
             .unwrap_or(&[]);
         let mut v = Vars::new(env.as_deref(), col_vars);
+        if let Some(e) = self.active_env.as_ref().and_then(|id| self.env(id)) {
+            v.set_initial(&e.variables);
+        }
         for g in self.globals().iter().filter(|g| g.enabled && !g.key.is_empty()) {
             v.set_default(&g.key, &g.value);
         }
+        v.set_vault(&self.vault);
         v
     }
 
@@ -1732,6 +1779,7 @@ impl State {
             env: env.unwrap_or_default(),
             col,
             globals: self.globals().to_vec(),
+            vault: self.vault.clone(),
             name: t.name.clone(),
             id: t.item_id.clone().unwrap_or_default(),
             req,
@@ -1906,6 +1954,11 @@ impl State {
         }
         if !ch.environment.is_empty() || !ch.globals.is_empty() {
             self.local_vars.save();
+        }
+        if !ch.vault.is_empty() {
+            crate::script::merge_into(&mut self.vault, &ch.vault);
+            self.vault.iter_mut().for_each(|k| k.secret = true);
+            persist::save("vault.json", &self.vault);
         }
         if ch.collection.is_empty() || !self.can_edit() {
             return;
@@ -2707,6 +2760,7 @@ pub struct ExecIn {
     pub has_env: bool,
     pub col: Vec<KV>,
     pub globals: Vec<KV>,
+    pub vault: Vec<KV>,
     pub name: String,
     pub id: String,
 }
@@ -2748,7 +2802,7 @@ pub fn execute(rt: &tokio::runtime::Handle, x: ExecIn) -> ExecOut {
         sent: SendRequest::default(),
     };
     let mut req = x.req;
-    let (mut env, mut col, mut globals, mut local) = (x.env, x.col, x.globals, vec![]);
+    let (mut env, mut col, mut globals, mut local, mut vault) = (x.env, x.col, x.globals, vec![], x.vault);
     if !x.pre.is_empty() {
         let input = ScriptInput {
             phase: Phase::PreRequest,
@@ -2757,6 +2811,7 @@ pub fn execute(rt: &tokio::runtime::Handle, x: ExecIn) -> ExecOut {
             environment: env.clone(),
             collection_vars: col.clone(),
             globals: globals.clone(),
+            vault: vault.clone(),
             info: info.clone(),
             cookies: hook.script_jar(),
             ..Default::default()
@@ -2766,7 +2821,7 @@ pub fn execute(rt: &tokio::runtime::Handle, x: ExecIn) -> ExecOut {
         out.logs.extend(o.console);
         out.script_error = o.error;
         merge_changes(&mut out.changes, o.changes);
-        (env, col, globals, local) = (o.environment, o.collection_vars, o.globals, o.local);
+        (env, col, globals, local, vault) = (o.environment, o.collection_vars, o.globals, o.local, o.vault);
         if o.skip_request {
             out.skipped = true;
             return out;
@@ -2779,6 +2834,7 @@ pub fn execute(rt: &tokio::runtime::Handle, x: ExecIn) -> ExecOut {
             for g in globals.iter().filter(|g| g.enabled && !g.key.is_empty()) {
                 vars.set_default(&g.key, &g.value);
             }
+            vars.set_vault(&vault);
             for l in local.iter().filter(|l| !l.key.is_empty()) {
                 vars.set(&l.key, &l.value);
             }
@@ -2801,6 +2857,7 @@ pub fn execute(rt: &tokio::runtime::Handle, x: ExecIn) -> ExecOut {
             collection_vars: col,
             globals,
             local,
+            vault,
             info,
             cookies: hook.script_jar(),
             ..Default::default()
@@ -2856,6 +2913,15 @@ fn cut_body(draft: &mut RequestData) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn vault_entries_resolve_in_requests() {
+        let mut st = State::new(Net::default(), vec![]);
+        st.vault = vec![KV::new("token", "s3cret")];
+        let v = st.vars_for(None);
+        assert_eq!(v.apply("Bearer {{vault:token}}"), "Bearer s3cret");
+        assert!(v.lookup("vault:token").is_some_and(|i| i.secret));
+    }
+
     #[test]
     fn opening_a_tab_takes_params_from_the_url() {
         let mut st = State::new(Net::default(), vec![]);

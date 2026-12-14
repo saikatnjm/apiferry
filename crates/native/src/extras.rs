@@ -28,6 +28,8 @@ pub struct Extras {
     pub import: Option<Box<crate::ui::import::ImportDlg>>,
     /// The cookie manager, while open.
     pub cookies: Option<Box<crate::ui::cookies::CookieDlg>>,
+    /// The Find and replace window, while open.
+    pub find: Option<Box<crate::ui::find_replace::Dlg>>,
     /// Tabs to close once their save finishes ("Unsaved changes" > Save), and since when.
     pub close_after_save: HashMap<u64, Instant>,
     /// The Console's search and filters.

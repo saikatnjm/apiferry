@@ -92,6 +92,7 @@ fn open(st: &mut State) {
                 name: NAME.into(),
                 url,
                 token: None,
+                lan: None,
             });
             st.servers.save();
             id

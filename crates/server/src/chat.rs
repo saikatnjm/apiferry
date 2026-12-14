@@ -66,10 +66,14 @@ pub async fn chat(State(st): S, AuthUser(u): AuthUser, m: Method, hd: HeaderMap,
         (&Method::PUT, ["messages", id]) => json!(edit(&st, &u, num(id)?, &body(&b)?)?),
         (&Method::DELETE, ["messages", id]) => delete(&st, &u, num(id)?)?,
         (&Method::PUT, [id]) => json!(update(&st, &u, id, &body(&b)?)?),
-        (&Method::GET, [id, "messages"]) => {
-            let before = q.as_deref().and_then(|q| q.strip_prefix("before=")).and_then(|n| n.parse().ok());
-            messages(&st, &u, id, before)?
-        }
+        (&Method::GET, ["search"]) => search(&st, &u, &param(&q, "wid"), &param(&q, "q"), &param(&q, "channel"))?,
+        (&Method::GET, [id, "pins"]) => pins(&st, &u, id)?,
+        (&Method::PUT, ["messages", id, "pin"]) => pin(&st, &u, num(id)?, true)?,
+        (&Method::DELETE, ["messages", id, "pin"]) => pin(&st, &u, num(id)?, false)?,
+        (&Method::GET, [id, "messages"]) => match param(&q, "around").parse::<i64>() {
+            Ok(mid) => around(&st, &u, id, mid)?,
+            Err(_) => messages(&st, &u, id, param(&q, "before").parse().ok())?,
+        },
         (&Method::POST, [id, "messages"]) => json!(post(&st, &u, id, &body(&b)?)?),
         (&Method::POST, [id, "read"]) => read(&st, &u, id, body(&b)?.get("last_id").and_then(Value::as_i64).unwrap_or(0))?,
         _ => return Err(ApiError::not_found()),
@@ -98,7 +102,12 @@ pub const SCHEMA: &str = "
        id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
        user_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
        data BLOB NOT NULL, at INTEGER NOT NULL);
-    CREATE INDEX IF NOT EXISTS chat_files_by_channel ON chat_files(channel_id);";
+    CREATE INDEX IF NOT EXISTS chat_files_by_channel ON chat_files(channel_id);
+    CREATE TABLE IF NOT EXISTS chat_pins(
+       channel_id TEXT NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+       message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+       pinned_by TEXT NOT NULL, by_name TEXT NOT NULL, at INTEGER NOT NULL,
+       PRIMARY KEY(channel_id, message_id));";
 
 /// Chat used to live in each workspace (and went with it). Now a team's channels are shared by all
 /// its workspaces and a direct message is one per pair of people. Rebuilds the table once, without
@@ -284,6 +293,7 @@ fn emit_read(st: &AppState, s: &Scope, channel_id: &str, channel: Option<ChatCha
         deleted,
         read_by: read_by.into(),
         read_to,
+        pinned: 0,
     });
 }
 
@@ -507,6 +517,112 @@ fn messages(st: &AppState, u: &User, id: &str, before: Option<i64>) -> Result<Va
     let mut list = s.query_map(params![id, before.unwrap_or(i64::MAX), PAGE], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
     list.reverse();
     Ok(json!({ "more": list.len() as i64 == PAGE, "messages": list }))
+}
+
+/// A query value by name ("" when missing).
+fn param(q: &Option<String>, name: &str) -> String {
+    q.as_deref()
+        .unwrap_or("")
+        .split('&')
+        .find_map(|p| p.strip_prefix(name).and_then(|r| r.strip_prefix('=')))
+        .map(unescape)
+        .unwrap_or_default()
+}
+
+/// The messages around one (a search result or a pin opened): up to a page before and after it.
+fn around(st: &AppState, u: &User, id: &str, mid: i64) -> Result<Value, ApiError> {
+    channel_for(st, id, u)?;
+    let c = st.conn();
+    let half = PAGE / 2;
+    let mut older = c
+        .prepare(&format!("SELECT {MSG_COLS} FROM chat_messages WHERE channel_id=?1 AND id<=?2 ORDER BY id DESC LIMIT ?3"))?
+        .query_map(params![id, mid, half + 1], msg_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let more = older.len() as i64 > half;
+    older.truncate(half as usize);
+    older.reverse();
+    let newer = c
+        .prepare(&format!("SELECT {MSG_COLS} FROM chat_messages WHERE channel_id=?1 AND id>?2 ORDER BY id LIMIT ?3"))?
+        .query_map(params![id, mid, half + 1], msg_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let later = newer.len() as i64 > half;
+    older.extend(newer.into_iter().take(half as usize));
+    Ok(json!({ "more": more, "newer": later, "messages": older }))
+}
+
+/// Find messages (text or file name) in the chats `u` sees from workspace `wid`, or in one of
+/// them: the newest 50 matches.
+fn search(st: &AppState, u: &User, wid: &str, q: &str, only: &str) -> Result<Value, ApiError> {
+    let q = q.trim();
+    if q.chars().count() < 2 || q.len() > 200 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Type at least 2 characters to search."));
+    }
+    let visible = list(st, u, wid)?;
+    let ids: Vec<&str> = visible["channels"]
+        .as_array()
+        .map(|l| l.iter().filter_map(|c| c["id"].as_str()).filter(|c| only.is_empty() || *c == only).collect())
+        .unwrap_or_default();
+    let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    let c = st.conn();
+    let mut s = c.prepare(&format!(
+        "SELECT {MSG_COLS} FROM chat_messages WHERE channel_id IN (SELECT value FROM json_each(?1))
+           AND (body LIKE ?2 ESCAPE '\\' OR (CASE WHEN card='' THEN 0 ELSE json_extract(card,'$.name') LIKE ?2 ESCAPE '\\' END))
+         ORDER BY id DESC LIMIT 50"
+    ))?;
+    let found = s.query_map(params![json!(ids).to_string(), like], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(json!({ "messages": found }))
+}
+
+/// Most pins a chat keeps.
+const MAX_PINS: i64 = 50;
+
+/// A chat's pinned messages, last pinned first, with who pinned them.
+fn pins(st: &AppState, u: &User, id: &str) -> Result<Value, ApiError> {
+    channel_for(st, id, u)?;
+    let c = st.conn();
+    let cols: Vec<String> = MSG_COLS.split(',').map(|x| format!("m.{x}")).collect();
+    let mut s = c.prepare(&format!(
+        "SELECT {}, p.by_name, p.at FROM chat_pins p JOIN chat_messages m ON m.id=p.message_id
+         WHERE p.channel_id=?1 ORDER BY p.at DESC, p.message_id DESC LIMIT ?2",
+        cols.join(",")
+    ))?;
+    let list = s
+        .query_map(params![id, MAX_PINS], |r| Ok(json!({ "message": msg_row(r)?, "by": r.get::<_, String>(9)?, "at": r.get::<_, i64>(10)? })))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(json!({ "pins": list }))
+}
+
+/// Pin or unpin a message (anyone in the chat may), and tell everyone in it.
+fn pin(st: &AppState, u: &User, mid: i64, on: bool) -> Result<Value, ApiError> {
+    let (m, s, _) = owner(st, mid, u)?;
+    {
+        let c = st.conn();
+        if on {
+            let n: i64 = c.query_row("SELECT COUNT(*) FROM chat_pins WHERE channel_id=?1", [&m.channel_id], |r| r.get(0))?;
+            if n >= MAX_PINS {
+                return Err(ApiError::new(StatusCode::CONFLICT, "A chat keeps 50 pins at most. Unpin one first."));
+            }
+            c.execute(
+                "INSERT OR IGNORE INTO chat_pins(channel_id,message_id,pinned_by,by_name,at) VALUES(?1,?2,?3,?4,?5)",
+                params![m.channel_id, mid, u.id, u.name, now()],
+            )?;
+        } else {
+            c.execute("DELETE FROM chat_pins WHERE channel_id=?1 AND message_id=?2", params![m.channel_id, mid])?;
+        }
+    }
+    st.emit(Event::Chat {
+        workspace_id: s.wid.clone(),
+        team_id: s.team.clone(),
+        to: s.to.clone(),
+        channel_id: m.channel_id.clone(),
+        channel: None,
+        message: None,
+        deleted: 0,
+        read_by: String::new(),
+        read_to: 0,
+        pinned: if on { mid } else { -mid },
+    });
+    Ok(json!({ "ok": true }))
 }
 
 fn clean_body(b: &str, card: bool) -> Result<String, ApiError> {

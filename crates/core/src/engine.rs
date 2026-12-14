@@ -138,7 +138,7 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
     }
 
     let started = Instant::now();
-    let mut resp = make(&extra)?.send().await.map_err(describe)?;
+    let mut resp = make(&extra)?.send().await.map_err(|e| describe(e, &url, req.timeout_ms))?;
     if let Some(Sign::Digest { username, password }) = &req.sign {
         let challenge = resp.headers().get_all("www-authenticate").iter().filter_map(|v| v.to_str().ok()).find(|v| v.trim_start().to_ascii_lowercase().starts_with("digest")).map(String::from);
         if let (401, Some(ch)) = (resp.status().as_u16(), challenge) {
@@ -148,7 +148,7 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
             };
             let cnonce = format!("{:016x}", started.elapsed().as_nanos() as u64 ^ (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7)));
             if let Some(h) = crate::sign::digest_authorization(&ch, method.as_str(), &uri, username, password, &cnonce) {
-                resp = make(&[("Authorization".into(), h)])?.send().await.map_err(describe)?;
+                resp = make(&[("Authorization".into(), h)])?.send().await.map_err(|e| describe(e, &url, req.timeout_ms))?;
             }
         }
     }
@@ -161,7 +161,7 @@ pub async fn send(req: SendRequest) -> Result<SendResponse, String> {
         .collect();
     let mut resp = resp;
     let mut bytes: Vec<u8> = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(describe)? {
+    while let Some(chunk) = resp.chunk().await.map_err(|e| describe(e, &url, req.timeout_ms))? {
         if bytes.len() + chunk.len() > MAX_BODY {
             return Err(format!("Response is larger than {} MB.", MAX_BODY / 1024 / 1024));
         }
@@ -200,24 +200,110 @@ fn form_urlencoded(f: &[(String, String)]) -> String {
     f.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect::<Vec<_>>().join("&")
 }
 
-fn describe(e: reqwest::Error) -> String {
+/// A failed send as one string: title, hint and the technical detail, one per line (the
+/// response pane shows them as a heading, a sentence and a small grey line).
+fn describe(e: reqwest::Error, url: &reqwest::Url, timeout_ms: u64) -> String {
     use std::error::Error;
-    let mut msg = if e.is_timeout() {
-        "Request timed out".to_string()
-    } else if e.is_connect() {
-        "Could not connect".to_string()
-    } else {
-        "Request failed".to_string()
-    };
+    let mut chain: Vec<&(dyn Error + 'static)> = vec![];
     let mut src = e.source();
-    let mut last = String::new();
     while let Some(s) = src {
-        last = s.to_string();
+        chain.push(s);
         src = s.source();
     }
-    if !last.is_empty() {
-        msg.push_str(": ");
-        msg.push_str(&last);
+    let host = match (url.host_str(), url.port_or_known_default()) {
+        (Some(h), Some(p)) => format!("{h}:{p}"),
+        (Some(h), None) => h.to_string(),
+        _ => url.to_string(),
+    };
+    classify(&chain, e.is_timeout(), e.is_connect(), &host, timeout_ms.max(1000))
+}
+
+/// Picks the cause from the error chain (outermost first): `(title, hint, detail)` joined by newlines.
+fn classify(chain: &[&(dyn std::error::Error + 'static)], timeout: bool, connect: bool, host: &str, timeout_ms: u64) -> String {
+    use std::io::ErrorKind as K;
+    let detail = chain.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(": ");
+    let low = detail.to_ascii_lowercase();
+    let kind = chain.iter().find_map(|e| e.downcast_ref::<std::io::Error>()).map(|e| e.kind());
+    let has = |w: &[&str]| w.iter().any(|w| low.contains(w));
+    let (title, hint) = if timeout {
+        let s = timeout_ms as f64 / 1000.0;
+        let t = if s.fract() == 0.0 { format!("{s:.0}") } else { format!("{s:.1}") };
+        (format!("Timed out after {t} s"), "The server didn't answer in time. Change the limit in Settings > General > Request timeout.".to_string())
+    } else if has(&["certificate", "invalid peer", "unknownissuer", "notvalidforname", "handshake", "tls", "ssl"]) {
+        (
+            "SSL certificate problem".to_string(),
+            "The server's certificate can't be trusted (expired, self-signed, or for another name). For a server you trust, turn off Settings > Check SSL certificates.".to_string(),
+        )
+    } else if has(&["dns error", "failed to lookup", "name or service not known", "no address associated", "nodename nor servname", "temporary failure in name resolution", "no such host"]) {
+        (format!("Couldn't find {}", host.rsplit_once(':').map_or(host, |h| h.0)), "No such host: check the address for typos, and that you are online.".to_string())
+    } else if kind == Some(K::ConnectionRefused) || has(&["connection refused"]) {
+        (format!("Couldn't connect to {host}"), "Connection refused: nothing is listening on that port.".to_string())
+    } else if matches!(kind, Some(K::NetworkUnreachable | K::HostUnreachable)) || has(&["unreachable"]) {
+        (format!("Couldn't reach {host}"), "Network unreachable: check your connection, VPN or proxy.".to_string())
+    } else if matches!(kind, Some(K::TimedOut)) {
+        (format!("Couldn't connect to {host}"), "The connection attempt timed out: the host may be down or blocked by a firewall.".to_string())
+    } else if matches!(kind, Some(K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe | K::UnexpectedEof))
+        || has(&["connection closed", "connection reset", "incomplete message", "broken pipe", "unexpected eof"])
+    {
+        ("The connection closed before the response finished".to_string(), "The server dropped the connection. It may have crashed or restarted; try again.".to_string())
+    } else if connect {
+        (format!("Couldn't connect to {host}"), "Check the address, your connection and the proxy settings.".to_string())
+    } else {
+        ("Request failed".to_string(), "Check the URL, that the server is running, and the proxy and certificate settings.".to_string())
+    };
+    if detail.is_empty() {
+        format!("{title}\n{hint}")
+    } else {
+        format!("{title}\n{hint}\n{detail}")
     }
-    msg
+}
+
+#[cfg(test)]
+mod classify_tests {
+    use super::classify;
+    use std::io::{Error, ErrorKind as K};
+
+    fn run(e: Error, timeout: bool, connect: bool) -> Vec<String> {
+        let chain: [&(dyn std::error::Error + 'static); 1] = [&e];
+        classify(&chain, timeout, connect, "localhost:8001", 30_000).split('\n').map(String::from).collect()
+    }
+
+    #[test]
+    fn timeout() {
+        let l = run(Error::new(K::TimedOut, "deadline"), true, false);
+        assert_eq!(l[0], "Timed out after 30 s");
+        assert!(l[1].contains("Request timeout"));
+    }
+    #[test]
+    fn refused() {
+        let l = run(Error::from(K::ConnectionRefused), false, true);
+        assert_eq!(l[0], "Couldn't connect to localhost:8001");
+        assert!(l[1].contains("nothing is listening"));
+    }
+    #[test]
+    fn dns() {
+        let l = run(Error::other("dns error: failed to lookup address information: Name or service not known"), false, true);
+        assert_eq!(l[0], "Couldn't find localhost");
+        assert!(l[1].starts_with("No such host"));
+    }
+    #[test]
+    fn unreachable() {
+        assert!(run(Error::from(K::NetworkUnreachable), false, true)[1].starts_with("Network unreachable"));
+    }
+    #[test]
+    fn tls() {
+        let l = run(Error::other("invalid peer certificate: UnknownIssuer"), false, true);
+        assert_eq!(l[0], "SSL certificate problem");
+        assert!(l[1].contains("Check SSL certificates"));
+        assert!(l[2].contains("UnknownIssuer"));
+    }
+    #[test]
+    fn closed() {
+        assert_eq!(run(Error::from(K::ConnectionReset), false, false)[0], "The connection closed before the response finished");
+        assert_eq!(run(Error::other("connection closed before message completed"), false, false)[0], "The connection closed before the response finished");
+    }
+    #[test]
+    fn other() {
+        assert_eq!(run(Error::other("weird"), false, false)[0], "Request failed");
+    }
 }

@@ -158,11 +158,7 @@ fn conflict_banner(ui: &mut Ui, by: &str, act: &mut Actions) {
 }
 
 fn var_state(vars: &Vars) -> impl Fn(&str) -> VarState + '_ {
-    move |name: &str| match vars.peek(name) {
-        Some(v) => VarState::Defined(v.to_string()),
-        None if vars.has(name) => VarState::Defined("(made up at send time)".into()),
-        None => VarState::Undefined,
-    }
+    move |name: &str| vars.lookup(name).map_or(VarState::Undefined, VarState::Defined)
 }
 
 fn url_row(ui: &mut Ui, t: &mut Tab, vars: &Vars, focus: bool, act: &mut Actions) {
@@ -190,14 +186,15 @@ fn url_row(ui: &mut Ui, t: &mut Tab, vars: &Vars, focus: bool, act: &mut Actions
         let plain = p().text;
         let mut layouter =
             |ui: &Ui, text: &dyn egui::TextBuffer, _w: f32| widgets::code::var_line_galley(ui, text.as_str(), Some(&lookup), plain, &font);
-        let edit = child.add(
-            egui::TextEdit::singleline(&mut url)
-                .id_salt(("url", t.key))
-                .hint_text("Enter URL or paste a cURL command")
-                .frame(egui::Frame::NONE)
-                .desired_width(rect.width() - 110.0)
-                .layouter(&mut layouter),
-        );
+        let out = egui::TextEdit::singleline(&mut url)
+            .id_salt(("url", t.key))
+            .hint_text("Enter URL or paste a cURL command")
+            .frame(egui::Frame::NONE)
+            .desired_width(rect.width() - 110.0)
+            .layouter(&mut layouter)
+            .show(&mut child);
+        let edit = out.response.clone();
+        widgets::code::var_hover(&child, &out, &url, &lookup);
         if focus {
             edit.request_focus();
         }
@@ -273,12 +270,13 @@ fn send_button(ui: &mut Ui, t: &Tab, act: &mut Actions) {
     });
 }
 
-const SECTIONS: [ReqSection; 6] = [
+const SECTIONS: [ReqSection; 7] = [
     ReqSection::Params,
     ReqSection::Auth,
     ReqSection::Headers,
     ReqSection::Body,
     ReqSection::Scripts,
+    ReqSection::Capture,
     ReqSection::Settings,
 ];
 
@@ -299,6 +297,7 @@ fn sections(
         TabItem::new("Headers").count(count(&d.headers)),
         TabItem::new(if matches!(d.body, Body::GraphQl { .. }) { "Query" } else { "Body" }).dot(d.body != Body::None),
         TabItem::new("Scripts").dot(!d.pre_request_script.trim().is_empty() || !d.test_script.trim().is_empty()),
+        TabItem::new("Save values").count(d.captures.iter().filter(|c| c.enabled && !c.var.trim().is_empty()).count()),
         TabItem::new("Settings").dot(!d.settings.is_default()),
     ];
     let mut sel = SECTIONS.iter().position(|s| *s == t.section).unwrap_or(0);
@@ -372,8 +371,102 @@ fn sections(
             body(ui, t, &lookup, names, gql)
         }
         ReqSection::Scripts => scripts(ui, t, names),
+        ReqSection::Capture => scroll(ui, &mut |ui| capture(ui, t)),
         ReqSection::Settings => scroll(ui, &mut |ui| settings(ui, t)),
     }
+}
+
+/// "Save values": copy parts of the response into variables after each send, with no script
+/// (e.g. a sign-in's token into {{TOKEN}}). A table of variable / where from, and a guide.
+fn capture(ui: &mut Ui, t: &mut Tab) {
+    let guide = egui::Id::unique("capture-guide");
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("After each send, save parts of the response into variables. No script needed.")
+                .color(p().text_weak)
+                .small(),
+        );
+        if ui::link(ui, "How it works").clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(guide, true));
+        }
+    });
+    ui.add_space(4.0);
+    let mut rows: Vec<KV> = t
+        .draft
+        .captures
+        .iter()
+        .map(|c| KV {
+            key: c.var.clone(),
+            value: c.from.clone(),
+            enabled: c.enabled,
+            ..Default::default()
+        })
+        .collect();
+    let changed = KvTable::new(("captures", t.key), &mut rows)
+        .placeholder_key("Variable")
+        .placeholder_value("From the response (e.g. body.access)")
+        .show(ui)
+        .changed();
+    if changed {
+        t.draft.captures = rows
+            .into_iter()
+            .map(|k| apiferry_core::Capture {
+                var: k.key.trim().trim_matches(['{', '}']).to_string(),
+                from: k.value,
+                enabled: k.enabled,
+            })
+            .collect();
+    }
+    let mut open = ui.ctx().data(|d| d.get_temp::<bool>(guide)).unwrap_or(false);
+    if open {
+        capture_guide(ui.ctx(), &mut open);
+        ui.ctx().data_mut(|d| d.insert_temp(guide, open));
+    }
+}
+
+/// The "How it works" page for saving response values.
+fn capture_guide(ctx: &egui::Context, open: &mut bool) {
+    let h = |ui: &mut Ui, s: &str| {
+        ui.add_space(8.0);
+        ui.label(RichText::new(s).strong());
+    };
+    let t = |ui: &mut Ui, s: &str| {
+        ui.label(RichText::new(s).color(p().text_weak));
+    };
+    let code = |ui: &mut Ui, a: &str, b: &str| {
+        ui.horizontal(|ui| {
+            ui.add_sized([150.0, 18.0], egui::Label::new(RichText::new(a).monospace()));
+            ui.label(RichText::new(b).color(p().text_weak).small());
+        });
+    };
+    egui::Window::new("Saving response values")
+        .open(open)
+        .collapsible(false)
+        .resizable(true)
+        .default_width(520.0)
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+                h(ui, "Why");
+                t(ui, "A sign-in answers with a token, and your other requests need it. Instead of copying it by hand after every sign-in, save it into a variable once, and every request that uses {{TOKEN}} gets the new one.");
+                h(ui, "How");
+                t(ui, "1. Open the sign-in request and go to the Save values tab.");
+                t(ui, "2. Variable: a name, such as TOKEN.");
+                t(ui, "3. From the response: where the value is, such as body.access for a reply like {\"access\": \"eyJ...\"}.");
+                t(ui, "4. Send the request. The value is saved, and the response's Test Results tab lists what was saved.");
+                t(ui, "5. Use it anywhere: in Authorization pick Bearer Token and type {{TOKEN}}, or in a header such as Authorization: Bearer {{TOKEN}}.");
+                h(ui, "Where the value can come from");
+                code(ui, "body.access", "a field of a JSON reply");
+                code(ui, "body.data.user.id", "a field inside other fields");
+                code(ui, "body.items[0].id", "the first item of a list");
+                code(ui, "header.X-Token", "a response header");
+                code(ui, "status", "the status code, such as 200");
+                code(ui, "body", "the whole reply");
+                h(ui, "Where it is saved");
+                t(ui, "Into the selected environment, as your current value: on this device only, so a teammate's sign-in never replaces yours. With no environment selected, it goes into the collection's variables, which the team shares. Hover {{TOKEN}} in any request to see it.");
+                h(ui, "Postman scripts still work");
+                t(ui, "A Tests script like pm.environment.set(\"TOKEN\", pm.response.json().access) does the same thing. Save values is the same without code.");
+            });
+        });
 }
 
 const AUTHS: [&str; 8] = [
@@ -529,6 +622,32 @@ const RAW_LANGS: [(&str, &str, Lang); 5] = [
     ("xml", "XML", Lang::Xml),
 ];
 
+/// What is wrong with a JSON body ("trailing comma (line 4, column 1)"), or None when it is fine
+/// or empty. A `{{variable}}` counts as a value, in quotes or not, and keeps its width, so the
+/// line and column still point at the right place.
+fn json_problem(text: &str) -> Option<String> {
+    if text.trim().is_empty() || text.len() > 2_000_000 {
+        return None;
+    }
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let Some(len) = rest[start + 2..].find("}}") else { break };
+        plain.push_str(&rest[..start]);
+        let token = &rest[start..start + 2 + len + 2];
+        // "1000…" as wide as the token: a number outside quotes, plain text inside them
+        for (i, _) in token.chars().enumerate() {
+            plain.push(if i == 0 { '1' } else { '0' });
+        }
+        rest = &rest[start + 2 + len + 2..];
+    }
+    plain.push_str(rest);
+    let e = serde_json::from_str::<serde_json::Value>(&plain).err()?;
+    let what = e.to_string();
+    let what = what.split(" at line ").next().unwrap_or(&what).to_string();
+    Some(format!("{what} (line {}, column {})", e.line(), e.column()))
+}
+
 fn empty_body(mode: &str) -> Body {
     match mode {
         "formdata" => Body::FormData { fields: vec![] },
@@ -582,6 +701,27 @@ fn body(ui: &mut Ui, t: &mut Tab, lookup: &dyn Fn(&str) -> VarState, names: &[St
         }
         Body::Raw { text, lang } => {
             let l = RAW_LANGS.iter().find(|x| x.0 == lang.as_str()).map(|x| x.2).unwrap_or(Lang::Text);
+            if l == Lang::Json {
+                // checked once per change of the text (kept with a hash of it), not every frame
+                let id = ui.scope_id().with(("json-check", key));
+                let h = {
+                    use std::hash::{Hash, Hasher};
+                    let mut x = std::collections::hash_map::DefaultHasher::new();
+                    text.hash(&mut x);
+                    x.finish()
+                };
+                let problem = match ui.data(|d| d.get_temp::<(u64, Option<String>)>(id)) {
+                    Some((k, p)) if k == h => p,
+                    _ => {
+                        let p = json_problem(text);
+                        ui.data_mut(|d| d.insert_temp(id, (h, p.clone())));
+                        p
+                    }
+                };
+                if let Some(msg) = problem {
+                    ui.label(RichText::new(format!("⚠ Not valid JSON: {msg}")).color(p().err).small());
+                }
+            }
             changed |= CodeEditor::new(("raw", key), text)
                 .lang(l)
                 .vars(lookup)
@@ -932,5 +1072,23 @@ mod tests {
         assert_eq!(t.draft.method, "POST");
         assert_eq!(t.draft.url, "https://x.dev/users");
         assert!(t.draft.headers.iter().any(|h| h.key == "X-A"));
+    }
+}
+
+#[cfg(test)]
+mod json_check_tests {
+    use super::json_problem;
+
+    #[test]
+    fn finds_the_trailing_comma_and_allows_variables() {
+        let p = json_problem("{\n  \"email\": \"a@b\",\n  \"password\": \"x\",\n}").unwrap();
+        assert!(p.starts_with("trailing comma"), "{p}");
+        assert!(p.contains("line 4"), "{p}");
+        assert_eq!(json_problem("{\"id\": {{id}}, \"name\": \"{{name}}\"}"), None);
+        assert_eq!(json_problem("  "), None);
+        assert!(json_problem("{\"a\": }").is_some());
+        // a variable doesn't move the column of a later mistake
+        let p = json_problem("{\"a\": {{long_name}} \"b\": 1}").unwrap();
+        assert!(p.contains("column 21"), "{p}");
     }
 }

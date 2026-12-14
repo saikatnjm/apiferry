@@ -246,15 +246,31 @@ fn notifications(ui: &mut Ui, s: &mut Settings) {
                 ui.radio_value(&mut n.only_direct, true, "DMs and @mentions");
                 ui.add_space(4.0);
                 if ui::button(ui, "Play a test sound").clicked() {
-                    crate::notify::play();
+                    crate::notify::play(n.tone, n.volume);
                 }
             });
         });
     });
+    row(ui, "Sound", "Pick one to hear it.", |ui| {
+        ui.add_enabled_ui(n.sound, |ui| {
+            egui::ComboBox::from_id_salt("notify-tone")
+                .selected_text(n.tone.name())
+                .show_ui(ui, |ui| {
+                    for t in crate::notify::Tone::ALL {
+                        if ui.selectable_value(&mut n.tone, t, t.name()).clicked() {
+                            crate::notify::play(t, n.volume);
+                        }
+                    }
+                });
+        });
+    });
+    row(ui, "Volume", "How loud the sound is.", |ui| {
+        ui.add_enabled(n.sound, egui::Slider::new(&mut n.volume, 0..=100).suffix(" %"));
+    });
     toggle(
         ui,
         "Show the unread count",
-        "On the app icon in the dock (Ubuntu and other GNOME or KDE desktops) and in the window title, such as \"(3) Apiferry\".",
+        "On the app icon in the Windows taskbar or the Linux dock (GNOME, KDE) and in the window title, such as \"(3) Apiferry\".",
         &mut n.badge,
     );
     toggle(
@@ -289,57 +305,86 @@ fn hosting(ui: &mut Ui, h: &mut crate::host::HostCfg) {
 fn themes(ui: &mut Ui, s: &mut Settings) {
     heading(ui, "Theme");
     ui.horizontal(|ui| {
-        for (k, pal) in [
-            (ThemeKind::Dark, &theme::DARK),
-            (ThemeKind::Light, &theme::LIGHT),
-            (ThemeKind::Ferrous, &theme::FERROUS),
+        ui.spacing_mut().item_spacing.x = 10.0;
+        for (k, icon) in [
+            (ThemeKind::System, "monitor"),
+            (ThemeKind::Light, "sun"),
+            (ThemeKind::Dark, "moon"),
+            (ThemeKind::Ferrous, "rust-gear"),
         ] {
-            let (rect, r) = ui.allocate_exact_size(egui::vec2(160.0, 110.0), egui::Sense::click());
-            let painter = ui.painter();
-            painter.rect_filled(rect, egui::CornerRadius::same(theme::RADIUS), pal.bg);
-            let side = egui::Rect::from_min_size(rect.min, egui::vec2(40.0, rect.height()));
-            painter.rect_filled(side.shrink(4.0), egui::CornerRadius::same(3), pal.panel);
-            let bar = egui::Rect::from_min_size(rect.min + egui::vec2(48.0, 10.0), egui::vec2(100.0, 12.0));
-            ui::paint_gradient(painter, bar, egui::CornerRadius::same(3), false);
-            for i in 0..3 {
-                let line = egui::Rect::from_min_size(
-                    rect.min + egui::vec2(48.0, 32.0 + i as f32 * 14.0),
-                    egui::vec2(90.0 - i as f32 * 18.0, 6.0),
-                );
-                painter.rect_filled(line, egui::CornerRadius::same(2), pal.text_faint);
-            }
-            painter.text(
-                rect.left_bottom() + egui::vec2(48.0, -14.0),
-                egui::Align2::LEFT_CENTER,
-                k.label(),
-                theme::body(12.0),
-                pal.text,
-            );
-            let on = s.theme == k;
-            ui::outline(
-                ui,
-                rect,
-                if on {
-                    p().accent
-                } else if r.hovered() {
-                    p().border_strong
-                } else {
-                    p().border
-                },
-            );
-            if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
+            if theme_tile(ui, k, icon, s.theme == k) && s.theme != k {
                 s.theme = k;
                 theme::apply(ui.ctx(), k);
             }
-            ui.add_space(8.0);
         }
     });
-    ui.add_space(8.0);
+    ui.add_space(6.0);
     ui.label(
-        RichText::new("Dark and Light use Apiferry's cyan and violet. Ferrous is a rust-iron and steel look.")
+        RichText::new("System follows your computer's light or dark setting. Ferrous is a rust-iron and steel look.")
             .color(p().text_faint)
             .small(),
     );
+}
+
+/// One theme choice: a small preview in that theme's own colours (System is half light, half
+/// dark), its icon, and its name under it; the chosen one has an accent ring. True when clicked.
+fn theme_tile(ui: &mut Ui, k: ThemeKind, icon: &str, on: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(76.0, 74.0), egui::Sense::click());
+    let card = egui::Rect::from_min_size(rect.min, egui::vec2(76.0, 52.0));
+    let painter = ui.painter();
+    let r = egui::CornerRadius::same(10);
+    let (look, other) = match k {
+        ThemeKind::Light => (&theme::LIGHT, None),
+        ThemeKind::Ferrous => (&theme::FERROUS, None),
+        ThemeKind::System => (&theme::LIGHT, Some(&theme::DARK)),
+        _ => (&theme::DARK, None),
+    };
+    painter.rect_filled(card, r, look.bg);
+    if let Some(dark) = other {
+        // the right half dark, split on a diagonal: a rounded card cut down the middle (so its
+        // corners stay round), then the light triangle the diagonal leaves on the dark side
+        let (top, bottom, mid) = (card.top(), card.bottom(), card.center().x);
+        let right = egui::Rect::from_x_y_ranges(mid - 10.0..=card.right(), top..=bottom);
+        painter
+            .with_clip_rect(right.intersect(painter.clip_rect()))
+            .rect_filled(card, r, dark.bg);
+        let pts = vec![
+            egui::pos2(mid - 10.0, top),
+            egui::pos2(mid + 10.0, top),
+            egui::pos2(mid - 10.0, bottom),
+        ];
+        painter.add(egui::Shape::convex_polygon(pts, look.bg, egui::Stroke::NONE));
+        painter.rect_stroke(card, r, egui::Stroke::new(1.0, p().border), egui::StrokeKind::Inside);
+    }
+    // a hint of the app inside: a side bar and an accent line
+    let side = egui::Rect::from_min_size(card.min + egui::vec2(6.0, 6.0), egui::vec2(10.0, 40.0));
+    painter.rect_filled(side, egui::CornerRadius::same(3), look.panel);
+    let line = egui::Rect::from_min_size(card.min + egui::vec2(20.0, 8.0), egui::vec2(22.0, 4.0));
+    painter.rect_filled(line, egui::CornerRadius::same(2), look.accent);
+    let icon_rect = egui::Rect::from_center_size(card.center() + egui::vec2(8.0, 6.0), egui::vec2(18.0, 18.0));
+    let icon_color = other.map_or(look.text, |d| d.text);
+    ui::icon_at(ui, icon, icon_rect, icon_color);
+    let painter = ui.painter();
+    let hover = resp.hovered();
+    let ring = if on {
+        egui::Stroke::new(2.0, p().accent)
+    } else {
+        egui::Stroke::new(1.0, if hover { p().border_strong } else { p().border })
+    };
+    painter.rect_stroke(
+        card.expand(if on { 2.0 } else { 0.0 }),
+        egui::CornerRadius::same(if on { 12 } else { 10 }),
+        ring,
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        egui::pos2(rect.center().x, rect.max.y - 9.0),
+        egui::Align2::CENTER_CENTER,
+        k.label(),
+        theme::body(12.0),
+        if on { p().text } else { p().text_weak },
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// Settings → Data → Back up to Git (personal workspaces; off by default).

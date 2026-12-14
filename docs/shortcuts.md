@@ -25,7 +25,7 @@ The desktop app also lists them in **Settings → Shortcuts**, and under the gea
 | Ctrl+Alt+C | Open or close the Console |
 | Ctrl+Alt+V | Response beside the request, or below it |
 | Ctrl+, | Settings |
-| Ctrl+F | Find in the body or the response you are pointing at |
+| Ctrl+F | Find in the body or the response you are pointing at. In a team chat: search its messages |
 | Ctrl+Space | In a GraphQL query: show every suggestion |
 | Tab | In a code box: indent. In a suggestion list: pick the suggestion |
 | Ctrl+Enter (in a team update box) | Post the update |

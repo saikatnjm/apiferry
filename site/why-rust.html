@@ -44,7 +44,7 @@
       <div class="feature rv"><h3>No garbage collector</h3><p>Rust frees memory the moment it's no longer used. No GC heaps growing in the background, no pauses while you type.</p></div>
       <div class="feature rv"><h3>No web engine at all</h3><p>The desktop app draws its own window with egui, on the GPU: no Electron, no WebView, no HTML. Electron apps ship their own Chromium; Tauri apps borrow the system's web engine. Apiferry needs neither.</p></div>
       <div class="feature rv"><h3>Idle means idle</h3><p>The window repaints only on input, network events or a running animation. No timers, no polling, so it sits at 0% CPU while you read a response.</p></div>
-      <div class="feature rv"><h3>A web UI for browsers too</h3><p>The team server also serves the interface as Rust compiled to WebAssembly (Leptos), <span data-r="wasmKB">—</span> KB compressed, so teammates can work from any browser.</p></div>
+      <div class="feature rv"><h3>A web UI for browsers too</h3><p>The team server also serves the interface as Rust compiled to WebAssembly (Leptos), <span data-r="wasmKB">585</span> KB compressed, so teammates can work from any browser.</p></div>
       <div class="feature rv"><h3>One file, server included</h3><p>The server, the web app and the database engine (SQLite) are one binary. No Node, no PostgreSQL, no Docker required. The desktop app carries the same server inside for <b>This computer</b>.</p></div>
       <div class="feature rv"><h3>Async all the way</h3><p>Tokio and Axum handle thousands of connections on a couple of threads. A save reaches teammates over WebSocket in milliseconds.</p></div>
       <div class="feature rv"><h3>Memory safe</h3><p>Whole classes of crashes and security bugs (use-after-free, data races) are ruled out by the compiler before the app ever runs.</p></div>
@@ -53,8 +53,8 @@
   <section>
     <div class="sh rv"><p class="eyebrow">the stack</p><h2>What you're running</h2></div>
     <div class="stacks">
-      <div class="term stack hud rv"><div class="tbar"><i class="led"></i><h3>Electron client</h3></div><ul class="tree"><li><span>Bundled Chromium</span><i></i><span>per app</span></li><li><span>Node.js main process</span><i></i><span>GC</span></li><li><span>Renderer + GPU + utility processes</span><i></i><span>GC each</span></li><li><span>Large JS bundle</span><i></i><span>parsed at start</span></li></ul><p class="sbar"><b>ELECTRON</b><span>Postman: <span data-v="disk:Postman:0">—</span> MB · Insomnia: <span data-v="disk:Insomnia:0">—</span> MB on disk</span></p></div>
-      <div class="term stack us hud rv"><div class="tbar"><i class="led"></i><h3>Apiferry desktop</h3></div><ul class="tree"><li><span>Native UI (egui)</span><i></i><span>drawn on the GPU, no WebView</span></li><li><span>Rust core: tokio, reqwest, rustls</span><i></i><span>no GC</span></li><li><span>pm.* scripts in QuickJS</span><i></i><span>started only when a script runs</span></li><li><span>Embedded server + SQLite</span><i></i><span>for This computer</span></li></ul><p class="sbar"><b>NATIVE RUST</b><span>Apiferry: <span data-v="disk::0">—</span> MB on disk</span></p></div>
+      <div class="term stack hud rv"><div class="tbar"><i class="led"></i><h3>Electron client</h3></div><ul class="tree"><li><span>Bundled Chromium</span><i></i><span>per app</span></li><li><span>Node.js main process</span><i></i><span>GC</span></li><li><span>Renderer + GPU + utility processes</span><i></i><span>GC each</span></li><li><span>Large JS bundle</span><i></i><span>parsed at start</span></li></ul><p class="sbar"><b>ELECTRON</b><span>Postman: <span data-v="disk:Postman:0">653</span> MB · Insomnia: <span data-v="disk:Insomnia:0">1,654</span> MB on disk</span></p></div>
+      <div class="term stack us hud rv"><div class="tbar"><i class="led"></i><h3>Apiferry desktop</h3></div><ul class="tree"><li><span>Native UI (egui)</span><i></i><span>drawn on the GPU, no WebView</span></li><li><span>Rust core: tokio, reqwest, rustls</span><i></i><span>no GC</span></li><li><span>pm.* scripts in QuickJS</span><i></i><span>started only when a script runs</span></li><li><span>Embedded server + SQLite</span><i></i><span>for This computer</span></li></ul><p class="sbar"><b>NATIVE RUST</b><span>Apiferry: <span data-v="disk::0">18</span> MB on disk</span></p></div>
     </div>
   </section>
   <section>
@@ -68,10 +68,6 @@ next.rev = cur.rev + <span class="st">1</span>;
 db::save_item(&amp;c, &amp;next)?;
 st.emit(<span class="ty">Event</span>::ItemUpserted { workspace_id, item: next.clone() });  <span class="cm">// WebSocket broadcast</span>
 <span class="ty">Ok</span>(<span class="ty">Json</span>(next))</pre></div>
-  </section>
-  <section data-need="breakdown">
-    <div class="sh rv"><p class="eyebrow">memory breakdown</p><h2>Where the desktop memory goes</h2><p class="sub">Idle memory split by part, as measured (MB, PSS).</p></div>
-    <div class="card hud rv" id="breakdown"></div>
   </section>
 
   <section>

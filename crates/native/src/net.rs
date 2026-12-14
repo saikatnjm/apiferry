@@ -1,6 +1,7 @@
 //! Everything that goes over the network, off the UI thread. One tokio runtime (2 worker threads,
 //! built on first use). Results come back as closures in an inbox the app drains at the start of
 //! each frame; each one wakes the window once. Nothing here repaints on a timer.
+use crate::persist::Lan;
 use crate::state::State;
 use apiferry_core::Event;
 use eframe::egui;
@@ -66,6 +67,16 @@ struct Inner {
     /// Bumped when the app moves to another server or signs out: late replies are dropped.
     epoch: AtomicU64,
     live: Mutex<Option<tokio::task::AbortHandle>>,
+    route: Mutex<Route>,
+}
+
+/// Which address the calls go to: the one signed in with (`primary`), or the server's office
+/// network address when it answers there with proof that it is the same server.
+#[derive(Default)]
+struct Route {
+    primary: String,
+    lan: Option<Lan>,
+    on_lan: bool,
 }
 
 // The last handle can go away inside one of the runtime's own tasks (a task holds a clone of
@@ -143,8 +154,106 @@ impl Net {
     /// Point at a server (or nothing). Replies still on their way from the old one are dropped.
     pub fn set_server(&self, base: &str, token: Option<String>) {
         self.inner.epoch.fetch_add(1, Ordering::SeqCst);
-        *self.inner.conn.lock().unwrap_or_else(|e| e.into_inner()) = (base.trim_end_matches('/').to_string(), token);
+        let base = base.trim_end_matches('/').to_string();
+        *self.route() = Route {
+            primary: base.clone(),
+            ..Default::default()
+        };
+        *self.inner.conn.lock().unwrap_or_else(|e| e.into_inner()) = (base, token);
         self.stop_live();
+    }
+
+    fn route(&self) -> std::sync::MutexGuard<'_, Route> {
+        self.inner.route.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The server's office-network address (or none). The live connection starts again so it
+    /// can move there; each (re)connect after that tries it first.
+    pub fn set_lan(&self, lan: Option<Lan>) {
+        let primary = {
+            let mut r = self.route();
+            if r.lan == lan {
+                return;
+            }
+            r.lan = lan.filter(|l| !l.urls.is_empty() && !l.key.is_empty());
+            r.on_lan = false;
+            r.primary.clone()
+        };
+        self.inner.conn.lock().unwrap_or_else(|e| e.into_inner()).0 = primary;
+        self.restart_live_soon();
+    }
+
+    fn has_lan(&self) -> bool {
+        self.route().lan.is_some()
+    }
+
+    /// After a call moved to another address: the live connection follows (when there is one).
+    fn restart_live_soon(&self) {
+        if self.inner.live.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            self.start_live();
+        }
+    }
+
+    /// Talking to the server over the office network right now.
+    pub fn on_lan(&self) -> bool {
+        self.route().on_lan
+    }
+
+    /// Choose the address: the office network when the server answers there in time with the
+    /// right proof, else the one signed in with. True when it changed.
+    async fn pick(&self) -> bool {
+        let (primary, lan) = {
+            let r = self.route();
+            (r.primary.clone(), r.lan.clone())
+        };
+        // signed in with the LAN address: from outside, the public one
+        let fallback = match &lan {
+            Some(Lan { public: Some(p), urls, .. }) if urls.iter().any(|u| u.trim_end_matches('/') == primary) => {
+                p.trim_end_matches('/').to_string()
+            }
+            _ => primary.clone(),
+        };
+        let mut to = fallback;
+        if let Some(l) = &lan {
+            for u in &l.urls {
+                if self.lan_answers(u, l).await {
+                    to = u.trim_end_matches('/').to_string();
+                    break;
+                }
+            }
+        }
+        {
+            let mut r = self.route();
+            if r.primary != primary || r.lan != lan {
+                return false; // another server or address since
+            }
+            r.on_lan = lan.as_ref().is_some_and(|l| l.urls.iter().any(|u| u.trim_end_matches('/') == to));
+        }
+        let mut c = self.inner.conn.lock().unwrap_or_else(|e| e.into_inner());
+        if c.0 == to {
+            return false;
+        }
+        c.0 = to;
+        true
+    }
+
+    /// The server at `url` proves it holds this person's key (under a second, or it doesn't count).
+    async fn lan_answers(&self, url: &str, l: &Lan) -> bool {
+        if !l.user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            return false;
+        }
+        let nonce = nonce();
+        let url = format!("{}/api/lan/proof?user={}&nonce={nonce}", url.trim_end_matches('/'), l.user);
+        let Ok(Ok(r)) = tokio::time::timeout(Duration::from_millis(900), self.http().get(&url).send()).await else {
+            return false;
+        };
+        let Ok(Ok(text)) = tokio::time::timeout(Duration::from_millis(900), r.text()).await else {
+            return false;
+        };
+        let proof = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| v.get("proof")?.as_str().map(str::to_string));
+        proof.is_some_and(|p| p == apiferry_core::sign::lan_proof(&l.key, &nonce))
     }
 
     pub fn set_token(&self, token: Option<String>) {
@@ -196,8 +305,17 @@ impl Net {
         let client = self.http().clone();
         let me = self.clone();
         let auth_path = path.starts_with("/auth/") || path == "/info";
+        let path_owned = path.to_string();
         self.rt().spawn(async move {
-            let res = request(client, method, url, token, body).await;
+            let mut res = request(client.clone(), method, url, token.clone(), body.clone()).await;
+            // never reached (left the office, or the tunnel is down): choose the address again
+            // and send it once more there; nothing was received, so nothing happens twice
+            if matches!(res, Err((_, true))) && me.has_lan() && me.pick().await {
+                let base = me.inner.conn.lock().unwrap_or_else(|e| e.into_inner()).0.clone();
+                res = request(client, method, format!("{base}/api{path_owned}"), token, body).await;
+                me.restart_live_soon();
+            }
+            let res = res.map_err(|(e, _)| e);
             if me.inner.epoch.load(Ordering::SeqCst) != epoch {
                 return; // another server (or signed out) since
             }
@@ -301,9 +419,9 @@ impl Net {
     /// (1 s up to 30 s), and gives up only when the server says the session is over.
     pub fn start_live(&self) {
         self.stop_live();
-        let (base, token) = self.inner.conn.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let Some(token) = token else { return };
-        let url = format!("{}/api/ws", base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1));
+        let Some(token) = self.inner.conn.lock().unwrap_or_else(|e| e.into_inner()).1.clone() else {
+            return;
+        };
         let me = self.clone();
         let epoch = self.inner.epoch.load(Ordering::SeqCst);
         let task = self.rt().spawn(async move {
@@ -312,6 +430,17 @@ impl Net {
             let mut pause = 1u64;
             loop {
                 let mut stop = false;
+                // moving to another address: reconnect at once, without saying "offline"
+                let mut moved = false;
+                if me.has_lan() {
+                    me.pick().await;
+                }
+                if me.inner.epoch.load(Ordering::SeqCst) != epoch {
+                    return;
+                }
+                let base = me.inner.conn.lock().unwrap_or_else(|e| e.into_inner()).0.clone();
+                let url = format!("{}/api/ws", base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1));
+                let mut checked = std::time::Instant::now();
                 if let Ok(Ok((ws, _))) =
                     tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(ws_request(&url))).await
                 {
@@ -340,11 +469,24 @@ impl Net {
                             if stop {
                                 break;
                             }
+                            // through the public address: every 2 minutes, see whether the
+                            // office network has come back (arriving at the office)
+                            if !me.on_lan() && me.has_lan() && checked.elapsed() > Duration::from_secs(120) {
+                                checked = std::time::Instant::now();
+                                if me.pick().await {
+                                    moved = true;
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
                 if me.inner.epoch.load(Ordering::SeqCst) != epoch {
                     return;
+                }
+                if moved {
+                    pause = 1;
+                    continue; // the snapshot on reconnecting brings anything missed meanwhile
                 }
                 me.push(Box::new(|st| st.on_live(Live::Closed)));
                 if stop {
@@ -387,7 +529,7 @@ async fn request(
     url: String,
     token: Option<String>,
     body: Option<Value>,
-) -> Result<(u16, String), ApiErr> {
+) -> Result<(u16, String), (ApiErr, bool)> {
     let mut b = match method {
         Method::Get => client.get(&url),
         Method::Post => client.post(&url),
@@ -407,13 +549,22 @@ async fn request(
     let r = b
         .send()
         .await
-        .map_err(|e| ApiErr::local(format!("Can't reach the server ({})", short_err(&e))))?;
+        .map_err(|e| (ApiErr::local(format!("Can't reach the server ({})", short_err(&e))), e.is_connect()))?;
     let status = r.status().as_u16();
     let text = r
         .text()
         .await
-        .map_err(|e| ApiErr::local(format!("The connection broke ({})", short_err(&e))))?;
+        .map_err(|e| (ApiErr::local(format!("The connection broke ({})", short_err(&e))), false))?;
     Ok((status, text))
+}
+
+/// 128 random bits as hex, for the office-network check (std's hasher keys are random).
+fn nonce() -> String {
+    use std::hash::BuildHasher;
+    let t = std::time::SystemTime::now();
+    let a = std::collections::hash_map::RandomState::new().hash_one(t);
+    let b = std::collections::hash_map::RandomState::new().hash_one((t, a));
+    format!("{a:016x}{b:016x}")
 }
 
 /// A reply's body: parsed on success, else the server's `error` message.
@@ -443,5 +594,23 @@ fn short_err(e: &reqwest::Error) -> String {
     } else {
         let s = e.to_string();
         s.split(": ").last().unwrap_or(&s).to_string()
+    }
+}
+
+#[cfg(test)]
+mod lan_tests {
+    #[test]
+    fn nonces_are_long_and_fresh() {
+        let (a, b) = (super::nonce(), super::nonce());
+        assert_eq!(a.len(), 32);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn the_proof_needs_the_key() {
+        let p = apiferry_core::sign::lan_proof("key-a", "0123456789abcdef");
+        assert_eq!(p.len(), 64);
+        assert_ne!(p, apiferry_core::sign::lan_proof("key-b", "0123456789abcdef"));
     }
 }

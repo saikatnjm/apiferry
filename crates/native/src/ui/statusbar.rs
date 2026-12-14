@@ -43,12 +43,19 @@ pub fn show(ui: &mut Ui, st: &mut State, mem: &mut MemProbe, started_s: Option<f
             st.settings.sidebar_hidden = !st.settings.sidebar_hidden;
             st.settings.save();
         }
+        let mut tip = None;
         let (dot, text) = match &st.conn {
             Conn::Local => (p().ok, "This computer".to_string()),
             Conn::Scratch => (p().warn, "Opened files (not saved)".to_string()),
             Conn::Server(id) => {
-                let host = st.servers.get(id).map(|s| crate::state::host_of(&s.url)).unwrap_or_default();
-                if st.online {
+                // the address in use: the office network's or the public one
+                let base = st.net.base();
+                let url = if base.is_empty() { st.servers.get(id).map(|s| s.url.clone()).unwrap_or_default() } else { base };
+                let host = crate::state::host_of(&url);
+                if st.online && st.net.on_lan() {
+                    tip = Some("Straight to the server over the office network: nothing goes through the tunnel. Outside the office the app uses the public address by itself.");
+                    (p().ok, format!("Online · office network · {host}"))
+                } else if st.online {
                     (p().ok, format!("Online · {host}"))
                 } else {
                     (p().warn, format!("Reconnecting to {host}…"))
@@ -58,7 +65,10 @@ pub fn show(ui: &mut Ui, st: &mut State, mem: &mut MemProbe, started_s: Option<f
         };
         let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
         ui.painter().circle_filled(r.center(), 3.5, dot);
-        ui.label(RichText::new(text).color(p().text_weak).small());
+        let label = ui.label(RichText::new(text).color(p().text_weak).small());
+        if let Some(t) = tip {
+            label.on_hover_text(t);
+        }
         ui.add_space(8.0);
         let busy = st.tabs.iter().any(|t| t.sending);
         let state = if busy {
@@ -83,6 +93,25 @@ pub fn show(ui: &mut Ui, st: &mut State, mem: &mut MemProbe, started_s: Option<f
             .clicked()
         {
             st.console_open = !st.console_open;
+        }
+        // Postman's bottom bar: Find and replace, Vault, Trash
+        let link = |ui: &mut Ui, text: &str, tip: &str| {
+            ui.add(egui::Button::new(RichText::new(text).color(p().text_weak).small()).frame(false))
+                .on_hover_text(tip)
+                .clicked()
+        };
+        if link(
+            ui,
+            "Find and replace",
+            "Search the workspace's requests and environments, and replace",
+        ) {
+            ui::find_replace::open(st);
+        }
+        if link(ui, "Vault", "Secrets kept only on this computer: use them as {{vault:name}}") {
+            ui::vault::open(st);
+        }
+        if link(ui, "Trash", "Deleted collections, requests and environments: restore them") {
+            ui::trash::open(st);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let icon = if st.settings.two_pane {

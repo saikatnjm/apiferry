@@ -49,6 +49,10 @@ Everything is where you expect it: the sidebar with Collections, Environments an
 Params / Authorization / Headers / Body / Scripts, and the response viewer. The
 [keyboard shortcuts](shortcuts.md) are the same.
 
+A raw JSON body is checked as you type: if it's broken, such as a trailing comma after the last
+field, a line above the editor says what is wrong and where ("trailing comma (line 4, column
+1)"). `{{variables}}` count as values, with or without quotes. The request still sends as it is.
+
 ## What carries over
 
 | From Postman | In Apiferry |

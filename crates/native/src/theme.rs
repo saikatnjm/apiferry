@@ -12,6 +12,8 @@ pub enum ThemeKind {
     Dark,
     Light,
     Ferrous,
+    /// Follow the OS light/dark preference.
+    System,
 }
 
 impl ThemeKind {
@@ -20,6 +22,7 @@ impl ThemeKind {
             ThemeKind::Dark => "Dark",
             ThemeKind::Light => "Light",
             ThemeKind::Ferrous => "Ferrous",
+            ThemeKind::System => "System",
         }
     }
 }
@@ -209,16 +212,29 @@ pub fn add_emoji(ctx: &egui::Context) {
     ctx.add_font(FontInsert::new("NotoEmoji-Regular", data, families));
 }
 
+/// Palette index for a choice; System asks the OS (dark when it can't tell).
+fn index(ctx: &egui::Context, kind: ThemeKind) -> u8 {
+    match kind {
+        ThemeKind::Dark => 0,
+        ThemeKind::Light => 1,
+        ThemeKind::Ferrous => 2,
+        ThemeKind::System => u8::from(ctx.system_theme() == Some(egui::Theme::Light)),
+    }
+}
+
+/// Call every frame: re-applies the theme when System is chosen and the OS flipped, or when the
+/// setting changed behind our back. One atomic read when nothing changed.
+pub fn sync(ctx: &egui::Context, kind: ThemeKind) {
+    if index(ctx, kind) != CURRENT.load(Ordering::Relaxed) {
+        apply(ctx, kind);
+    }
+}
+
 pub fn apply(ctx: &egui::Context, kind: ThemeKind) {
-    CURRENT.store(
-        match kind {
-            ThemeKind::Dark => 0,
-            ThemeKind::Light => 1,
-            ThemeKind::Ferrous => 2,
-        },
-        Ordering::Relaxed,
-    );
+    CURRENT.store(index(ctx, kind), Ordering::Relaxed);
     let p = p();
+    // pin egui to our palette's side so an OS change can't swap in its stock style
+    ctx.set_theme(if p.dark { egui::Theme::Dark } else { egui::Theme::Light });
     let mut style = (*ctx.global_style()).clone();
     style.text_styles = [
         (TextStyle::Small, FontId::new(11.0, FontFamily::Proportional)),

@@ -323,6 +323,17 @@ pub struct WorkspaceDlg {
     pub add_role: Role,
     /// Some(None): personal; Some(Some(team)): into that team.
     pub move_to: Option<Option<String>>,
+    pub tab: WsTab,
+}
+
+/// The workspace settings tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WsTab {
+    #[default]
+    General,
+    People,
+    /// Move to another team, or delete.
+    Manage,
 }
 
 /// A team: add people, invite links, members and roles, its workspaces, rename, delete.
@@ -338,6 +349,19 @@ pub struct TeamDlg {
     pub invite_role: Role,
     /// The link just made (shown once).
     pub new_link: Option<String>,
+    pub tab: TeamTab,
+    /// Filter for the members list.
+    pub search: String,
+}
+
+/// The team page's tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TeamTab {
+    #[default]
+    Members,
+    Invite,
+    Workspaces,
+    Settings,
 }
 
 /// Your account: name, password, two-step sign-in, API tokens.
@@ -459,6 +483,7 @@ pub enum Then {
         user: String,
     },
     MakePersonal(String),
+    MoveToTeam(String, String),
     RevokeInvite {
         team: String,
         id: String,
@@ -503,6 +528,10 @@ pub struct Team {
     pub reset_pending: u32,
     /// The "not in a team yet" banner was shown this session (it isn't shown again once closed).
     pub waiting_told: bool,
+    /// The open workspace's team and its people (the avatars in the top bar).
+    pub crew: Option<(String, Load<Vec<Member>>)>,
+    /// When loading the crew failed (it is tried again after a while).
+    crew_failed: Option<std::time::Instant>,
 }
 
 /// What to fetch again after a live change.
@@ -573,6 +602,8 @@ impl Team {
                 }
             }
             Event::TeamsChanged { user_ids } => {
+                // someone joined or left a team of yours: the top bar fetches its people again
+                self.crew = None;
                 if user_ids.iter().any(|u| u == me) && matches!(self.dialog, Some(Dialog::Team(_) | Dialog::Workspace(_))) {
                     out.push(Refresh::Members);
                 }
@@ -1457,6 +1488,7 @@ pub fn workspace_dialog(st: &State, id: &str) -> Dialog {
         add_user: None,
         add_role: Role::Editor,
         move_to: None,
+        tab: WsTab::General,
     })
 }
 
@@ -1478,6 +1510,8 @@ pub fn team_dialog(st: &State, id: &str) -> Dialog {
         invites: vec![],
         invite_role: Role::Editor,
         new_link: None,
+        tab: TeamTab::Members,
+        search: String::new(),
     })
 }
 
@@ -1559,6 +1593,11 @@ pub fn load_team(st: &mut State, id: &str) {
     let tid = id.to_string();
     st.net
         .call::<Vec<Member>>(Method::Get, &format!("/teams/{tid}/members"), None, move |st, res| {
+            if let (Ok(list), Some((id, crew))) = (&res, st.team.crew.as_mut()) {
+                if *id == tid {
+                    *crew = Load::Ready(list.clone());
+                }
+            }
             if let Some(t) = team_dlg(st, &tid) {
                 t.members = Load::from(res);
             }
@@ -1572,6 +1611,36 @@ pub fn load_team(st: &mut State, id: &str) {
                 }
             });
     }
+}
+
+/// The open workspace's team people, for the top bar: fetched once per team (and again after a
+/// change to its members). Personal workspaces and "This computer" have none.
+pub fn ensure_crew(st: &mut State) {
+    let tid = st.workspace().and_then(|w| w.team_id.clone());
+    let Some(tid) = tid else {
+        st.team.crew = None;
+        return;
+    };
+    if let Some((id, load)) = st.team.crew.as_ref() {
+        let retry = matches!(load, Load::Failed(_))
+            && st
+                .team
+                .crew_failed
+                .is_some_and(|t| t.elapsed() >= std::time::Duration::from_secs(30));
+        if *id == tid && !retry {
+            return;
+        }
+    }
+    st.team.crew = Some((tid.clone(), Load::Loading));
+    st.net
+        .call::<Vec<Member>>(Method::Get, &format!("/teams/{tid}/members"), None, move |st, res| {
+            if let Some((id, crew)) = st.team.crew.as_mut() {
+                if *id == tid {
+                    *crew = Load::from(res);
+                    st.team.crew_failed = matches!(crew, Load::Failed(_)).then(std::time::Instant::now);
+                }
+            }
+        });
 }
 
 /// Add someone to a team by email.
@@ -2139,6 +2208,7 @@ pub fn confirmed(st: &mut State, then: Then) {
                 Box::new(move |st| load_workspace_members(st, &w2)),
             )
         }
+        Then::MoveToTeam(id, t) => update_workspace(st, &id, json!({ "team_id": t }), "Moved: the team can see it now"),
         Then::MakePersonal(id) => update_workspace(st, &id, json!({ "team_id": null }), "This workspace is now personal"),
         Then::RevokeInvite { team, id } => del(
             st,

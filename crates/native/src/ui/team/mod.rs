@@ -30,6 +30,8 @@ pub enum Act {
     NewTeam,
     WorkspaceSettings(String),
     TeamSettings(String),
+    /// The team page, on its Invite tab.
+    TeamInvite(String),
     Account,
     /// Server admin (people, password resets, server switches).
     Admin,
@@ -54,6 +56,13 @@ pub fn run(st: &mut State, a: Act) {
         Act::NewTeam => Dialog::NewTeam(String::new()),
         Act::WorkspaceSettings(id) => workspace_dialog(st, &id),
         Act::TeamSettings(id) => team_dialog(st, &id),
+        Act::TeamInvite(id) => {
+            let mut d = team_dialog(st, &id);
+            if let Dialog::Team(t) = &mut d {
+                t.tab = TeamTab::Invite;
+            }
+            d
+        }
         Act::Account => Dialog::Account(AccountDlg {
             name: st.me.as_ref().map(|m| m.user.name.clone()).unwrap_or_default(),
             ..Default::default()

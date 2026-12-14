@@ -174,11 +174,7 @@ pub fn title_actions(st: &mut State, key: u64, act: TitleAct) {
 
 /// `{{variable}}` lookups for editors.
 pub fn var_state(vars: &Vars) -> impl Fn(&str) -> VarState + '_ {
-    move |name: &str| match vars.peek(name) {
-        Some(v) => VarState::Defined(v.to_string()),
-        None if vars.has(name) => VarState::Defined("(made up at send time)".into()),
-        None => VarState::Undefined,
-    }
+    move |name: &str| vars.lookup(name).map_or(VarState::Undefined, VarState::Defined)
 }
 
 /// What the URL row asked for.

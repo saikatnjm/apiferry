@@ -170,9 +170,12 @@ the last message, its time and how many you haven't read. **Search chats** filte
   where the messages you hadn't read start.
 - A new message from someone else plays a short sound, also while Apiferry is minimized, but
   not for the chat you are reading. The unread count shows in the window title, such as
-  "(3) Apiferry", and on the dock icon on Ubuntu and other GNOME or KDE desktops. In the
-  background, the taskbar button also flashes. **Settings → Notifications** turns each of these
-  off, or limits the sound to direct messages and @mentions.
+  "(3) Apiferry", as a red badge on the taskbar button on Windows, and on the dock icon on
+  Ubuntu and other GNOME or KDE desktops. In the background, the taskbar button also flashes.
+  **Settings → Notifications** picks the sound (Chime, Ding, Pop, Triple or Knock) and its
+  volume, turns each of these off, or limits the sound to direct messages and @mentions.
+- The team's people show at the top right (hover for the list, click for the team); team
+  admins also get an **Invite** button there.
 - **Enter** sends, **Shift+Enter** starts a new line. Type `@` and a name to mention someone:
   they see the message highlighted, and a banner under the bell. The smiley button adds emoji.
 - **Attach** (the paperclip) adds:
@@ -186,6 +189,13 @@ the last message, its time and how many you haven't read. **Search chats** filte
 - Edit or delete your own messages (hover a message). Admins can delete any message in a
   channel. Deleting a message deletes its file or snippet too.
 - Viewers can chat too. A card can point to a request in any workspace both sides can open.
+- **Search** (the magnifier at the top right, or **Ctrl+F** in a chat) finds messages by their
+  text, or by the name on a shared card. **This chat** searches the open conversation; **All
+  chats** searches every channel and direct message you can read. Type at least 2 characters;
+  the newest 50 matches show. Click one to jump to the message, with the messages around it.
+- **Pin** a message to keep it at hand (hover it → **Pin**). Anyone who can read the chat can
+  pin or unpin, up to 50 per chat. **📌** at the top shows how many are pinned and opens the
+  list; click one to jump to it. Deleting a message removes its pin too.
 
 ### Text snippets
 
@@ -201,7 +211,9 @@ to them, so they can get a place of their own in the app later.
 
 Chat loads only when you open it and keeps at most 200 messages of the open channel in memory;
 scroll up to load older ones. Nothing polls: messages arrive over the same live connection
-as everything else. Chat needs a team server; "This computer" has nobody to talk to.
+as everything else. Files, pictures and snippets download only when you click them. Chat needs
+a team server; "This computer" has nobody to talk to. Search and pins need the team server from
+the same release as the app; with an older server their buttons are hidden until it's updated.
 
 ## Only on this device
 

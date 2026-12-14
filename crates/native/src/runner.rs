@@ -70,6 +70,8 @@ pub struct Plan {
     pub collection: Vec<KV>,
     /// The workspace's globals.
     pub globals: Vec<KV>,
+    /// The local vault (`{{vault:name}}`, pm.vault).
+    pub vault: Vec<KV>,
 }
 
 /// The outcome of one request in a run.
@@ -417,6 +419,7 @@ pub fn plan(st: &State, r: &Runner) -> Result<Plan, String> {
         env,
         collection: st.collection(&r.collection).map(|c| c.variables.clone()).unwrap_or_default(),
         globals: st.globals().to_vec(),
+        vault: st.vault.clone(),
     })
 }
 
@@ -491,6 +494,7 @@ struct Scopes {
     has_env: bool,
     collection: Vec<KV>,
     globals: Vec<KV>,
+    vault: Vec<KV>,
 }
 
 impl Scopes {
@@ -500,6 +504,7 @@ impl Scopes {
         for g in self.globals.iter().filter(|g| g.enabled && !g.key.is_empty()) {
             v.set_default(&g.key, &g.value);
         }
+        v.set_vault(&self.vault);
         for (k, val) in data {
             v.set(k, val);
         }
@@ -514,6 +519,7 @@ impl Scopes {
         self.env = std::mem::take(&mut o.environment);
         self.collection = std::mem::take(&mut o.collection_vars);
         self.globals = std::mem::take(&mut o.globals);
+        self.vault = std::mem::take(&mut o.vault);
     }
 }
 
@@ -542,6 +548,7 @@ pub fn run_plan(
         env: plan.env.unwrap_or_default(),
         collection: plan.collection,
         globals: plan.globals,
+        vault: plan.vault,
     };
     let empty = Row::new();
     let mut count = 0usize;
@@ -626,6 +633,7 @@ fn script_input(phase: Phase, scripts: Vec<(String, String)>, req: &SendRequest,
         environment: sc.env.clone(),
         collection_vars: sc.collection.clone(),
         globals: sc.globals.clone(),
+        vault: sc.vault.clone(),
         iteration_data: Some(Value::Object(
             cx.data.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect(),
         )),

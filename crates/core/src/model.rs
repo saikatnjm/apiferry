@@ -583,6 +583,9 @@ pub enum Event {
         read_by: String,
         #[serde(default, skip_serializing_if = "zero_i64")]
         read_to: i64,
+        /// A message pinned (its id) or unpinned (minus its id).
+        #[serde(default, skip_serializing_if = "zero_i64")]
+        pinned: i64,
     },
 }
 

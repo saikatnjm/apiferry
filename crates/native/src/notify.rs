@@ -30,6 +30,69 @@ pub struct NotifyCfg {
     pub badge: bool,
     /// Flash the taskbar button when the window is in the background.
     pub flash: bool,
+    /// Which sound plays.
+    pub tone: Tone,
+    /// How loud it is, 0 to 100.
+    pub volume: u8,
+}
+
+/// The sounds to choose from (Settings → Notifications), all made in code: no sound files.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Tone {
+    /// Two bright notes going up.
+    Chime,
+    /// One bell note.
+    Ding,
+    /// A quick bubble.
+    Pop,
+    /// Three notes going up (the default).
+    #[default]
+    Triple,
+    /// Two soft knocks.
+    Knock,
+}
+
+impl Tone {
+    pub const ALL: [Tone; 5] = [Tone::Triple, Tone::Chime, Tone::Ding, Tone::Pop, Tone::Knock];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tone::Chime => "Chime",
+            Tone::Ding => "Ding",
+            Tone::Pop => "Pop",
+            Tone::Triple => "Triple",
+            Tone::Knock => "Knock",
+        }
+    }
+
+    /// Length in seconds, and the sample at time `t`.
+    fn shape(self) -> (f32, fn(f32) -> f32) {
+        match self {
+            Tone::Chime => (0.42, |t| note(880.0, 0.0, 9.0, t) * 0.8 + note(1318.5, 0.11, 9.0, t)),
+            // a bell: the strike plus its off-key overtone
+            Tone::Ding => (0.7, |t| note(1568.0, 0.0, 5.5, t) * 0.85 + note(1568.0 * 2.76, 0.0, 9.0, t) * 0.25),
+            // a short whistle sliding down
+            Tone::Pop => (0.12, |t| {
+                let f = 900.0 - 4500.0 * t;
+                (std::f32::consts::TAU * f * t).sin() * (t / 0.003).min(1.0) * (-t * 30.0).exp()
+            }),
+            Tone::Triple => (0.5, |t| {
+                note(1046.5, 0.0, 14.0, t) * 0.8 + note(1318.5, 0.08, 14.0, t) * 0.8 + note(1568.0, 0.16, 9.0, t)
+            }),
+            Tone::Knock => (0.3, |t| note(196.0, 0.0, 28.0, t) + note(196.0, 0.13, 28.0, t)),
+        }
+    }
+}
+
+/// One note from `start`: a quick attack, then a decay at `fade` per second.
+fn note(freq: f32, start: f32, fade: f32, t: f32) -> f32 {
+    let t = t - start;
+    if t < 0.0 {
+        return 0.0;
+    }
+    let w = std::f32::consts::TAU * freq * t;
+    (t / 0.004).min(1.0) * (-t * fade).exp() * (w.sin() * 0.8 + (2.0 * w).sin() * 0.2)
 }
 
 impl NotifyCfg {
@@ -38,6 +101,8 @@ impl NotifyCfg {
         only_direct: false,
         badge: true,
         flash: true,
+        tone: Tone::Triple,
+        volume: 80,
     };
 }
 
@@ -90,30 +155,42 @@ pub fn arrived(ev: &Event) {
     else {
         return;
     };
-    let mut s = shared();
-    if m.edited_at != 0 || s.me.is_empty() || m.user_id == s.me {
-        return;
-    }
-    // the chat you are looking at needs nothing
-    if s.focused && s.open_channel == *channel_id {
-        return;
-    }
-    if !s.focused && s.cfg.badge {
-        s.extra += 1;
-        let n = s.counted + s.extra;
-        set_badge(&mut s, n);
-    }
-    if s.cfg.only_direct && to.is_empty() && !m.mentions.contains(&s.me) {
-        return;
-    }
-    if s.cfg.sound {
-        let now = Instant::now();
-        if s.last_sound.is_none_or(|t| now - t > Duration::from_secs(2)) {
-            s.last_sound = Some(now);
-            play();
+    // decided under the lock; the badge and sound run after it, so the screen never waits on them
+    let (badge_to, sound) = {
+        let mut s = shared();
+        if m.edited_at != 0 || s.me.is_empty() || m.user_id == s.me {
+            return;
         }
+        // the chat you are looking at needs nothing
+        if s.focused && s.open_channel == *channel_id {
+            return;
+        }
+        let mut badge_to = None;
+        if !s.focused && s.cfg.badge {
+            s.extra += 1;
+            let n = s.counted + s.extra;
+            s.badged = Some(n);
+            badge_to = Some(n);
+        }
+        let mut sound = None;
+        if !(s.cfg.only_direct && to.is_empty() && !m.mentions.contains(&s.me)) {
+            if s.cfg.sound && step(s.cfg.volume) > 0 {
+                let now = Instant::now();
+                if s.last_sound.is_none_or(|t| now - t > Duration::from_secs(2)) {
+                    s.last_sound = Some(now);
+                    sound = Some((s.cfg.tone, s.cfg.volume));
+                }
+            }
+            s.flash = s.cfg.flash && !s.focused;
+        }
+        (badge_to, sound)
+    };
+    if let Some(n) = badge_to {
+        badge(n);
     }
-    s.flash = s.cfg.flash && !s.focused;
+    if let Some((tone, volume)) = sound {
+        play(tone, volume);
+    }
 }
 
 /// Every frame: tell the network thread what's on screen, and show the unread count.
@@ -144,14 +221,11 @@ pub fn tick(ctx: &egui::Context, st: &State) {
     s.counted = total;
     s.extra = 0;
     if s.badged != Some(total) {
-        set_badge(&mut s, total);
+        s.badged = Some(total);
+        drop(s);
+        badge(total);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title(total)));
     }
-}
-
-fn set_badge(s: &mut Shared, n: i64) {
-    s.badged = Some(n);
-    badge(n);
 }
 
 /// Unread messages in all workspaces of this connection.
@@ -167,15 +241,65 @@ fn title(n: i64) -> String {
     }
 }
 
-/// The message sound (Settings → Notifications → Play a test sound, and new messages).
-#[cfg(windows)]
-pub fn play() {
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn MessageBeep(kind: u32) -> i32;
+/// A sound as a WAV (22 kHz, 16-bit, 5 to 30 KB), made here so no sound file ships with the app
+/// and it sounds the same on every system (the systems' own "message" sounds were too quiet).
+pub fn sound(tone: Tone, volume: u8) -> Vec<u8> {
+    const RATE: u32 = 22_050;
+    let gain = f32::from(volume.min(100)) / 100.0 * 0.9;
+    let (len, shape) = tone.shape();
+    let samples = (RATE as f32 * len) as u32;
+    let data = samples * 2;
+    let mut out = Vec::with_capacity(44 + data as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&1u16.to_le_bytes()); // mono
+    out.extend_from_slice(&RATE.to_le_bytes());
+    out.extend_from_slice(&(RATE * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    for i in 0..samples {
+        let t = i as f32 / RATE as f32;
+        // fade the last 20 ms so it never ends with a click
+        let tail = ((len - t) / 0.02).min(1.0);
+        let v = (shape(t) * tail * gain).clamp(-1.0, 1.0);
+        out.extend_from_slice(&((v * f32::from(i16::MAX)) as i16).to_le_bytes());
     }
-    // MB_ICONASTERISK: the "Notification" sound of the Windows sound scheme
-    unsafe { MessageBeep(0x40) };
+    out
+}
+
+/// The sound at this volume, rounded to steps of 10 (each made once and kept, so a slider drag
+/// can't pile them up: at most 55 small buffers).
+fn sound_for(tone: Tone, volume: u8) -> &'static [u8] {
+    static MADE: Mutex<Vec<(Tone, u8, &'static [u8])>> = Mutex::new(Vec::new());
+    let v = step(volume);
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((.., w)) = made.iter().find(|(t, k, _)| *t == tone && *k == v) {
+        return w;
+    }
+    let w: &'static [u8] = Box::leak(sound(tone, v).into_boxed_slice());
+    made.push((tone, v, w));
+    w
+}
+
+fn step(volume: u8) -> u8 {
+    (volume.min(100) + 5) / 10 * 10
+}
+
+/// Play the chosen sound (new messages, and trying one in Settings → Notifications).
+#[cfg(windows)]
+pub fn play(tone: Tone, volume: u8) {
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn PlaySoundW(sound: *const u8, module: isize, flags: u32) -> i32;
+    }
+    let wav = sound_for(tone, volume);
+    // SND_MEMORY | SND_ASYNC | SND_NODEFAULT: from memory (kept for the app's life), not waiting
+    unsafe { PlaySoundW(wav.as_ptr(), 0, 0x4 | 0x1 | 0x2) };
 }
 
 /// Run a helper without waiting for it (a thread reaps it, so no zombie is left behind).
@@ -197,21 +321,159 @@ fn run(cmd: &str, args: &[&str]) -> bool {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub fn play() {
-    run("afplay", &["/System/Library/Sounds/Glass.aiff"]);
+/// The sound as a file for the system's player (written once per sound and volume step).
+#[cfg(not(windows))]
+fn sound_file(tone: Tone, volume: u8) -> Option<String> {
+    let wav = sound_for(tone, volume);
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let path = dir.join(format!(
+        "apiferry-{}-{}-{}.wav",
+        tone.name().to_lowercase(),
+        step(volume),
+        wav.len()
+    ));
+    // a whole file or none: written beside it, then renamed into place
+    if std::fs::metadata(&path).map_or(true, |m| m.len() != wav.len() as u64) {
+        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::write(&tmp, wav).ok()?;
+        std::fs::rename(&tmp, &path).ok()?;
+    }
+    path.to_str().map(str::to_string)
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
-pub fn play() {
-    // the theme's message sound; paplay with the freedesktop file where canberra isn't there
-    if !run("canberra-gtk-play", &["-i", "message-new-instant"]) {
-        run("paplay", &["/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"]);
+#[cfg(target_os = "macos")]
+pub fn play(tone: Tone, volume: u8) {
+    if let Some(f) = sound_file(tone, volume) {
+        run("afplay", &[&f]);
     }
 }
 
-#[cfg(not(all(unix, not(target_os = "macos"))))]
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn play(tone: Tone, volume: u8) {
+    let Some(f) = sound_file(tone, volume) else { return };
+    // PulseAudio / PipeWire, then plain ALSA
+    let _ = run("paplay", &[&f]) || run("pw-play", &[&f]) || run("aplay", &["-q", &f]);
+}
+
+#[cfg(target_os = "macos")]
 fn badge(_n: i64) {}
+
+/// The count on the taskbar button: a small red badge with the number, laid over the app's
+/// icon (ITaskbarList3::SetOverlayIcon, as chat apps do). The window title shows it too.
+#[cfg(windows)]
+fn badge(n: i64) {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct Guid(u32, u16, u16, [u8; 8]);
+    #[link(name = "ole32")]
+    unsafe extern "system" {
+        fn CoInitializeEx(reserved: *const c_void, coinit: u32) -> i32;
+        fn CoCreateInstance(clsid: *const Guid, outer: *mut c_void, ctx: u32, iid: *const Guid, out: *mut *mut c_void) -> i32;
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn CreateIcon(inst: isize, w: i32, h: i32, planes: u8, bits: u8, and: *const u8, xor: *const u8) -> isize;
+        fn DestroyIcon(icon: isize) -> i32;
+    }
+    let hwnd = HWND.load(std::sync::atomic::Ordering::Relaxed);
+    if hwnd == 0 {
+        return;
+    }
+    const CLSID_TASKBAR_LIST: Guid = Guid(0x56FDF344, 0xFD6D, 0x11d0, [0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90]);
+    const IID_ITASKBAR_LIST3: Guid = Guid(0xEA1AFB91, 0x9E28, 0x4B86, [0x90, 0xE9, 0x9E, 0x9F, 0x8A, 0x5E, 0xEF, 0xAF]);
+    unsafe {
+        // any thread: the taskbar object lives in this process and talks to the shell itself
+        CoInitializeEx(std::ptr::null(), 0x2); // COINIT_APARTMENTTHREADED (already set is fine)
+        let mut obj: *mut c_void = std::ptr::null_mut();
+        if CoCreateInstance(&CLSID_TASKBAR_LIST, std::ptr::null_mut(), 1, &IID_ITASKBAR_LIST3, &mut obj) < 0 || obj.is_null() {
+            return;
+        }
+        // the interface's functions, by their place in its table (IUnknown 0-2, HrInit 3, SetOverlayIcon 18)
+        let vtbl = *(obj as *const *const usize);
+        let release: extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(*vtbl.add(2));
+        let init: extern "system" fn(*mut c_void) -> i32 = std::mem::transmute(*vtbl.add(3));
+        let overlay: extern "system" fn(*mut c_void, isize, isize, *const u16) -> i32 = std::mem::transmute(*vtbl.add(18));
+        if init(obj) >= 0 {
+            if n > 0 {
+                let and = [0u8; 16 * 16 / 8];
+                let icon = CreateIcon(0, 16, 16, 1, 32, and.as_ptr(), badge_pixels(n).as_ptr());
+                let text: Vec<u16> = format!("{n} unread").encode_utf16().chain([0]).collect();
+                overlay(obj, hwnd, icon, text.as_ptr());
+                if icon != 0 {
+                    DestroyIcon(icon);
+                }
+            } else {
+                overlay(obj, hwnd, 0, std::ptr::null());
+            }
+        }
+        release(obj);
+    }
+}
+
+/// The window the taskbar badge belongs to (set on the first frame).
+#[cfg(windows)]
+static HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// Remember the app window, for the taskbar badge (Windows).
+#[cfg(windows)]
+pub fn attach(frame: &eframe::Frame) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if HWND.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+        return;
+    }
+    if let Ok(h) = frame.window_handle() {
+        if let RawWindowHandle::Win32(w) = h.as_raw() {
+            HWND.store(w.hwnd.get(), std::sync::atomic::Ordering::Relaxed);
+            // the count may already be waiting: show it now that there is a window
+            let waiting = shared().badged;
+            if let Some(n) = waiting {
+                badge(n);
+            }
+        }
+    }
+}
+
+/// The 16×16 badge (BGRA rows, top first): a red disc with the count in white ("9+" above 9).
+#[cfg(any(windows, test))]
+fn badge_pixels(n: i64) -> Vec<u8> {
+    // 3×5 digits, drawn twice as big
+    const FONT: [[u8; 5]; 11] = [
+        [7, 5, 5, 5, 7],
+        [2, 6, 2, 2, 7],
+        [7, 1, 7, 4, 7],
+        [7, 1, 7, 1, 7],
+        [5, 5, 7, 1, 1],
+        [7, 4, 7, 1, 7],
+        [7, 4, 7, 5, 7],
+        [7, 1, 2, 2, 2],
+        [7, 5, 7, 5, 7],
+        [7, 5, 7, 1, 7],
+        [0, 2, 7, 2, 0], // +
+    ];
+    let glyphs: Vec<usize> = if n > 9 { vec![9, 10] } else { vec![n.clamp(0, 9) as usize] };
+    let width = glyphs.len() * 7 - 1;
+    let (x0, y0) = ((16 - width) / 2, 3);
+    let mut px = vec![0u8; 16 * 16 * 4];
+    for y in 0..16 {
+        for x in 0..16 {
+            let (dx, dy) = (x as f32 - 7.5, y as f32 - 7.5);
+            let a = (8.0 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+            let mut c = [0x4D, 0x48, 0xE5]; // #E5484D as B, G, R
+            if (y0..y0 + 10).contains(&y) && (x0..x0 + width).contains(&x) {
+                let (gx, gy) = ((x - x0) / 7, (y - y0) / 2);
+                let col = (x - x0) % 7;
+                if col < 6 && FONT[glyphs[gx]][gy] & (4 >> (col / 2)) != 0 {
+                    c = [0xFF, 0xFF, 0xFF];
+                }
+            }
+            let i = (y * 16 + x) * 4;
+            px[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], (a * 255.0) as u8]);
+        }
+    }
+    px
+}
 
 /// The count on the dock icon: the launcher-entry signal that the Ubuntu, Dash to Dock, Plank
 /// and KDE docks read. Other systems show the count in the window title only.
@@ -442,6 +704,37 @@ mod bus {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_sound_is_a_wav_and_follows_the_volume() {
+        let peak = |w: &[u8]| {
+            w[44..]
+                .chunks(2)
+                .map(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs())
+                .max()
+                .unwrap()
+        };
+        for tone in super::Tone::ALL {
+            let loud = super::sound(tone, 100);
+            assert_eq!(&loud[..4], b"RIFF");
+            assert_eq!(&loud[8..16], b"WAVEfmt ");
+            assert_eq!(loud.len() - 44, u32::from_le_bytes(loud[40..44].try_into().unwrap()) as usize);
+            assert!(peak(&loud) > 12_000, "{tone:?} is loud enough to notice");
+            assert!(peak(&super::sound(tone, 30)) < peak(&loud));
+            assert_eq!(peak(&super::sound(tone, 0)), 0);
+            assert!(loud.len() < 40_000, "{tone:?} stays small");
+        }
+    }
+
+    #[test]
+    fn the_badge_has_a_number_on_a_disc() {
+        let px = super::badge_pixels(3);
+        assert_eq!(px.len(), 16 * 16 * 4);
+        let white = px.chunks(4).filter(|p| p[..3] == [0xFF, 0xFF, 0xFF] && p[3] > 0).count();
+        assert!(white > 10, "the digit is drawn");
+        assert_eq!(px[3], 0, "corners stay clear");
+        assert!(super::badge_pixels(42).chunks(4).filter(|p| p[0] == 0xFF).count() > white);
+    }
+
     #[test]
     fn the_title_carries_the_count() {
         assert_eq!(super::title(0), "Apiferry");
