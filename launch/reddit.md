@@ -12,20 +12,20 @@ Reply to every comment. Say it is your own project in the post itself (all draft
 
 **Flair:** `🛠️ project` (check the current flair list; it has been called "project" or "Project" before)
 
-**Title:** `Apiferry: a Postman-style API client in Rust + egui (one process, ~80 MB idle), with a self-hosted team server`
+**Title:** `Apiferry: a Postman-style API client in Rust + egui (one process, ~79 MB idle), with a self-hosted team server`
 
 **Body:**
 
 Hi r/rust. I'm the author of Apiferry, an open-source (MIT) API client. I'm sharing it here because most of it is Rust, and I'd like feedback from people who know the ecosystem.
 
-- **Desktop app:** egui, no WebView, one process. 18 MB program, 0.24 s to a window, 80 MB idle (PSS, whole process tree), 0.0% CPU when untouched. Measured on an i5-7400 with 8 GB on Linux, median of 3 runs. Windows and macOS are not measured yet.
+- **Desktop app:** egui, no WebView, one process. 18 MB program, a window in about 0.1 to 0.24 s, 79 MB idle (PSS, whole process tree), 0.0% CPU when untouched. Measured on an i5-7400 with 8 GB on Linux, median of 3 runs. Windows and macOS are not measured yet.
 - **Server:** axum + SQLite, one binary, about 9 MB idle. Live sync over WebSocket.
 - **Web app:** Leptos compiled to WASM, 585 KB with Brotli. CI fails a PR that goes over 600 KB.
 - **Shared `core` crate** for the data model, importers, auth and the HTTP engine. `pm.*` scripts run on QuickJS via rquickjs.
 
 Size work I wrote up in docs/native-ui.md, including what I did *not* do: `panic = "abort"` (would lose unsaved work on a panic), system fonts (costs memory), UPX. One win was un-monomorphizing a generic `Net::call` that had ~1,200 copies, which saved ~0.5 MB.
 
-Honest bits: it's young, one main developer, and Postman does a lot more. Some of the newest features are in the next release, not the current one.
+Honest bits: it's young, one main developer, and Postman does a lot more.
 
 Things I'd love opinions on: egui patterns for large editors and long lists, and whether my benchmark method is fair.
 
@@ -49,12 +49,12 @@ Hi r/selfhosted. I made Apiferry, a free, open-source (MIT) API client. The part
   `docker run -d --name apiferry --restart unless-stopped -p 8080:8080 -v apiferry-data:/data ghcr.io/saikatnjm/apiferry`
 - No account with us, no telemetry service, no seat limits. Teams, workspaces, roles, invite links, version history, comments, audit log, and a built-in chat.
 - Sign-in: passwords (argon2), SSO (Google, Microsoft, Okta...), LDAP / AD, two-step codes.
-- Works behind Cloudflare Tunnel, Caddy or a VPN. The next release switches automatically between your office LAN address and the public one.
+- Works behind Cloudflare Tunnel, Caddy or a VPN. It switches automatically between your office LAN address and the public one.
 - Backups: a Git backup option that leaves secrets empty unless you tick a box. Vault secrets never leave a user's own computer.
 
 It talks to a desktop app (Windows, macOS, Linux) that looks like Postman. Alone, you can skip the server entirely.
 
-Honest bits: it's young, mostly one developer, and the desktop downloads and Docker image come with the next release. Keep port 8080 closed on your router and use HTTPS for any public address.
+Honest bits: it's young and mostly one developer. Keep port 8080 closed on your router and use HTTPS for any public address.
 
 Repo: https://github.com/saikatnjm/apiferry
 Self-hosting guide: https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md
@@ -69,7 +69,7 @@ r/webdev is the better fit. r/programming is strict about project posts and usua
 
 **Flair (r/webdev):** `Showoff Saturday` if the sub restricts project posts to that day (it often does; check). Otherwise follow the current rules.
 
-**Title:** `Showoff Saturday: I built a Postman alternative that opens in 0.24s and idles at 80 MB`
+**Title:** `Showoff Saturday: I built a Postman alternative that opens in under a quarter of a second and idles at 79 MB`
 (Use "Showoff Saturday" in the title only if the rules ask for it.)
 
 **Body:**
@@ -78,10 +78,10 @@ I got tired of waiting for Postman to open and watching it sit on hundreds of MB
 
 On one old Linux PC (i5-7400, 8 GB), measured three times each:
 
-| | Apiferry 0.2.11 | Postman 11.71.7 |
+| | Apiferry 0.2.12 | Postman 11.71.7 |
 |---|---|---|
-| Idle memory | 80 MB | 599 MB |
-| Time to ready | 0.24 s | 9.3 s |
+| Idle memory | 79 MB | 599 MB |
+| Time to ready | 0.10 s | 9.3 s |
 | Installed size | 18 MB | 653 MB |
 
 It's native Rust with no embedded browser. It imports Postman collections (v2.1) and environments, runs your `pm.*` scripts, and handles HTTP, GraphQL, WebSocket, gRPC, MQTT and SSE. For teams there is an optional self-hosted server with live sync, so you don't need anyone's cloud.

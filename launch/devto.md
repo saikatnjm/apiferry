@@ -24,7 +24,7 @@ Sharing API collections with a team usually means one thing: everyone makes an a
 
 Here is another way. In about five minutes you can run your own team server, and everybody on your team uses it with a desktop app that feels a lot like Postman. It is called [Apiferry](https://github.com/saikatnjm/apiferry). It is free, MIT licensed and written in Rust. I am the author, and it is a young project with one main developer, so I will tell you plainly what works and what does not.
 
-(I wrote a longer story about why I built it: [A free, self-hosted Postman alternative in Rust that idles at 80 MB]({{HASHNODE_URL}}))
+(I wrote a longer story about why I built it: [A free, self-hosted Postman alternative in Rust that idles at 79 MB]({{HASHNODE_URL}}))
 
 ## What you will have at the end
 
@@ -78,8 +78,6 @@ irm https://saikatnjm.github.io/apiferry/app.ps1 | iex             # Windows
 
 Open **Apiferry**, choose to connect to a team server, and paste the address (or an invite link). Working alone? Pick **This computer** instead. That runs a small server inside the app, and nothing leaves your PC.
 
-> Heads up: the native desktop downloads and the Docker image come with the next release. Until then you can build from source. See `docs/install.md` in the repo.
-
 ## Step 4: Bring your collections from Postman (1 minute)
 
 In Postman:
@@ -104,7 +102,7 @@ From then on:
 
 ## Two things teams ask about
 
-**"Our server is in the office. How do people work from home?"** Put a tunnel in front of it (Cloudflare Tunnel, Caddy or a VPN) and use HTTPS for the public address. The next release makes the app pick the right route by itself: the direct office route when you are in the office, the public address when you are not. Until then, you sign in with the address that suits where you are.
+**"Our server is in the office. How do people work from home?"** Put a tunnel in front of it (Cloudflare Tunnel, Caddy or a VPN) and use HTTPS for the public address. Since version 0.2.12 the app picks the right route by itself: the direct office route when you are in the office, the public address when you are not.
 
 **"Where do secrets go?"** Tokens and passwords you keep in the Vault stay on your own computer. They are never sent to the server, shared with the team or exported. Backups leave secrets empty unless you tick the option to include them.
 
@@ -112,10 +110,10 @@ From then on:
 
 I measured it, because "lightweight" is cheap to say. On one old PC (Intel i5-7400, 8 GB, Ubuntu), with the whole process tree counted after 30 seconds idle:
 
-| | Apiferry 0.2.11 | Postman 11.71.7 |
+| | Apiferry 0.2.12 | Postman 11.71.7 |
 |---|---|---|
-| Memory at idle | 80 MB | 599 MB |
-| Time until ready | 0.24 s | 9.3 s |
+| Memory at idle | 79 MB | 599 MB |
+| Time until ready | 0.10 s | 9.3 s |
 | Installed size | 18 MB | 653 MB |
 
 Windows and macOS are not measured yet, and Apiferry has fewer features than Postman, which is part of why it is small. The [benchmarks page](https://saikatnjm.github.io/apiferry/benchmarks.html) has every number, the method and the scripts, so you can repeat it.

@@ -22,7 +22,7 @@ Why I did it:
 • I wanted to share requests with colleagues through a server we own
 
 What I measured, on one old PC (i5-7400, 8 GB, Ubuntu), median of 3 runs:
-• Apiferry 0.2.11: 80 MB idle, ready in 0.24 s
+• Apiferry 0.2.12: 79 MB idle, ready in about a tenth to a quarter of a second
 • Postman 11.71.7: 599 MB idle, ready in 9.3 s
 • Insomnia 13.5.0: 755 MB idle
 
@@ -51,7 +51,7 @@ Full write-up: {{HASHNODE_URL}}
 
 I built an open-source Postman alternative in Rust.
 
-80 MB idle instead of 599 MB. Opens in a quarter of a second. Optional self-hosted team server, no account and no seat limits.
+79 MB idle instead of 599 MB. Opens in under a quarter of a second. Optional self-hosted team server, no account and no seat limits.
 
 It's my own project, it's young, and I'd love feedback from anyone who sends API requests all day.
 

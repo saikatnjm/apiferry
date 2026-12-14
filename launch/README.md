@@ -12,7 +12,7 @@ Everything here is a draft. Nothing is posted, published or sent. You do that yo
 | `linkedin.md` | LinkedIn | Two post versions and a first comment |
 | `influencer-outreach.md` | Email / DM | Three templates and a checklist |
 
-Every number in these drafts comes from `site/assets/data.js` (Apiferry 0.2.11, Postman 11.71.7, Insomnia 13.5.0, Yaak 2026.9.1; one Intel i5-7400 PC on Linux). If the benchmarks change, update the drafts.
+Every number in these drafts comes from `site/assets/data.js` (Apiferry 0.2.12, Postman 11.71.7, Insomnia 13.5.0, Yaak 2026.9.1; one Intel i5-7400 PC on Linux). If the benchmarks change, update the drafts.
 
 ## How to use these files
 
@@ -31,7 +31,7 @@ They show only measured numbers (idle memory, with versions). Add one or two rea
 
 ## Are all the latest features in the drafts?
 
-Yes, as of the 0.2.11 code and the site's feature pages: team chat (files, snippets, read ticks, notifications), chat search and pins and the automatic office-network routing (marked "next release"), Vault, find and replace, trash with restore, save-values-from-response, the response viewer, team management and invite links, Git backup, password reset by one-time code, import from a link and Swagger re-sync, mock servers, monitors, published docs, and the MCP server. The Hashnode article has a "More in the app" list. If you add a feature before launch, add one line there.
+Yes, as of the 0.2.12 release and the site's feature pages: team chat (files, snippets, read ticks, notifications), chat search (Ctrl+F) and pins and the automatic office-network routing (all released in 0.2.12), Vault, find and replace, trash with restore, save-values-from-response, the response viewer, team management and invite links, Git backup, password reset by one-time code, import from a link and Swagger re-sync, mock servers, monitors, published docs, and the MCP server. The Hashnode article has a "More in the app" list. If you add a feature before launch, add one line there.
 
 ## About SEO and search volume
 
@@ -41,7 +41,7 @@ To check volume yourself, for free: Google Keyword Planner, Google Search Consol
 
 ## Before you post anything (pre-launch checklist)
 
-- [ ] **Cut the next release** with chat search, pins and office-network routing. The drafts say these are "in the next release"; if it is out by launch day, simplify those lines.
+- [x] Apiferry 0.2.12 (2026-12-14) is out with chat search, pins and office-network routing. If a newer release appears before you post, update the version and numbers in every draft and the images.
 - [ ] Desktop downloads and the Docker image work from the README one-liners. Test them on a clean machine (Linux, and ideally Windows and macOS). If the first install fails, the launch is wasted.
 - [ ] Re-run the benchmarks on the released build if the version number changed, and update `site/assets/data.js` and the drafts to match.
 - [ ] Screenshots ready: main window, a team workspace, chat, the benchmarks table. A short GIF (import a Postman collection and send a request) helps most.

@@ -6,7 +6,7 @@ Not published. Post it a day or two after Hashnode.
 
 | Medium field | Copy this |
 |---|---|
-| Title | `Keeping a desktop API client at 80 MB idle with Rust and egui` |
+| Title | `Keeping a desktop API client at 79 MB idle with Rust and egui` |
 | Subtitle | `No browser engine, one process, 0% CPU when idle. What I measured and what I cut.` |
 | Tags (max 5) | `Rust`, `Software Engineering`, `Performance`, `Open Source`, `Developer Tools` |
 | Image | `images/chart-memory-idle-1200x675.png` as the top image, `images/cover-hashnode-devto-1600x840.png` is also fine |
@@ -21,7 +21,7 @@ Not published. Post it a day or two after Hashnode.
 
 Most API clients ship a web browser. Postman and Insomnia are Electron apps, so each one carries its own Chromium and Node.js. When I measured them, an idle Postman used 599 MB across 7 processes. That made me wonder how small an API client could be if it did not carry a browser at all.
 
-The result is [Apiferry](https://github.com/saikatnjm/apiferry), an open-source (MIT) API client written in Rust. The desktop app is one 18 MB program that idles at 80 MB. I am its author, it has one main developer, and this post is the technical side: how it is built, what I measured, and what I tried and threw away. The story and the team-server angle are in the [main article on Hashnode]({{HASHNODE_URL}}).
+The result is [Apiferry](https://github.com/saikatnjm/apiferry), an open-source (MIT) API client written in Rust. The desktop app is one 18 MB program that idles at 79 MB. I am its author, it has one main developer, and this post is the technical side: how it is built, what I measured, and what I tried and threw away. The story and the team-server angle are in the [main article on Hashnode]({{HASHNODE_URL}}).
 
 ## The measurements first
 
@@ -31,11 +31,11 @@ One machine: Intel Core i5-7400 (4 cores, 2017), 8 GB RAM, Ubuntu with GNOME, SA
 - **Ready:** a window exists and the whole process tree is under 10% of one core, averaged over 1.5 s. Electron apps never go fully silent, so "settled" is the fair bar.
 - **Idle CPU:** CPU time of the whole tree over 15 s, window open, untouched.
 
-| | Apiferry 0.2.11 | Postman 11.71.7 | Insomnia 13.5.0 | Yaak 2026.9.1 |
+| | Apiferry 0.2.12 | Postman 11.71.7 | Insomnia 13.5.0 | Yaak 2026.9.1 |
 |---|---|---|---|---|
-| Idle memory | 80 MB | 599 MB | 755 MB | 438 MB |
+| Idle memory | 79 MB | 599 MB | 755 MB | 438 MB |
 | Peak while starting | 97 MB | 995 MB | 1,215 MB | 613 MB |
-| Ready | 0.24 s | 9.3 s | 7.7 s | 2.0 s |
+| Ready | 0.10 s | 9.3 s | 7.7 s | 2.0 s |
 | Idle CPU | 0.0% | 13.5% | 2.9% | 0.6% |
 | Processes | 1 | 7 | 7 | 4 |
 | Installed | 18 MB | 653 MB | 1,654 MB | 229 MB |
@@ -87,8 +87,9 @@ A note of humility. My own history shows that idle memory moves for reasons that
 | With team chat, 2026-12-12 | 16.37 MB | 85 MB |
 | 0.2.10 (chat with files and snippets) | 18.36 MB | 58 MB |
 | 0.2.11 | 17.90 MB | 80 MB |
+| 0.2.12 | 18.18 MB | 79 MB |
 
-The 0.2.10 figure of 58 MB was a median of 3 on one day, and I measured 0.2.10 again at 80 MB in the same hour as 0.2.11. PSS depends on what else the PC is doing. So I treat "about 80 MB" as the honest number and I do not claim 58. If you benchmark it, run it a few times, on a quiet machine.
+The 0.2.10 figure of 58 MB was a median of 3 on one day, and I measured 0.2.10 again at 80 MB in the same hour as 0.2.11. The 0.2.11 release also measured 79 MB in the same hour as 0.2.12. PSS depends on what else the PC is doing. So I treat "about 79 MB" as the honest number and I do not claim 58. If you benchmark it, run it a few times, on a quiet machine.
 
 ## The web app and the server
 
