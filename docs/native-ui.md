@@ -43,7 +43,7 @@ changing one thing at a time. Memory and start-up: median of 3 launches on 2 cor
 | With team chat and per-field privacy (2026-12-12) | **16.37 MB** | **85 MB** (median of 3, see [bench/](../bench/README.md)) | **0.10 s** |
 | 0.2.10: WhatsApp-style chat, files, snippets, emoji font (2026-12-13) | **18.36 MB** | **58 MB** (median of 3) | **0.10 s** |
 | 0.2.11: one shared copy of the server-call code, plus reset screens, notifications (2026-12-13) | **17.90 MB** (-0.49 MB) | **80 MB** (median of 3; the 0.2.10 release measured the same 80 MB in the same hour, see [bench/](../bench/README.md)) | **0.24 s** |
-| 0.2.12: chat search and pins, office network switching, Vault, Trash, find and replace, JSON body check (2026-12-14) | **18.19 MB** (+0.29 MB) | **56 MB** (median of 3, on the test build of the same code; the 0.2.11 release measured 60 MB in the same hour) | **0.24 s** |
+| 0.2.12: chat search and pins, office network switching, Vault, Trash, find and replace, JSON body check (2026-12-14) | **18.18 MB** (+0.28 MB) | **79 MB** (median of 3, the release download; the 0.2.11 release measured the same 79 MB in the same hour, see [bench/](../bench/README.md)) | **0.10 s** |
 
 Kept:
 

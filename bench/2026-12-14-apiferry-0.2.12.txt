@@ -1,0 +1,12 @@
+run 1: window 0.24s  ready 0.24s  idle PSS 79 MB  peak RSS 96 MB  processes 1  idle CPU 0.0%
+run 2: window 0.10s  ready 0.10s  idle PSS 80 MB  peak RSS 97 MB  processes 1  idle CPU 0.4%
+run 3: window 0.10s  ready 0.10s  idle PSS 79 MB  peak RSS 97 MB  processes 1  idle CPU 0.0%
+Apiferry (median of 3): window 0.10s, ready 0.10s, idle memory 79 MB PSS, peak 97 MB RSS, 1 processes, idle CPU 0.0% of a core
+
+# Control, same hour and settings: the 0.2.11 release (.deb from GitHub, SHA256SUMS checked)
+run 1: window 0.10s  ready 0.10s  idle PSS 79 MB  peak RSS 96 MB  processes 1  idle CPU 0.0%
+run 2: window 0.10s  ready 0.10s  idle PSS 79 MB  peak RSS 96 MB  processes 1  idle CPU 0.0%
+run 3: window 0.10s  ready 0.10s  idle PSS 79 MB  peak RSS 97 MB  processes 1  idle CPU 0.1%
+Apiferry (median of 3): window 0.10s, ready 0.10s, idle memory 79 MB PSS, peak 96 MB RSS, 1 processes, idle CPU 0.0% of a core
+
+Both: X11 via XWayland, 30 s idle, an empty profile, 3 runs each, one after the other. 0.2.12 is the release Apiferry-linux-x86_64.tar.gz (SHA256SUMS checked), 18,181,400 bytes.

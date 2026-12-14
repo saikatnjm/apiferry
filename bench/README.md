@@ -23,11 +23,14 @@ The website reads these numbers from `site/assets/data.js`.
 
 **Apiferry 0.2.11** was measured on 2026-12-13: same PC, script and settings (X11 via XWayland, 30 s idle, an empty profile), the installed release run from the SSD. Idle memory is 80 MB. In the same hour, the 0.2.10 release also measured 80 MB, so this release adds nothing. Idle memory is PSS, which shares out libraries such as the graphics driver among every program using them, so it moves with what else is running on the PC. An earlier 0.2.10 reading of 58 MB was taken on a quieter PC. In the 2026-12-12 pass that measured all four apps, Apiferry 0.2.1 measured 85 MB idle, 91 MB peak and 16 MB installed (`2026-12-12.txt`); today's 80 MB is the figure that compares with that pass.
 
-**Apiferry download:** the release `Apiferry-linux-x86_64.tar.gz` (8.4 MB; the `.deb` is 7.1 MB).
+**Apiferry 0.2.12** was measured on 2026-12-14 the same way, from the release download (`Apiferry-linux-x86_64.tar.gz`, `SHA256SUMS` checked): 79 MB idle, 97 MB peak, window in 0.10 s, no CPU while idle. The 0.2.11 release, measured right after it in the same hour as a control, also used 79 MB, so chat search and pins, office network switching, Vault, Trash and find and replace add no idle memory.
+
+**Apiferry download:** the release `Apiferry-linux-x86_64.tar.gz` (8.6 MB; the `.deb` is 7.2 MB).
 
 ## Files
 
 - `2026-12-12.txt`, `results-2026-12-12.jsonl`: every run of this pass.
+- `2026-12-14-apiferry-0.2.12.txt`, `results-2026-12-14-apiferry-0.2.12.jsonl`: Apiferry 0.2.12, with the 0.2.11 release measured the same hour as a control.
 - `2026-12-13-apiferry-0.2.11.txt`, `results-2026-12-13-apiferry-0.2.11.jsonl`: Apiferry 0.2.11, with the 0.2.10 release measured the same hour as a control.
 - `2026-12-13-apiferry.txt`, `results-2026-12-13-apiferry.jsonl`: an earlier 0.2.10 run on a quieter PC (58 MB idle).
 - `archive-2026-12-07-webview/`: the 2026-12-07 pass (`apiferry*.txt`, `insomnia*.txt`, `postman*.txt`, `results.jsonl`). Apiferry was then the older WebView build (about 261 MB idle), so those files are kept for history only. The current native app is measured in the dated files above.
