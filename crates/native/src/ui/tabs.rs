@@ -218,13 +218,18 @@ fn tab(ui: &mut Ui, st: &State, i: usize, t: &crate::state::Tab, renaming: &mut 
     if t.preview {
         font.size = 12.0;
     }
-    let color = if active { p().text } else { p().text_weak };
+    // a preview tab: upright and dimmer (egui fakes italics by slanting, which looks broken)
+    let color = match (t.preview, active) {
+        (true, true) => p().text_weak,
+        (true, false) => p().text_faint,
+        (false, true) => p().text,
+        (false, false) => p().text_weak,
+    };
     let mut job = egui::text::LayoutJob::single_section(
         t.name.clone(),
         egui::TextFormat {
             font_id: font,
             color,
-            italics: t.preview,
             ..Default::default()
         },
     );

@@ -170,7 +170,7 @@ pub struct Tab {
     pub dirty: bool,
     /// Someone else saved this request while it has unsaved changes here.
     pub conflict: Option<String>,
-    /// A preview tab (italic title): the next single click in the sidebar replaces it.
+    /// A preview tab (dimmer title): the next single click in the sidebar replaces it.
     pub preview: bool,
     pub saving: bool,
     pub sending: bool,
