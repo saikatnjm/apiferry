@@ -541,7 +541,11 @@ impl Shots {
                 crate::ui::chat::SHOT_ATTACH.store(false, std::sync::atomic::Ordering::Relaxed);
                 clear(st);
                 chat_sample(st, "dm");
-                let id = st.chat.view.as_deref().and_then(|v| v.msgs.iter().rev().find(|m| m.user_id == "d").map(|m| m.id));
+                let id = st
+                    .chat
+                    .view
+                    .as_deref()
+                    .and_then(|v| v.msgs.iter().rev().find(|m| m.user_id == "d").map(|m| m.id));
                 crate::ui::chat::SHOT_COPIED.store(id.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
             }),
             Step::Set("64-preview-tab", |st| {
