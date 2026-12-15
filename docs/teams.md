@@ -75,9 +75,9 @@ password. Changing the password signs your other devices out.
 
 The server's admins manage accounts in **Server admin** (desktop app: user menu → **Server admin**;
 browser app: user menu → **Users (admin)**): add people, make someone an admin, turn off their
-two-step sign-in, delete an account, and reset passwords. **AI tools in use** there lists the AI
-tools each person has connected with their API tokens, and lets an admin revoke a token
-([more](mcp.md#3-see-which-ai-tools-are-connected)).
+two-step sign-in, delete an account, and reset passwords. In the desktop app, **AI tools** there
+lists the AI tools each person has connected with their API tokens, and lets an admin revoke a
+token ([more](mcp.md#3-see-which-ai-tools-are-connected)).
 
 At their first sign-in they choose their own password, and can fix the name you typed (or that was
 made from their email). Anyone can change their name later in **Account**.

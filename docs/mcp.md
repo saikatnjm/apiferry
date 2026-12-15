@@ -8,13 +8,18 @@ Overview page with the same setup: <https://saikatnjm.github.io/apiferry/ai.html
 
 ## 1. Connect in three clicks
 
-User menu (your initial, top right) → **Connect an AI tool**:
+Desktop app: user menu (your initial, top right) → **Account and AI tools**, or click the **AI** chip in
+the bottom bar. Then:
 
 1. Pick your tool (Claude Code, Cursor, Gemini CLI…).
-2. Click **Create token and show setup**. Apiferry makes a token named after the tool and shows the
+2. Click **Connect**. Apiferry makes a token named after the tool and shows the
    exact text to paste, and where it goes. Copy it now: the token is shown only once.
 3. Paste it, and restart the tool if it was open (in VS Code: reload the window). The panel turns
    green with **Connected: Claude Code 2.1** as soon as the tool makes its first call.
+
+Browser app (**Settings and AI tools**): name the token and click **Create token**. It shows the
+address, the header and the Claude Code command; for other tools use the table in
+[By hand](#2-by-hand). Once the tool connects, it shows under the token.
 
 The token acts as you: it sees your workspaces and has your roles. Revoke it any time under
 **API tokens**. It is Apiferry's own (`af_...`), not a key from an AI company.
@@ -23,8 +28,8 @@ The token acts as you: it sees your workspaces and has your roles. Revoke it any
 
 Any AI tool that speaks MCP can connect, whichever model it runs: Claude, GPT, Gemini, or a local
 model. Every client needs the same two things: the URL `https://<your server>/mcp` and the header
-`Authorization: Bearer af_...`. Make a token with **Create a token for a script instead** under
-API tokens, then use the line for your tool.
+`Authorization: Bearer af_...`. Make a token with **+ New token for a script** under **Your tokens**
+(browser app: **Create token**), then use the line for your tool.
 
 Formats checked against each tool's own docs on 2026-12-12. Replace `HOST` and `af_TOKEN`.
 
@@ -58,12 +63,12 @@ When an AI tool connects, it tells Apiferry its name and version (for example *C
 Apiferry keeps that next to the token it used. It can't see which model the tool runs, or your
 account at the AI company.
 
-- **Bottom bar:** a small **AI 2/3** chip shows how many of your tools were active in the last
+- **Bottom bar** (desktop app): a small **AI 2/3** chip shows how many of your tools were active in the last
   5 minutes, out of all the tools that used your tokens. Hover it for the list; click it for your
   tokens. It only appears once a tool has connected.
-- **Your tokens** (Account → API tokens) list the tools under each token, with when each was last
+- **Your tokens** (Account → AI tools) list the tools under each token, with when each was last
   active. One token can be used by several tools; each shows on its own line.
-- **Server admins** see every member's tools in **AI tools in use** (desktop app: Server admin → AI tools; browser app: Settings), and can revoke
+- **Server admins** see every member's tools in the desktop app under Server admin → **AI tools**, and can revoke
   any token there. Revoking a token disconnects every tool that uses it.
 
 MCP has no open connection, so "active" means the tool made a call in the last 5 minutes.
