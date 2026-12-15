@@ -72,3 +72,16 @@ Saikat
 - [ ] If someone says no or does not answer after the follow-up, do not message again.
 - [ ] Keep a small list (name, date sent, date followed up, reply) so you don't write twice.
 - [ ] Reply fast and kindly to anyone who writes back, even with criticism.
+
+## Sent log
+
+| Date | Who | Where | Hook |
+|---|---|---|---|
+| 2026-12-15 | RammCodes | Facebook Messenger | his post on the Xbox PC app rewritten in Rust |
+| 2026-12-15 | GitHub Projects (page, 82K) | Facebook Messenger | their post on a pure-Rust PDF reader |
+| 2026-12-15 | Best Github Repos (page) | Facebook Messenger | their "6 repos" self-hosting list |
+| 2026-12-15 | It's FOSS (page, 185K) | Facebook Messenger | kept short, after their post about generic pitches. Email: hello@itsfoss.com |
+| 2026-12-15 | Open Source For You (page, 556K) | Facebook Messenger | editorial email if no reply: onedit@efy.in |
+| 2026-12-15 | Chris KE (216K, AI creator) | Facebook Messenger | his llmfit post; mentioned the MCP server for his AI audience |
+
+Don't message the same people again for at least two weeks. One polite follow-up at most.
