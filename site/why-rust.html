@@ -28,7 +28,7 @@
     <a class="brand" href="index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
     <a class="gh m" href="install.html">Install</a>
     <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
-    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="compare.html">Compare</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html" aria-current="page">Why Rust</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
+    <div class="links" id="nav-links"><a href="benchmarks.html">Benchmarks</a><a href="llms-full.txt">llms-full.txt</a><a href="compare.html">Compare</a><a href="vs-postman.html">vs Postman</a><a href="vs-insomnia.html">vs Insomnia</a><a href="why-rust.html" aria-current="page">Why Rust</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="connect.html">Connect</a><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub ↗</a><a class="gh" href="install.html">Install — free</a></div>
   </div>
 </nav>
 <main class="wrap num" id="main">
@@ -36,18 +36,18 @@
   <header class="page-hero">
     <p class="eyebrow">Rust, end to end</p>
     <h1>Fast isn't a feature we added. <span class="grad">It's what it's made of.</span></h1>
-    <p class="lead">The desktop app, the server, the sync engine, the importers and the browser UI are all written in Rust. Here's what that buys you.</p>
+    <p class="lead">All of it is Rust. Here is what that buys you.</p>
   </header>
   <section class="first">
     <div class="sh rv"><p class="eyebrow">what Rust buys you</p></div>
     <div class="features">
-      <div class="feature rv"><h3>No garbage collector</h3><p>Rust frees memory the moment it's no longer used. No GC heaps growing in the background, no pauses while you type.</p></div>
-      <div class="feature rv"><h3>No web engine at all</h3><p>The desktop app draws its own window with egui, on the GPU: no Electron, no WebView, no HTML. Electron apps ship their own Chromium; Tauri apps borrow the system's web engine. Apiferry needs neither.</p></div>
-      <div class="feature rv"><h3>Idle means idle</h3><p>The window repaints only on input, network events or a running animation. No timers, no polling, so it sits at 0% CPU while you read a response.</p></div>
-      <div class="feature rv"><h3>A web UI for browsers too</h3><p>The team server also serves the interface as Rust compiled to WebAssembly (Leptos), <span data-r="wasmKB">585</span> KB compressed, so teammates can work from any browser.</p></div>
-      <div class="feature rv"><h3>One file, server included</h3><p>The server, the web app and the database engine (SQLite) are one binary. No Node, no PostgreSQL, no Docker required. The desktop app carries the same server inside for <b>This computer</b>.</p></div>
-      <div class="feature rv"><h3>Async all the way</h3><p>Tokio and Axum handle thousands of connections on a couple of threads. A save reaches teammates over WebSocket in milliseconds.</p></div>
-      <div class="feature rv"><h3>Memory safe</h3><p>Whole classes of crashes and security bugs (use-after-free, data races) are ruled out by the compiler before the app ever runs.</p></div>
+      <div class="feature rv"><h3>No garbage collector</h3><p>No GC pauses while you type.</p></div>
+      <div class="feature rv"><h3>No web engine at all</h3><p>egui on the GPU. No Electron, no WebView.</p></div>
+      <div class="feature rv"><h3>Idle means idle</h3><p>Repaints only on input or network events. 0% CPU at rest.</p></div>
+      <div class="feature rv"><h3>A web UI for browsers too</h3><p>Rust compiled to WebAssembly, <span data-r="wasmKB">585</span> KB compressed.</p></div>
+      <div class="feature rv"><h3>One file, server included</h3><p>Server, web app and SQLite in one binary. No Node, no Docker.</p></div>
+      <div class="feature rv"><h3>Async all the way</h3><p>Tokio and Axum. Saves reach teammates in milliseconds.</p></div>
+      <div class="feature rv"><h3>Memory safe</h3><p>No use-after-free or data races.</p></div>
     </div>
   </section>
   <section>
@@ -58,9 +58,8 @@
     </div>
   </section>
   <section>
-    <div class="sh rv"><p class="eyebrow">crates/server/src/api.rs</p><h2>A taste of the code</h2><p class="sub">Saving a request: check the revision, write, broadcast. No framework magic.</p></div>
-    <div class="term hud rv"><div class="tbar"><i class="led"></i><b>crates/server/src/api.rs</b><span>update_item (trimmed)</span></div><pre class="code" tabindex="0"><span class="cm">// crates/server/src/api.rs: update_item (trimmed). A stale save is refused,
-// never silently overwritten, and the change is pushed to everyone in the workspace.</span>
+    <div class="sh rv"><p class="eyebrow">crates/server/src/api.rs</p><h2>A taste of the code</h2><p class="sub">Save a request: check revision, write, broadcast.</p></div>
+    <div class="term hud rv"><div class="tbar"><i class="led"></i><b>crates/server/src/api.rs</b><span>update_item (trimmed)</span></div><pre class="code" tabindex="0"><span class="cm">// update_item (trimmed): stale saves are refused.</span>
 <span class="kw">if</span> !b.force &amp;&amp; b.base_rev.is_some_and(|r| r != cur.rev) {
     <span class="kw">return</span> <span class="ty">Err</span>(<span class="ty">ApiError</span>::conflict(json!(cur)));   <span class="cm">// "Use theirs / Keep mine"</span>
 }
@@ -73,13 +72,13 @@ st.emit(<span class="ty">Event</span>::ItemUpserted { workspace_id, item: next.c
   <section>
     <div class="sh rv"><p class="eyebrow">go deeper</p><h2>Compare it <span class="grad">yourself.</span></h2></div>
     <div class="morelinks">
-      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b><span>Postman, Insomnia, Yaak and Apiferry, feature by feature, with sources.</span></a>
-      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
-      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
-      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
-      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b><span>Moving from Postman, self-hosting for a team, working offline, and honest comparisons.</span></a>
-      <a class="rv" href="ai.html"><i>ai.html</i><b>AI integration</b><span>Use Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.</span></a>
-      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>A native window drawn in Rust: no Electron, no WebView, no garbage collector.</span></a>
+      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b><span>Feature by feature.</span></a>
+      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number and the script.</span></a>
+      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>Same and lighter.</span></a>
+      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients.</span></a>
+      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b><span>Migration, self-hosting, offline.</span></a>
+      <a class="rv" href="ai.html"><i>ai.html</i><b>AI integration</b><span>Built-in MCP server.</span></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>No Electron, no WebView.</span></a>
     </div>
   </section>
   <section id="get">
@@ -97,10 +96,10 @@ st.emit(<span class="ty">Event</span>::ItemUpserted { workspace_id, item: next.c
 <span class="l p">❯ <span class="caret"></span></span></pre></div>
       <div class="rv">
         <ul class="pts">
-          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
-          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
-          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
-          <li><b>AI?</b> Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.</li>
+          <li><b>Alone?</b> Pick <b>This computer</b>. Nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server anywhere, share a link.</li>
+          <li><b>On the internet?</b> Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token, connect any MCP tool.</li>
         </ul>
         <div class="cta"><a class="btn primary" href="install.html">Install guide</a><a class="btn" href="connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
       </div>

@@ -1,0 +1,3697 @@
+# Apiferry: full text of the website
+
+> The complete text of every page on https://saikatnjm.github.io/apiferry/, for AI assistants. The pages themselves are kept short; this file has all the detail. Short index: llms.txt. Source and docs: https://github.com/saikatnjm/apiferry
+
+
+
+## Apiferry — open-source API client and Postman alternative, written in Rust
+
+URL: https://saikatnjm.github.io/apiferry/index.html
+
+Apiferry — open-source API client and Postman alternative, written in Rust
+
+-
+
+-
+
+-
+
+Skip to content
+
+apiferry-bench --same-pcApiferry 0.2.12 · Postman 11.71.7 · Insomnia 13.5.0 · Yaak 2026.9.1 · real measurements
+installed size · drawn to scale
+36×
+smaller than Postman92× smaller than Insomnia · 13× smaller than Yaak
+Apiferry18 MB
+Postman653 MB
+Insomnia1,654 MB
+Yaak229 MB
+
+5.5×
+less memory at idleMB, lower is better
+
+Apiferry79
+Postman599
+Insomnia755
+Yaak438
+
+0%
+CPU while idle: none at all% of one core, lower is better
+'>0%
+CPU while idle: none at all% of one core, lower is better
+
+Apiferry0.0
+Postman13.5
+Insomnia2.9
+Yaak0.6
+
+20×
+faster to a usable windows, lower is better
+
+Apiferry0.1
+Postman9.3
+Insomnia7.7
+Yaak2.0
+
+2026-12-12 (Apiferry 0.2.12: 2026-12-14) · Intel Core i5-7400 (4 cores, 2017), 8 GB RAM, Ubuntu with GNOME (apps on X11 via XWayland), SATA SSD · median of 3 launches
+
+how it fits together
+
+### One Rust core. Everything plugged in.
+
+Import anythingPostman · Insomnia · OpenAPI · cURL
+Every HTTP APIREST · GraphQL · gRPC
+Live connectionsWebSocket · Socket.IO · MQTT
+Your team, liveself-hosted sync · roles · comments
+pm.* scripts & testsPostman's scripting, sandboxed
+Built for AIMCP server · any AI tool can send requests
+ApiferryRust · egui · tokio · axum
+
+watch it work
+
+### Same request. Same answer. A fraction of the weight.
+
+Apiferry
+GET{{base_url}}/usersSend
+200 OK
+
+79MB RAM
+
+0.0% CPU
+
+api.example.com
+
+Postman
+GET{{base_url}}/usersSend
+200 OK
+
+599MB RAM
+
+13.5% CPU
+
+Same request, same reply, same moment: the network sets that pace. Below each app: memory and CPU while idle, measured on the same PC.
+
+live replay · real timings
+
+### Cold start, same PC, side by side.
+Launch until the app is up and has settled, replayed at real speed. Median of three launches each.
+
+bench/results-2026-12-12.jsonl↻ replay0.00 s
+Apiferry0.2.12
+READY
+0.1 s
+
+Yaak2026.9.1
+READY
+2.0 s
+
+Insomnia13.5.0
+READY
+7.7 s
+
+Postman11.71.7
+READY
+9.3 s
+
+time until the app is ready to use
+
+why it's this light
+
+### Rust all the way down. No browser inside.
+Postman and Insomnia ship a private copy of Chromium and Node.js in every install. Tauri apps such as Yaak borrow the web engine your system already has. The Apiferry desktop app has no web engine at all: its window is drawn natively in Rust (egui), in one process that frees memory the moment it is done with it.
+
+#### Postman & Insomnia (Electron)
+
+- Private copy of Chromiumin every install
+- Node.js runtimeGC heap per process
+- Large JavaScript UIparsed on every start
+
+#### Yaak (Tauri)
+
+- System web engine (WebView)WebKitGTK, WebView2 or WebKit
+- Rust backendno GC on the Rust side
+- React UIJavaScript, GC heap in the WebView
+
+#### Apiferry desktop (native Rust)
+
+- Window drawn with eguiGPU, no HTML, no WebView
+- Rust all the way, no GCmemory freed instantly
+- One process, one fileserver built in for This computer
+
+In a browser, the same team server serves a web UI (Rust compiled to WebAssembly), so teammates can also work without installing anything. Why Rust makes the difference →
+
+"Postman already does all this. Why switch?"
+
+### Same habits. None of the weight.
+
+∞
+
+#### Your whole team, free
+Unlimited members, teams and workspaces on your own server. No seats, no plans, no vendor cloud.
+
+0
+
+#### Things to relearn
+A Postman-style layout with the same names and shortcuts. Export from Postman, drop the file in, carry on.
+
+100%
+
+#### Your data stays in your network
+Collections, tokens and keys live on your own server. Works on an office LAN with no internet at all.
+
+MIT
+
+#### No lock-in, no tracking
+Open source, no telemetry. Your collections export to Postman's format any time.
+
+feature by feature
+
+### What each app can do.
+The rows that decide most switches. Where another app does better, the table says so.
+
+| Apiferry | Postman | Insomnia | Yaak |
+Price & licence |
+Free for a whole team1 | unlimited users | Paid1from $19/user/mo | Limited1 | Paid1for work use |
+Open source2 | MIT | | Apache 2.0 | MIT |
+Self-host the team server3 | | | Via Git3 | Via Git3 |
+Works offline, no account4 | | Limited4 | | |
+Footprint |
+Native app: no Electron, no WebView5 | Rust + egui | Electron | Electron | Partial5Tauri, system WebView |
+Memory at idle · time to ready6 | 79 MB · 0.1 s | 599 MB · 9.3 s | 755 MB · 7.7 s | 438 MB · 2.0 s |
+Scripts & runs |
+Postman pm.* scripts and tests7 | | | Partial7own insomnia.* API | |
+Team |
+Real-time team sync8 | free | Paid8 | Partial8 | Git |
+Roles & permissions9 | free | Paid9 | Paid9 | |
+Team chat inside the app10 | channels, DMs, files, snippets, read ticks | | | |
+AI & extensions |
+MCP server for AI assistants11 | built in | needs an account | | Plugin11 |
+
+yes · no · Paid needs a paid plan or licence · Limited with limits · a small number opens the row's notes and sources. Checked against each app's own docs and pricing, December 2026.
+
+See the full comparison: 35 features →
+
+everything you use daily
+
+### Your habits, minus the busywork.
+
+GET{{base_url}}/users200POST{{base_url}}/login200PUT{{base_url}}/users/{{id}}200DELETE{{base_url}}/users/{{id}}204
+
+#### Click a value → it's a variable
+Click the token in a login response and it lands in your environment, refreshed on every send.
+
+#### Import from any link
+Swagger UI, Redoc or a raw spec. OpenAPI, Postman, Insomnia, Hoppscotch, HAR, cURL. You get folders, auth and a quick security check.
+
+#### Collections & folders
+Drag and drop anywhere. Auth inherits from parents. Ctrl+S, Ctrl+Enter, Ctrl+L. Paste cURL into the URL bar.
+
+#### Random test data
+{{$randomFirstName}}, {{$randomEmail}}, {{$guid}} and more, with a picker.
+
+#### Instant team sync
+Saves reach teammates in milliseconds. Conflicts are caught, never silently overwritten.
+
+#### Teams & workspaces
+Organised like Postman: create a team, give it as many workspaces as it needs, keep some private to chosen people. Add a teammate by typing their email.
+
+#### Tell the team what changed
+Changed /login? Click Notify team on the request. Teammates get a notification and open it in one click. Then talk it over in the built-in team chat: direct messages with read ticks, files, and text snippets of a response or log.
+
+#### Autosave, if you want it
+Off by default, like Postman. Switch it on, pick the delay, and it still never overwrites a teammate's newer version.
+
+#### Built for AI
+A built-in MCP server lets your AI tool (Claude, Gemini CLI, Codex, Cursor, VS Code and others) read, document, import and send your requests, and tell the team what it changed. How to connect your AI tool →
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+free. really.
+
+### Try it in one command.
+
+#### Get Apiferry
+
+Free and open source · MIT · Windows, macOS and Linux
+
+- Export your collections from Postman
+- Drop the file into Apiferry
+- Keep working, same layout and shortcuts
+Desktop app · free · native Rust
+Download for Windows64-bit · portable .exe, just run itDownload for macOSApple Silicon · .dmgDownload for Linuxx86_64 · .deb (Ubuntu, Debian, Mint)
+Also: One-line installer (PowerShell, adds a Start menu entry)Intel Mac (.dmg).tar.gz (any distro)All files and checksums (latest release)
+
+Team server, one line
+
+curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh
+
+Installs the server on Linux and macOS. Windows, macOS and Docker →
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Install Apiferry: desktop app for Windows, macOS, Linux and the team server
+
+URL: https://saikatnjm.github.io/apiferry/install.html
+
+Install Apiferry: desktop app for Windows, macOS, Linux and the team server
+
+-
+
+-
+
+-
+
+Skip to content
+
+before you start
+
+### Which do I need?
+
+#### Just me
+Install the desktop app and pick This computer. The server is built in: no account, no setup, nothing leaves your PC.
+
+#### My team, office network
+One person installs the team server on a PC or box everyone can reach. Everyone else installs the desktop app (or uses a browser) and connects to it.
+
+#### My team, over the internet
+Same as above, then put the server behind free HTTPS. See Connect → over the internet.
+
+My team already has a server. Install the desktop app below, choose Team server and enter the address your admin gave you.
+
+step 1
+
+### Get the desktop app
+Native Rust: no Electron, no WebView, one program. Click your system to download it, or install it with one line.
+
+Desktop app · free · native Rust
+Download for Windows64-bit · portable .exe, just run itDownload for macOSApple Silicon · .dmgDownload for Linuxx86_64 · .deb (Ubuntu, Debian, Mint)
+Also: One-line installer (PowerShell, adds a Start menu entry)Intel Mac (.dmg).tar.gz (any distro)All files and checksums (latest release)
+
+#### Or one line, with a menu entry and updates
+
+The installer picks the right file for your system, checks it against the release's SHA256SUMS, and installs it without admin rights. Run the same line again to update.
+
+LinuxmacOSWindows
+
+curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh
+
+Works on any distro. Installs ~/.local/bin/apiferry with a menu entry and icon.
+
+Ubuntu, Mint, DebianOr download the .deb and double-click it, or: sudo apt install ./Apiferry-linux-x86_64.deb
+Fedora, Arch, othersUse the line above, or unpack the .tar.gz and run ./apiferry
+
+Needs a desktop session (X11 or Wayland), which every desktop Linux has.
+
+curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh
+
+Installs Apiferry.app into /Applications, for Apple Silicon or Intel.
+
+Using the .dmg instead? Drag Apiferry to Applications. The first time, right-click → Open (the app isn't notarized yet). If macOS says it's damaged:
+
+xattr -dr com.apple.quarantine /Applications/Apiferry.app
+
+irm https://saikatnjm.github.io/apiferry/app.ps1 | iex
+
+Paste it in PowerShell, no admin needed. It adds Apiferry to the Start menu and desktop.
+
+Downloaded the .exe instead? It's the same program: just run it. It adds itself to the Start menu and desktop the first time.
+
+"Windows protected your PC"? Click More info → Run anyway (the app isn't code-signed yet). The one-line installer avoids this.
+
+#### Open it
+Start Apiferry from your app menu. Pick This computer to work alone, or Team server, paste the address and click Connect. Details →
+
+#### Or just a browser
+Every team server also serves Apiferry's web UI: open its address in Chrome, Edge, Firefox or Safari. Nothing to install.
+
+Note: in the browser, requests are sent by the server, so localhost means the server's machine. The desktop app sends from your own PC, so localhost and office-network APIs just work.
+
+step 2 · teams only
+
+### Install the team server
+Only needed to share collections with a team. One program with the web app built in. No database server, no Node, no admin rights needed.
+
+LinuxmacOSWindowsDocker
+
+-
+
+#### Install
+Downloads the right build for your CPU (Intel/AMD or ARM, including a Raspberry Pi with a 64-bit OS), checks its SHA-256, and puts it in ~/.local/bin. Works on any distro, old or new.
+
+curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh
+
+Want it running in the background and starting by itself after a reboot? Add --service (needs systemd, which Ubuntu, Mint, Debian and Fedora have):
+
+curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh -s -- --service
+
+-
+
+#### Start it
+apiferry-server
+
+It prints a local address, a team address to share, and a one-time setup code.
+
+-
+
+#### Create the admin account
+On the server PC, open http://localhost:8080 and fill in Create the admin account. That account is the admin.
+
+From another computer it also asks for the setup code. To see it on the server PC:
+
+apiferry-server --setup-code
+
+It asks you to sign in instead? This server already has accounts (kept from an earlier install). Sign in with that admin, or see First sign-in.
+
+-
+
+#### Install
+Works on Apple Silicon and Intel Macs.
+curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh
+
+-
+
+#### Start it
+apiferry-server
+
+If macOS asks whether to accept incoming connections, click Allow so teammates can reach it.
+
+-
+
+#### Create the admin account
+Open the address it prints and use the setup code it shows.
+
+-
+
+#### Install
+In PowerShell (no admin needed):
+irm https://saikatnjm.github.io/apiferry/install.ps1 | iex
+
+Or download apiferry-server-x86_64-pc-windows-msvc.exe from the latest release and run it.
+
+-
+
+#### Start it
+Open a new terminal (so it sees the updated PATH):
+apiferry-server
+
+-
+
+#### Let teammates in
+Only if other PCs will connect. Run once in an admin PowerShell:
+
+New-NetFirewallRule -DisplayName Apiferry -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow
+
+-
+
+#### Create the admin account
+Open the address it prints and use the setup code it shows.
+
+-
+
+#### Run it
+The image runs on x86_64 and ARM (Raspberry Pi 4/5) alike:
+
+docker run -d --name apiferry --restart unless-stopped -p 8080:8080 -v apiferry-data:/data ghcr.io/saikatnjm/apiferry
+
+Or with Docker Compose, in an empty folder:
+
+curl -fsSLO https://saikatnjm.github.io/apiferry/docker-compose.yml && docker compose up -d
+
+-
+
+#### Get the address and setup code
+docker logs apiferry
+
+It is also in setup-code.txt in the data volume until the admin account exists.
+
+-
+
+#### Create the admin account
+Open http://<server>:8080. Your data lives in the volume apiferry-data.
+
+#### Options
+
+--port 8080The port to listen on.
+--host 127.0.0.1Only this PC can connect (use it behind a tunnel or proxy).
+--data <folder>Where the data is kept.
+--allow-signupLet people make their own accounts.
+
+Running it as a service, backups and HTTPS: the self-hosting guide, or the walk-through Self-host an API client for your team.
+
+new version
+
+### Update the desktop app
+When your team server is newer, the app shows Update to … at the top: one click installs it and restarts. If that doesn't work on your PC, follow the steps for your system. Your tabs, data and sign-in stay as they are.
+
+#### Windows
+
+Close Apiferry. Open PowerShell (no admin needed) and run:
+
+irm https://saikatnjm.github.io/apiferry/app.ps1 | iex
+
+It replaces the app in place and updates the Start menu and Desktop shortcuts. Or download Apiferry-windows-x64.exe and run it.
+
+#### macOS
+
+Close Apiferry. In Terminal, run:
+
+curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh
+
+Or download the .dmg (Apple chip or Intel), open it and drag Apiferry to Applications, choosing Replace. "Apiferry is damaged"? Run:
+
+xattr -dr com.apple.quarantine /Applications/Apiferry.app
+
+#### Ubuntu, Debian, Mint, Pop!_OS
+
+Installed from the .deb? Close Apiferry and run:
+
+cd /tmp && curl -fLO https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-linux-x86_64.deb && sudo apt install ./Apiferry-linux-x86_64.deb
+
+Or download Apiferry-linux-x86_64.deb and open it with Software Install. Installed with the one-line installer instead? Use the command under Any other Linux.
+
+#### Fedora, RHEL, CentOS, openSUSE
+
+Close Apiferry and run (installs to ~/.local/bin with a menu entry, no sudo):
+
+curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh
+
+No curl? sudo dnf install curl (openSUSE: sudo zypper install curl).
+
+#### Arch, Manjaro, EndeavourOS
+
+Close Apiferry and run (installs to ~/.local/bin with a menu entry, no sudo):
+
+curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh
+
+No curl? sudo pacman -S curl
+
+#### Any other Linux
+
+Close Apiferry and run:
+
+curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh
+
+Or download Apiferry-linux-x86_64.tar.gz, unpack it and replace your old apiferry program with the new one.
+
+Every file and its checksum: latest release.
+
+later
+
+### Update & uninstall
+
+#### First sign-in
+
+The first account is the admin. Create the admin account asks for the setup code the server printed when it started. Running it as a service? Find the code with:
+
+journalctl --user -u apiferry | grep "Setup code"
+
+Then add your team: Workspaces → + Create team, then Members & invites. Add people by email (you see a temporary password once, to pass on) or send an invite link.
+
+Locked out of a test server? Stop it, move apiferry.db* out of the data folder and start it again.
+
+#### Forgot a password?
+
+- On the sign-in screen: Forgot password? → Ask my admins.
+
+- An admin opens Server admin → Requests, checks it's you and clicks Approve.
+
+- They tell you a one-time code like K7M-P2X (works once, for 15 minutes). Enter it with a new password.
+
+No email server needed. The only admin? On the server PC:
+
+apiferry-server --reset-password you@example.com
+
+How it works
+
+#### Update
+
+Desktop app: click Update to … in the app, or see Update the desktop app.
+
+Server: run its install command again. With --service it restarts by itself.
+
+Docker Compose:
+
+docker compose pull && docker compose up -d
+
+Your data stays where it is.
+
+#### Back up
+
+A server's data is one file, apiferry.db, in its data folder (the server prints it as data: at start). Copy it while the server is stopped.
+
+Linux~/.local/share/apiferry
+macOS~/Library/Application Support/Apiferry
+Windows%LOCALAPPDATA%\Apiferry
+
+#### Uninstall
+
+Desktop app (Linux, macOS):
+
+curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh -s -- --uninstall
+
+Windows: delete Apiferry.exe from %LOCALAPPDATA%\Programs\Apiferry and its Start menu and desktop shortcuts.
+
+Server installed with --service, stop it first:
+
+systemctl --user disable --now apiferry && rm ~/.config/systemd/user/apiferry.service
+
+Then delete apiferry-server (in ~/.local/bin, or %LOCALAPPDATA%\Programs\Apiferry on Windows) and the data folder.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Connect to an Apiferry server — office network, internet, invites
+
+URL: https://saikatnjm.github.io/apiferry/connect.html
+
+Connect to an Apiferry server — office network, internet, invites
+
+-
+
+-
+
+-
+
+Skip to content
+
+the address
+
+### 1 · Find the server address
+When the server starts, it prints two addresses:
+
+server console
+Apiferry server 0.1.0
+data: /home/you/.local/share/apiferry
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this with your team
+
+First run: open the link above and create the admin account.
+Setup code: K7MPQ2XR (asked for once, so nobody else can claim this server)
+
+The team address is the server PC's address on your network. If it changes after a reboot, ask your network admin to give that PC a fixed (reserved) address, or use one of the internet options, which give you a name that never changes.
+
+desktop app
+
+### 2 · Connect the desktop app
+
+-
+
+#### Enter the server address
+On first start, the app's welcome screen offers This computer (work alone, no server) and Team server. Under Team server, paste the team address into Server address, e.g. http://192.168.1.20:8080 or https://api.yourcompany.com, and click Connect. The app remembers it under Saved team servers.
+
+-
+
+#### Sign in, or create the first account
+On a brand-new server you'll see Create the admin account. On the server PC itself no code is needed; from another computer, enter the setup code (on the server PC: apiferry-server --setup-code). Otherwise, sign in with the account your admin created or the one you made from an invite link.
+
+-
+
+#### Work
+Requests are sent from your own PC, so localhost and internal APIs work.
+
+Switching servers: user menu → Sign out, then enter the new URL.
+
+browser
+
+### 3 · Or use a browser
+
+Open the team address in any browser and sign in. Nothing to install.
+
+Good to know: from the browser, requests are sent by the server ("Requests sent via server" in the status bar). So http://localhost:3000 means port 3000 on the server machine. To test an API running on your own PC, use the desktop app, or your PC's network address instead of localhost.
+
+invite your team
+
+### 4 · Invite your team
+
+-
+
+#### Create a team
+Workspaces → + Create team. The team gets its first workspace, and you can add more, open to the whole team or private to chosen people. Your personal "My Workspace" stays yours alone.
+
+-
+
+#### Add people by email
+In the team, click Invite. Type a teammate's email and pick a role (Viewer, Editor or Admin). No account yet? As the server's admin you get one made, and you are shown a temporary password once to pass on. They choose their own at first sign-in.
+
+-
+
+#### Or send an invite link
+In the same dialog, pick a role and click Create invite link. It's copied for you, and works for 7 days and up to 25 people. Teammates open it in a browser, sign in or create their account right there with their own password, and they're in. Desktop users then sign in from the app with that account. Team owners who are not the server's admin invite this way.
+
+-
+
+#### Manage
+Revoke a link any time. Change roles from the team dialog. The server's admin can also add accounts directly: user menu → Users (admin). Everyone changes their own name and password under Account.
+
+Roles: Viewer can read and send, Editor can change requests, Admin manages members and opens every workspace of the team, Owner owns the team.
+
+Team updates: a "what I changed" feed with notifications, per workspace. It is off until the server's admin switches it on in Settings.
+
+office network
+
+### 5 · Same office network
+Teammates on the same Wi-Fi or LAN connect straight to the team address. If they can't, the server PC's firewall is usually blocking port 8080. Allow it once:
+
+WindowsUbuntu / MintmacOS
+
+In an admin PowerShell on the server PC:
+New-NetFirewallRule -DisplayName Apiferry -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow
+
+Also make sure the network is set to Private, not Public, in Windows settings.
+
+Only needed if the firewall (ufw) is on:
+sudo ufw allow 8080/tcp
+
+Click Allow when macOS asks about incoming connections. If you missed it: System Settings → Network → Firewall → Options, and allow apiferry-server.
+
+over the internet
+
+### 6 · Over the internet, with HTTPS (free)
+For teammates outside the office. Pick one. All three are free and give you HTTPS. Once you have one, start the server with --host 127.0.0.1 so it's only reachable through it.
+
+#### Cloudflare Tunnel
+No open ports and no public IP needed. Works from an office PC behind a router.
+cloudflared tunnel --url http://localhost:8080
+
+That gives a quick test address. For a permanent one on your own domain, see the guide.
+
+#### Tailscale (private)
+Team-only, nothing exposed to the public internet. Install Tailscale on the server and on each teammate's PC (free for small teams), then connect to http://<server-name>:8080.
+tailscale serve --bg 8080
+
+That adds HTTPS inside your tailnet.
+
+#### Caddy (own server)
+On a VPS with a domain pointing at it, Caddy gets and renews the certificate by itself. Two lines in the Caddyfile:
+api.example.com {
+reverse_proxy 127.0.0.1:8080
+}
+
+Public server checklist: keep --allow-signup off and use invite links; always use HTTPS; listen on 127.0.0.1 behind the tunnel or proxy. Login throttling and hashed passwords and tokens are built in.
+
+AI tools
+
+### 7 · Connect Claude, Gemini, Codex, Cursor and other AI tools
+
+Create a token under your account's API tokens (desktop app: user menu → Account and API tokens; web UI: Settings → AI / MCP · API tokens). pick your tool under Copy setup for and paste. For Claude Code, for example:
+
+claude mcp add --transport http apiferry https://your-server/mcp --header "Authorization: Bearer af_…"
+
+Any tool that speaks MCP works the same way: the address /mcp and the token as an Authorization header. Setups for each tool: AI integration.
+
+when it doesn't connect
+
+### Troubleshooting
+
+"Can't reach the server" in the app
+
+- Check the URL starts with http:// or https:// and includes the port (:8080).
+
+- Open the same URL in a browser on that PC. If that fails too, it's the network, not the app.
+
+- Is the server running? Was it started with --host 127.0.0.1? That only accepts connections from the server PC itself.
+
+- Firewall on the server PC: see Office network.
+
+It works on the server PC but not from other PCsAlmost always the firewall, or the server PC's network set to "Public" on Windows. Also check that both PCs are on the same network (guest Wi-Fi is often isolated).
+
+The team address changed after a rebootReserve a fixed IP for the server PC in your router, or use Tailscale or Cloudflare Tunnel, which give a name that never changes.
+
+My request to localhost fails in the browserIn the browser, requests are sent by the server, so localhost is the server PC. Use the desktop app, or your PC's IP address.
+
+I lost the setup codeOn the server PC, run apiferry-server --setup-code, or open setup-code.txt in the server's data folder. Easier still: open Apiferry on the server PC as http://localhost:8080, where no code is needed. The code stays the same until the admin account exists.
+
+An empty server after starting it from another folderOlder versions kept data in apiferry-data inside whichever folder you started from. Now there's one fixed folder per user (see the data: line). If ./apiferry-data exists where you start it, that's still used. Or pass --data with the folder you want.
+
+It asks me to sign in, but I never made an accountThis server already has accounts (an earlier install or a test; updating keeps the data), so it doesn't offer Create the admin account. Ask whoever set it up, or, if it is yours and holds nothing you need: stop the server, move apiferry.db* out of its data folder, start it again and use the new setup code. First sign-in →
+
+I forgot my passwordAn admin can reset it from Users (admin). Signed in already? User menu (your initial, top right) → Account; changing it also signs out your other devices.
+
+"Too many attempts"After 10 failed sign-ins in 15 minutes, that email is paused for a while, to stop password guessing. Wait 15 minutes.
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+
+## AI integration: use Apiferry from Claude, Gemini, Cursor, Copilot and more
+
+URL: https://saikatnjm.github.io/apiferry/ai.html
+
+AI integration: use Apiferry from Claude, Gemini, Cursor, Copilot and more
+
+-
+
+-
+
+-
+
+Skip to content
+
+what it is
+
+### A built-in MCP server
+
+#### It lives in your server
+The address is https://<your server>/mcp. MCP is an open standard AI tools use to talk to other software.
+
+#### No plugin, no install
+Nothing extra to download. If you run Apiferry, the MCP server is already there.
+
+#### No AI key in Apiferry
+Apiferry stores no AI key and pays for no AI. Your AI tool uses its own subscription.
+
+#### Any model
+Claude, GPT, Gemini or a local model. Any tool that speaks MCP can connect.
+
+what it can do
+
+### What your assistant can do
+All of it with your own permissions. Editing needs the Editor role.
+
+#### Read
+Your workspaces, collections and request trees. Environments too.
+
+#### Organise and edit
+Create and update collections, folders and requests. Move and delete items.
+
+#### Import
+From a link (any API docs page) or pasted text: OpenAPI, Swagger, Postman, Insomnia, Hoppscotch, HAR, cURL.
+
+#### Export
+Any collection as Postman v2.1 JSON.
+
+#### Environments
+List and create environments. Set their variables.
+
+#### Call your APIs
+Send a saved or ad-hoc request, with variables and inherited auth resolved.
+
+#### Tell the team
+Post a note to a workspace's Team updates, linked to the request it is about. Teammates get a notification. The admin must have switched Team updates on.
+
+Try prompts like these:
+
+- "Import https://petstore3.swagger.io into a new collection and write a description for every request."
+
+- "Log in with the Auth/Login request and store the token in the Dev environment."
+
+- "Send every GET request in Orders and tell me which ones fail."
+
+- "Add the new refresh_token field to the Login request's docs and tell the team what changed."
+
+set it up
+
+### Three steps
+
+-
+
+#### Create an API token
+Web app: Settings → AI / MCP · API tokens → Create. Desktop app: the account menu in the top bar, then API tokens. Copy the token. It starts with af_ and is shown once.
+
+-
+
+#### Pick your tool
+Every tool needs the same two things: the URL https://<your server>/mcp and the header Authorization: Bearer af_.... In the desktop app, pick your tool under Copy setup for and it fills both in.
+
+-
+
+#### Paste it
+Paste the setup into your tool, using the table below. Then ask it about your collections.
+
+your tool
+
+### Setup for each AI tool
+Formats checked against each tool's own docs on 2026-12-12. Replace HOST and af_TOKEN.
+
+| Where | What to add |
+
+Claude Code | terminal | claude mcp add --transport http apiferry https://HOST/mcp --header "Authorization: Bearer af_TOKEN"
+
+|
+
+Claude.ai, Claude Desktop | Settings → Connectors → Add custom connector | URL https://HOST/mcp, sign-in API key sent as Authorization: Bearer, the token. Needs a server reachable from the internet over HTTPS
+|
+
+Gemini CLI | terminal | gemini mcp add --transport http --header "Authorization: Bearer af_TOKEN" apiferry https://HOST/mcp
+
+|
+
+OpenAI Codex CLI | ~/.codex/config.toml | [mcp_servers.apiferry]
+url = "https://HOST/mcp"
+http_headers = { "Authorization" = "Bearer af_TOKEN" }
+
+|
+
+Cursor | ~/.cursor/mcp.json | {"mcpServers":{"apiferry":{"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}
+
+|
+
+VS Code (Copilot) | .vscode/mcp.json | {"servers":{"apiferry":{"type":"http","url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}
+
+|
+
+Windsurf | ~/.codeium/windsurf/mcp_config.json | {"mcpServers":{"apiferry":{"serverUrl":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}
+
+|
+
+Cline | MCP Servers → Configure | {"mcpServers":{"apiferry":{"type":"streamableHttp","url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}
+
+|
+
+Zed | settings file | "context_servers": {"apiferry": {"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}
+
+|
+
+LM Studio (local models) | Program → Install → Edit mcp.json | {"mcpServers":{"apiferry":{"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}
+
+|
+
+Tools without header support (JetBrains AI Assistant, older clients) | their MCP settings, as a command | npx -y mcp-remote https://HOST/mcp --header "Authorization:Bearer af_TOKEN"
+
+(needs Node.js) |
+
+Ollama runs models but isn't an MCP client itself. Use it through a tool above that supports it, for example LM Studio, Cline or Open WebUI.
+
+ChatGPT: it connects to custom MCP servers only by signing in with OAuth, and only to servers reachable from the internet over HTTPS. Apiferry doesn't offer OAuth sign-in for MCP yet, so use one of the tools above.
+
+HTTP or HTTPS: a plain http:// address works for tools on your own network (all of them except Claude.ai, which connects from the internet). To put a server on the internet with free HTTPS, see Connect → over the internet.
+
+security
+
+### The token acts as you
+
+#### Your permissions
+The token sees your workspaces and has your roles. It can't do what you can't.
+
+#### Revoke any time
+Delete the token in your account and the AI tool loses access at once.
+
+#### Use HTTPS
+Over the internet, always use HTTPS so the token isn't sent in the clear. Keep the token as private as a password.
+
+questions
+
+### Questions people ask
+
+Does Apiferry send my data to an AI company?No. Apiferry only answers when your AI tool asks, and only with what that tool requests through your token. What your AI tool then does with it is up to that tool and its provider.
+Does it cost anything, or need an AI key?No. Apiferry stores no AI key and pays for no AI. Your AI tool uses its own subscription or model.
+Does it work with local models?Yes, through an MCP client. Any AI tool that speaks MCP can connect, whichever model it runs: Claude, GPT, Gemini or a local model. LM Studio is one example. Ollama runs models but is not an MCP client itself, so use it through LM Studio, Cline or Open WebUI.
+Can I use it from ChatGPT?Not yet. ChatGPT connects to custom MCP servers only with OAuth sign-in, and only to servers reachable from the internet over HTTPS. Apiferry does not offer OAuth sign-in for MCP yet, so use one of the tools in the table.
+What can the assistant see and change?What you can. The token acts as you: it sees your workspaces and has your roles. Editing needs the Editor role. Revoke the token and access stops.
+Does it work on my office network?Yes. A plain http:// address works for tools on your own network. Claude.ai connects from the internet, so it needs a server reachable over HTTPS.
+
+Full reference: the MCP guide on GitHub.
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Postman vs Insomnia vs Yaak vs Apiferry: feature comparison
+
+URL: https://saikatnjm.github.io/apiferry/compare.html
+
+Postman vs Insomnia vs Yaak vs Apiferry: feature comparison
+
+-
+
+-
+
+-
+
+Skip to content
+
+in short
+
+### Where each one is ahead
+
+#### Apiferry
+Free for a whole team on your own server, with live sync, roles, comments, mock servers, monitors and published docs. Runs pm.* scripts. Native Rust, no web engine.
+
+#### Postman
+The most complete platform: an MCP client, Flows, the API Network, cloud monitors and many integrations. Teams need a paid plan.
+
+#### Insomnia
+Open source, with plugins, an MCP client, a design-first OpenAPI editor and Git Sync. Roles need Pro.
+
+#### Yaak
+Fast and tidy, with plugins and files that live in Git. No scripting, and a licence is needed for work use.
+
+the full table
+
+### Every feature, four apps
+Scroll sideways on a small screen; the feature names stay put.
+
+| Apiferry | Postman | Insomnia | Yaak |
+Price & licence |
+Free for a whole team1 | unlimited users | Paid1from $19/user/mo | Limited1 | Paid1for work use |
+Open source2 | MIT | | Apache 2.0 | MIT |
+Self-host the team server3 | | | Via Git3 | Via Git3 |
+Works offline, no account4 | | Limited4 | | |
+Footprint |
+Native app: no Electron, no WebView5 | Rust + egui | Electron | Electron | Partial5Tauri, system WebView |
+Memory at idle · time to ready6 | 79 MB · 0.1 s | 599 MB · 9.3 s | 755 MB · 7.7 s | 438 MB · 2.0 s |
+Requests |
+REST / HTTP | | | | |
+GraphQL7 | | | | |
+gRPC8 | | | | |
+WebSocket9 | | | | |
+Socket.IO10 | | | | |
+MQTT11 | | | | |
+Server-Sent Events12 | | | | |
+Scripts & runs |
+Postman pm.* scripts and tests13 | | | Partial13own insomnia.* API | |
+Collection runner with CSV/JSON data14 | | | | |
+Team |
+Real-time team sync15 | free | Paid15 | Partial15 | Git |
+Roles & permissions16 | free | Paid16 | Paid16 | |
+Comments on requests17 | | Paid17 | | |
+Version history & restore18 | | | commits | Git |
+Fork & merge19 | | | branches | Via Git19 |
+Team chat inside the app20 | channels, DMs, files, snippets, read ticks | | | |
+Tools |
+Mock servers21 | | | | |
+Scheduled runs (monitors)22 | | Limited22 | | |
+Publish API documentation23 | | | | |
+Code snippets24 | | | | |
+Cookie manager25 | | | | |
+OAuth 2.0 token helper26 | | | | |
+Environments & secrets27 | | | | |
+Keep chosen request fields only on this device28 | body, headers, params, auth | Partial28variables only | Partial28variables only | Partial28variables only |
+Import |
+Postman & Insomnia exports29 | | | | |
+OpenAPI / Swagger and cURL30 | | | | |
+HAR files31 | | | | |
+AI & extensions |
+MCP server for AI assistants32 | built in | needs an account | | Plugin32 |
+Test MCP servers (MCP client)33 | | | | |
+Plugins34 | | integrations | | |
+
+yes · no · Paid needs a paid plan or licence · Limited with limits · a small number opens the row's notes and sources. Checked against each app's own docs and pricing, December 2026.
+
+### Notes & sources
+
+- ↑ Apiferry: no plans or seats, every feature for any number of people. Postman: the Free plan is one user and can't create a team (since March 2026); Team is $19 per user per month, billed yearly. Insomnia: the free Essentials plan has unlimited cloud projects, but Git Sync is for up to 3 users and roles need Pro ($12 per user per month). Yaak: free for personal use; work use needs a licence ($149 per user per year for Business). Sources: Postman plans, Postman pricing, Insomnia pricing, Yaak pricing.
+- ↑ Postman's app is proprietary (its Newman CLI and runtime library are open source). Yaak's source is MIT; the paid licence covers the prebuilt app. Sources: Apiferry LICENSE, Kong/insomnia, mountain-loop/yaak.
+- ↑ Apiferry's team server is one program you run yourself (Linux, macOS, Windows or Docker). Postman has no self-hosted sync server. Insomnia and Yaak have no sync server to host, but can share through a Git repository you control. Sources: Apiferry self-hosting, Postman pricing, Insomnia storage, Yaak Git sync.
+- ↑ Apiferry: pick This computer and the built-in server runs inside the app (crates/native/src/local.rs). Postman without signing in is the lightweight API Client: it sends requests but can't save collections or use environments. Insomnia: the local Scratch Pad and Local Vault. Yaak: no account needed. Sources: Postman API Client, Insomnia storage, Yaak privacy.
+- ↑ Apiferry draws its window in Rust with egui: no web engine. Postman and Insomnia ship Electron (their own Chromium and Node.js); Postman's docs don't name it, its installed app does. Yaak is Tauri: a Rust backend with a React UI in the system's web engine. Sources: Kong/insomnia, mountain-loop/yaak, our method.
+- ↑ Measured on one PC with one script; lower is better. A dash means that app isn't measured yet. Every number, the machine and the method are on the benchmarks page.
+- ↑ Sources: Apiferry protocols, Postman API Client, insomnia.rest, Yaak docs.
+- ↑ Sources: Apiferry protocols, Postman API Client, insomnia.rest, Yaak docs.
+- ↑ Sources: Apiferry protocols, Postman API Client, insomnia.rest, Yaak docs.
+- ↑ Yaak's docs list HTTP, GraphQL, gRPC, WebSocket and SSE, not Socket.IO or MQTT. Insomnia's home page lists Socket.IO. Sources: Apiferry protocols, Postman API Client, insomnia.rest, Yaak docs.
+- ↑ MQTT is an open feature request for Insomnia (GitHub issue #2731). Sources: Apiferry protocols, Postman API Client, Insomnia #2731, Yaak docs.
+- ↑ Sources: Apiferry sse.rs, Postman blog, insomnia.rest, Yaak docs.
+- ↑ Apiferry runs pre-request and test scripts with pm.test, pm.expect, pm.sendRequest and variables, sandboxed in QuickJS. Insomnia has its own Postman-like insomnia.* scripting; it says scripts imported from Postman should work. Yaak has no request scripting (template functions and plugins instead). Sources: Apiferry scripting, Insomnia scripts, Yaak scripting.
+- ↑ Postman: collection runs are unlimited on all plans. Insomnia: unlimited runner; data files confirmed in its inso CLI. Yaak sends a folder's requests together or from its CLI, without data files. Sources: Apiferry datafile.rs, Postman plans, inso run collection, Yaak runs.
+- ↑ Apiferry: every save reaches teammates over a live connection, and a stale save is refused, never overwritten (crates/server/src/ws.rs). Postman: shared workspaces need a paid plan. Insomnia: Cloud Sync works with commits, push and pull. Yaak: files in a folder you sync with Git or Dropbox. Sources: Postman Free and Solo, Insomnia storage, Yaak Git sync.
+- ↑ Apiferry: team and workspace roles, private workspaces and per-collection Editor or Viewer (crates/server/src/roles.rs). Postman: workspace roles from Team. Insomnia: access control with Pro. Sources: Postman pricing, Insomnia RBAC.
+- ↑ Postman lists commenting on Free, but Free has no shared workspace to comment in. We found no comments in Insomnia's or Yaak's docs. Sources: Apiferry comments.rs, Postman pricing.
+- ↑ How long Postman keeps history depends on the plan (collection recovery is 90 days on Team). Sources: Apiferry history.rs, Postman changelog, Insomnia storage, Yaak Git sync.
+- ↑ Sources: Apiferry fork.rs, Postman pull requests, Insomnia storage, Yaak Git sync.
+- ↑ Apiferry: channels and direct messages, unread counts, read ticks in direct messages, @mentions, emoji, files up to 10 MB, text snippets with colours, and a request, collection or environment attached as a card that opens it (crates/server/src/chat.rs). Viewers can chat too. We found no built-in team chat in Postman's, Insomnia's or Yaak's docs; Postman has comments on requests. Sources: Apiferry teams.
+- ↑ Postman: mock usage is unlimited on all plans. Insomnia: cloud mocks (1,000 requests a month free) or self-hosted. Sources: Apiferry mock.rs, Postman plans, Insomnia mocks.
+- ↑ Apiferry: your server runs a collection every 5 minutes to daily (crates/server/src/monitors.rs). Postman: 1,000 monitor requests a month on Free. Insomnia and Yaak: run from CI with their CLIs instead. Sources: Postman pricing, Insomnia pricing.
+- ↑ Postman's published docs carry its branding on Free. Not in Insomnia's or Yaak's docs. Sources: Apiferry share.rs, Postman pricing.
+- ↑ Yaak: Copy as cURL built in, 21 languages with the HTTP Snippet plugin. Sources: Apiferry codegen.rs, Insomnia requests, Yaak snippets.
+- ↑ Sources: Apiferry cookiejar.rs, Insomnia data security, Yaak cookies.
+- ↑ Sources: Apiferry oauth.rs, Insomnia auth, Yaak OAuth 2.0.
+- ↑ All four have environments with secret values hidden on screen. A local vault of secrets that never syncs: Postman Vault (Local Vault on Free), Insomnia's vault key and private sub-environments, Yaak's encrypted secrets in the OS keychain. Apiferry's pm.vault store is in its web app; in the desktop app, globals stay on the device. Sources: Postman variables, Insomnia environments, Yaak secrets.
+- ↑ Apiferry: lock a request's body, single header or parameter values, or its auth; the value stays on your computer, is never sent to the server, and teammates see "Kept private by" instead (crates/core/src/private.rs). The others keep variables private (Postman local values and Vault, Insomnia private sub-environments, Yaak encrypted secrets), not individual request fields. Sources: Apiferry teams, Postman variables, Insomnia environments, Yaak secrets.
+- ↑ Sources: Apiferry importers, Postman import, Insomnia import, Yaak import.
+- ↑ Sources: Apiferry importers, Postman import, Insomnia import, Yaak import.
+- ↑ No HAR importer in Yaak's docs or plugins. Sources: Postman blog, Insomnia import, Yaak import.
+- ↑ Lets Claude and other assistants read and send your requests. Apiferry's is part of its server, with the user's own permissions (crates/server/src/mcp.rs). Insomnia documents none; Yaak has an MCP server plugin. Sources: Apiferry MCP, Postman MCP server, Yaak MCP.
+- ↑ Postman and Insomnia can connect to an MCP server and call its tools. Apiferry can't yet. Sources: Postman MCP requests, Insomnia MCP clients.
+- ↑ Insomnia and Yaak have plugin systems with public directories. Postman has integrations with other services rather than app plugins. Apiferry has neither. Sources: Insomnia plugins, Yaak plugins.
+
+questions
+
+### Questions people ask
+
+Which is the best free Postman alternative for a team?If you want live sync, roles and unlimited users without per-seat pricing, a self-hosted server like Apiferry's fits. Insomnia's free Essentials plan also shares through its cloud, with Git Sync for up to 3 users. Yaak shares through Git and needs a licence for work use.
+Does Insomnia or Yaak run Postman scripts?Insomnia has its own Postman-like insomnia.* scripting and says scripts imported from Postman should work. Yaak has no request scripting. Apiferry runs Postman's pm.* pre-request and test scripts.
+What does Postman do that Apiferry doesn't?Postman can act as an MCP client to test MCP servers, has Flows, the public API Network, cloud-hosted monitors, many integrations and vendor support. Insomnia and Yaak have plugin systems, which Apiferry doesn't.
+
+Side by side with one app: Apiferry vs Postman · Apiferry vs Insomnia · the comparison guide, with measurements
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## API client benchmarks: Apiferry vs Postman, Insomnia and Yaak
+
+URL: https://saikatnjm.github.io/apiferry/benchmarks.html
+
+API client benchmarks: Apiferry vs Postman, Insomnia and Yaak
+
+-
+
+-
+
+-
+
+Skip to content
+
+every metric, same PC
+
+#### Installed size
+MB on disk
+Apiferry18
+Postman653
+Insomnia1,654
+Yaak229
+Apiferry: 13× less than the next best
+
+#### Download size
+MB
+Apiferry9
+Postman174
+Insomnia463
+Yaak80
+Apiferry: 9.3× less than the next best
+
+#### Memory at idle
+MB (PSS, whole process tree, after 30 s)
+Apiferry79
+Postman599
+Insomnia755
+Yaak438
+Apiferry: 5.5× less than the next best
+
+#### Peak memory while starting
+MB (summed RSS, an upper bound)
+Apiferry97
+Postman995
+Insomnia1,215
+Yaak613
+Apiferry: 6.3× less than the next best
+
+#### CPU while idle
+% of one core, window open, untouched
+Apiferry0.0
+Postman13.5
+Insomnia2.9
+Yaak0.6
+no CPU at all while idle">Apiferry: no CPU at all while idle
+
+#### Time to ready
+seconds, launch → window up and settled
+Apiferry0.1
+Postman9.3
+Insomnia7.7
+Yaak2.0
+Apiferry: 20× faster than the next best
+
+#### Processes
+running while idle
+Apiferry1
+Postman7
+Insomnia7
+Yaak4
+Apiferry: 4.0× less than the next best
+
+cold start
+
+### Cold start, replayed.
+
+bench/results-2026-12-12.jsonl↻ replay0.00 s
+Apiferry0.2.12
+READY
+0.1 s
+
+Yaak2026.9.1
+READY
+2.0 s
+
+Insomnia13.5.0
+READY
+7.7 s
+
+Postman11.71.7
+READY
+9.3 s
+
+launch → ready
+
+raw table
+
+### All results
+
+| Version | First window (s) | Ready (s) | Idle memory (MB) | Peak (MB) | Idle CPU (%) | Processes | On disk (MB) | Download (MB) |
+Apiferry | 0.2.12 | 0.10 | 0.1 | 79 | 97 | 0.0 | 1 | 18 | 9 |
+Postman | 11.71.7 | 0.68 | 9.3 | 599 | 995 | 13.5 | 7 | 653 | 174 |
+Insomnia | 13.5.0 | 2.16 | 7.7 | 755 | 1,215 | 2.9 | 7 | 1,654 | 463 |
+Yaak | 2026.9.1 | 0.10 | 2.0 | 438 | 613 | 0.6 | 4 | 229 | 80 |
+
+scripts/bench.py
+
+### The team server
+Measured with scripts/bench.py.
+
+12ms
+server startup
+
+9.2MB
+server memory at idle
+
+36MB
+with a 5,000-request workspace
+
+2.3ms
+save → teammate's screen (p50)
+
+158ms
+import 5,000 requests
+
+13MB
+the whole server + web app, one file
+
+method
+
+### Method
+
+- Ready: launch until a window exists and the app's whole process tree has settled (under 10% of one core, averaged over 1.5 s). Electron apps never go fully silent, so "settled" is the fair bar.
+
+- Idle memory: PSS of every process in the app's tree after 30 s idle. PSS splits shared pages fairly, so shared libraries aren't double-counted.
+
+- Idle CPU: CPU time used by the whole tree over 15 s with the window open and untouched.
+
+- Two passes: memory from the first (30 s idle); first window, ready and idle CPU from a second pass on a quiet machine (15 s idle), because background load slowed some first-pass launches. Raw numbers for every run are in bench/.
+
+- Install size: the installed app folder or program file. Apiferry's desktop app is one native program: no web engine is bundled or borrowed. Yaak, a Tauri app, uses the web engine that ships with the OS, which isn't counted in its size.
+
+- Fresh profiles, signed out. The Electron apps (Postman, Insomnia) ran straight from their install folders with --no-sandbox --ozone-platform=x11 so the script could see their windows. Yaak and Apiferry ran as installed, with no flags.
+
+python3 scripts/bench-desktop.py Postman /snap/postman/current/usr/share/postman/postman --no-sandbox --ozone-platform=x11
+python3 scripts/bench-desktop.py Insomnia ./squashfs-root/insomnia --no-sandbox --ozone-platform=x11
+python3 scripts/bench-desktop.py Apiferry ~/.local/bin/apiferry
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+
+## Why Rust: how the Apiferry API client stays this light
+
+URL: https://saikatnjm.github.io/apiferry/why-rust.html
+
+Why Rust: how the Apiferry API client stays this light
+
+-
+
+-
+
+-
+
+Skip to content
+
+what Rust buys you
+
+#### No garbage collector
+Rust frees memory the moment it's no longer used. No GC heaps growing in the background, no pauses while you type.
+
+#### No web engine at all
+The desktop app draws its own window with egui, on the GPU: no Electron, no WebView, no HTML. Electron apps ship their own Chromium; Tauri apps borrow the system's web engine. Apiferry needs neither.
+
+#### Idle means idle
+The window repaints only on input, network events or a running animation. No timers, no polling, so it sits at 0% CPU while you read a response.
+
+#### A web UI for browsers too
+The team server also serves the interface as Rust compiled to WebAssembly (Leptos), 585 KB compressed, so teammates can work from any browser.
+
+#### One file, server included
+The server, the web app and the database engine (SQLite) are one binary. No Node, no PostgreSQL, no Docker required. The desktop app carries the same server inside for This computer.
+
+#### Async all the way
+Tokio and Axum handle thousands of connections on a couple of threads. A save reaches teammates over WebSocket in milliseconds.
+
+#### Memory safe
+Whole classes of crashes and security bugs (use-after-free, data races) are ruled out by the compiler before the app ever runs.
+
+the stack
+
+### What you're running
+
+#### Electron client
+
+- Bundled Chromiumper app
+- Node.js main processGC
+- Renderer + GPU + utility processesGC each
+- Large JS bundleparsed at start
+
+#### Apiferry desktop
+
+- Native UI (egui)drawn on the GPU, no WebView
+- Rust core: tokio, reqwest, rustlsno GC
+- pm.* scripts in QuickJSstarted only when a script runs
+- Embedded server + SQLitefor This computer
+
+crates/server/src/api.rs
+
+### A taste of the code
+Saving a request: check the revision, write, broadcast. No framework magic.
+
+crates/server/src/api.rsupdate_item (trimmed)
+// crates/server/src/api.rs: update_item (trimmed). A stale save is refused,
+// never silently overwritten, and the change is pushed to everyone in the workspace.
+if !b.force && b.base_rev.is_some_and(|r| r != cur.rev) {
+return Err(ApiError::conflict(json!(cur))); // "Use theirs / Keep mine"
+}
+next.rev = cur.rev + 1;
+db::save_item(&c, &next)?;
+st.emit(Event::ItemUpserted { workspace_id, item: next.clone() }); // WebSocket broadcast
+Ok(Json(next))
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Apiferry security: passwords, sessions, secrets and how to report a vulnerability
+
+URL: https://saikatnjm.github.io/apiferry/security.html
+
+Apiferry security: passwords, sessions, secrets and how to report a vulnerability
+
+-
+
+-
+
+-
+
+Skip to content
+
+built into the team server
+
+### Accounts and sessions
+
+#### Argon2 password hashing
+Passwords are stored as argon2 hashes, never as plain text.
+
+#### Sign-in throttling
+Sign-in is throttled to 10 failures per 15 minutes.
+
+#### Session tokens stored as hashes
+The server keeps only a hash of each session token.
+
+#### Signed out everywhere on a password change
+Setting a new password signs the person out of every session and removes their API tokens.
+
+#### An audit log for admins
+Admins get an audit log. Every step of a password reset is in it.
+
+#### Two-step sign-in
+Each person can turn on authenticator codes (RFC 6238: 30 seconds, SHA-1, 6 digits). Each code works once. A lost phone is handled by an admin, who turns it off in Users.
+
+#### Password reset without email
+An admin approves a request and gives the person a one-time code. It works once, for 15 minutes, and stops after 5 wrong tries. The server keeps only a hash of it.
+
+#### Sign-up off, invite links on
+Keep --allow-signup off on a public server and use invite links instead.
+
+on your computer
+
+### Secrets that never leave it
+
+#### The Vault stays local
+Vault secrets are kept only on your computer, in an owner-only file. They are never sent to the server, shared with your team or exported. See Vault.
+
+#### Requests from your own PC
+In the desktop app, requests are sent from your own PC. In the web app the server sends the request, so it can reach the server's own network. If that matters, use the desktop app.
+
+#### Backups leave secrets out
+Git backups write tokens, passwords, API keys and secret variables empty unless you tick the option to include them.
+
+office network
+
+### The office address is checked first
+
+- After sign-in the server gives each person a key of their own. On the office network the app asks the server to prove that key before it sends its session there.
+
+- The server answers that check only on the local network, never through a tunnel or proxy. Another machine at the same address on some other network gets nothing.
+
+- Inside the office the traffic is plain HTTP, as on any office network. Keep port 8080 closed to the internet on the router; only the tunnel should reach it from outside.
+
+- For a public server, use HTTPS so passwords and tokens never cross the internet as plain HTTP. See Office network.
+
+downloads
+
+### Checking what you download
+
+Every release has a SHA256SUMS file listing every download. The one-line installers check the file against it and install nothing if it doesn't match.
+
+found a problem?
+
+### Reporting a vulnerability
+
+- Please do not open a public issue. On the GitHub repository, use Security tab, Report a vulnerability, and include the version, how to reproduce and the impact.
+
+- We aim to confirm a report within 7 days and to ship a fix as fast as its severity needs. You are credited in the release notes unless you prefer otherwise.
+
+- Security fixes go into the latest release, so please update before reporting. In scope: the server, the web UI, the desktop apps and the install scripts.
+
+Full policy: SECURITY.md · Server checklist: self-hosting guide
+
+
+## Apiferry vs Postman — an open-source Postman alternative
+
+URL: https://saikatnjm.github.io/apiferry/vs-postman.html
+
+Apiferry vs Postman — an open-source Postman alternative
+
+-
+
+-
+
+-
+
+Skip to content
+
+disk
+36×
+smaller on disk
+18 MB vs 653 MB
+
+memory
+7.6×
+less memory at idle
+79 MB vs 599 MB
+
+cpu
+0%
+no CPU at all while idle
+Postman: —% of a core
+'>cpu
+0%
+no CPU at all while idle
+Postman: 13.5% of a core
+
+startup
+93×
+faster to ready
+0.1 s vs 9.3 s
+
+Apiferry 0.2.12 vs Postman 11.71.7
+
+### Side by side
+
+| Apiferry | Postman |
+
+Desktop app built with | Native Rust (egui): no Electron, no WebView | Electron (bundled Chromium + Node.js) |
+
+Installed size | 18 MB36× | 653 MB |
+
+Memory at idle | 79 MB7.6× | 599 MB |
+
+Processes | 1 | 7 |
+
+Time to a usable window | 0.1 s93× | 9.3 s |
+
+Account needed | No. This computer works with no account; a team server uses its own accounts | A Postman account for collections, sync and teams |
+
+Where your collections live | Your own server (or just your PC) | Postman's cloud, under a Postman account |
+
+Team size | Unlimited, free | Free plan: one user; teams need a paid plan (since March 2026) |
+
+Source code | Open source (MIT) | Proprietary |
+
+Save a token from a login response | Click it. Or keep your pm.environment.set line | Write a post-response script |
+
+Import from a docs link | Swagger UI / Redoc / raw spec URL, plus a security check | Spec URL import |
+
+AI assistants | Built-in MCP server, works with any MCP tool | Postman's own AI features |
+
+Collections, folders, environments, shortcuts | Same model, same names, Postman v2.1 import/export | The original |
+
+being honest
+
+### When Postman is still the better pick
+
+Being honest helps you choose. Apiferry runs pm.* pre-request and test scripts (pm.test, pm.expect, pm.sendRequest), a collection runner, mock servers and monitors on your own server. Postman still has more: Flows, the public API Network, hosted monitors that run from Postman's cloud, a long list of integrations, and vendor support with an SLA. If your team depends on those, stay. If you mostly build, send, test and share requests, you won't miss them.
+
+With Insomnia and Yaak too, feature by feature: the full comparison →
+
+migration
+
+### Switch in a minute
+
+- In Postman: collection ⋯ → Export (v2.1). Environments: ⋯ → Export. Or export a full data dump from Settings.
+
+- In Apiferry: drop the files anywhere in the window. Folders, auth, variables and examples come across.
+
+- Invite your team with a link. Done.
+
+Every detail, including globals and what doesn't come across: How to migrate from Postman, step by step →
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Apiferry vs Insomnia — two open-source clients, very different weights
+
+URL: https://saikatnjm.github.io/apiferry/vs-insomnia.html
+
+Apiferry vs Insomnia — two open-source clients, very different weights
+
+-
+
+-
+
+-
+
+Skip to content
+
+disk
+92×
+smaller on disk
+18 MB vs 1,654 MB
+
+download
+54×
+smaller download
+9 MB vs 463 MB
+
+memory
+9.6×
+less memory at idle
+79 MB vs 755 MB
+
+cpu
+0%
+no CPU at all while idle
+Insomnia: —% of a core
+'>cpu
+0%
+no CPU at all while idle
+Insomnia: 2.9% of a core
+
+Apiferry 0.2.12 vs Insomnia 13.5.0
+
+### Side by side
+
+| Apiferry | Insomnia |
+
+Desktop app built with | Native Rust (egui): no Electron, no WebView | Electron (bundled Chromium + Node.js) |
+
+Installed size | 18 MB92× | 1,654 MB |
+
+Memory at idle | 79 MB9.6× | 755 MB |
+
+Peak memory while starting | 97 MB13× | 1,215 MB |
+
+Processes | 1 | 7 |
+
+Team sync | Your own server, live over WebSocket, unlimited members | Kong cloud sync, Git sync, or local only |
+
+Source code | MIT | Open source (Apache 2.0) |
+
+Postman habits | Postman layout, names and shortcuts; pm.*.set lines run | Its own layout and scripting |
+
+Import | Insomnia v4 + v5, Postman, OpenAPI, Hoppscotch, HAR, cURL, docs links | Many formats |
+
+being honest
+
+### When Insomnia is the better pick
+
+Insomnia has a plugin ecosystem, a design-first OpenAPI editor with linting, and Git sync built in. If you need those, use it. Apiferry focuses on fast everyday REST, GraphQL, WebSocket and gRPC work for teams who keep their data on their own server, on hardware of any age.
+
+With Postman and Yaak too, feature by feature: the full comparison →
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Apiferry vs Bruno — Git-file collections or a live team server
+
+URL: https://saikatnjm.github.io/apiferry/vs-bruno.html
+
+Apiferry vs Bruno — Git-file collections or a live team server
+
+-
+
+-
+
+-
+
+Skip to content
+
+at a glance
+
+### Six API clients, one table
+
+| Built with / app type | Offline and no account | Team sharing | Self-hosted team server |
+
+Apiferry | Native Rust (egui) | Yes (This computer mode) | Self-hosted server, live sync, roles | Yes, free, unlimited users |
+
+Bruno | Electron desktop app, open source | Yes | Through Git, as plain files | — |
+
+Yaak | Tauri (Rust + system WebView) | Yes, no account | Through Git or shared folders | — |
+
+Insomnia | Electron | Account needed for cloud and Git sync | Cloud or Git sync | — |
+
+Hoppscotch | Open-source web app, also a desktop app | — | — | Yes, self-hostable |
+
+Postman | Electron | Account needed for collections and teams | Paid plans (Free is one user) | — |
+
+"—" means we don't state it here. Check each tool's own site. Apiferry measured 79 MB at idle and 18 MB installed (version 0.2.12); see the benchmarks.
+
+Apiferry vs Bruno
+
+### Side by side
+
+| Apiferry | Bruno |
+
+Desktop app built with | Native Rust (egui): no Electron, no WebView | Electron |
+
+Source code | Open source (MIT) | Open source |
+
+Where collections live | Your own server, or just your PC | Plain files you commit to Git |
+
+Offline, no account | Yes. This computer mode needs no account | Yes |
+
+Team sharing | Self-hosted server, live sync, roles, unlimited users | Through Git: branches, pull requests and reviews |
+
+Self-hosted team server | Yes, free; one file to run | — |
+
+Browser access | Web UI served by your team server | — |
+
+Git | Optional Git backup of team workspaces from the server admin page (off by default) | The native way to share |
+
+Memory at idle (measured) | 79 MB (version 0.2.12) | Not measured here |
+
+being honest
+
+### Who should pick which
+
+Pick Bruno if you want every request as a file in your repo, reviewed in pull requests like code. Bruno is built around that workflow, and it works offline with no account.
+
+Pick Apiferry if your team wants live shared collections, roles and a browser view without per-seat pricing, or you want a small native app that keeps Postman-style names and pm.* scripts. It also imports Postman, Insomnia, Hoppscotch, OpenAPI, HAR and cURL.
+
+faq
+
+### Questions people ask
+
+Is Bruno an Electron app?Yes. Bruno is built on Electron and stores collections as plain-text files meant for Git.
+Is Bruno free and open source?Bruno is open source and works offline without an account. Check its site for paid plans and features.
+Does Apiferry work offline with no account?Yes. Pick This computer and the server is built into the app. Nothing leaves your machine.
+How do teams share collections in Apiferry?Run the free team server on any box and invite people with a link. Collections sync live, with roles and no user limit. The server can also back up workspaces to Git, if you turn that on.
+Which is lighter?Apiferry is a native Rust app with no bundled browser. On our test PC it used about 80 MB at idle (version 0.2.11). We did not measure Bruno, so we make no claim about it.
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+vs-bruno.htmlApiferry vs BrunoCollections as Git files, or a live team server.
+vs-hoppscotch.htmlApiferry vs HoppscotchA browser tool, or a native app with a web UI.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Apiferry vs Hoppscotch — browser tool or native app with a team server
+
+URL: https://saikatnjm.github.io/apiferry/vs-hoppscotch.html
+
+Apiferry vs Hoppscotch — browser tool or native app with a team server
+
+-
+
+-
+
+-
+
+Skip to content
+
+at a glance
+
+### Six API clients, one table
+
+| Built with / app type | Offline and no account | Team sharing | Self-hosted team server |
+
+Apiferry | Native Rust (egui) | Yes (This computer mode) | Self-hosted server, live sync, roles | Yes, free, unlimited users |
+
+Bruno | Electron desktop app, open source | Yes | Through Git, as plain files | — |
+
+Yaak | Tauri (Rust + system WebView) | Yes, no account | Through Git or shared folders | — |
+
+Insomnia | Electron | Account needed for cloud and Git sync | Cloud or Git sync | — |
+
+Hoppscotch | Open-source web app, also a desktop app | — | — | Yes, self-hostable |
+
+Postman | Electron | Account needed for collections and teams | Paid plans (Free is one user) | — |
+
+"—" means we don't state it here. Check each tool's own site. Apiferry measured 79 MB at idle and 18 MB installed (version 0.2.12); see the benchmarks.
+
+Apiferry vs Hoppscotch
+
+### Side by side
+
+| Apiferry | Hoppscotch |
+
+App type | Native Rust desktop app (egui), plus a web UI from your team server | Open-source web app; also a desktop app |
+
+Source code | Open source (MIT) | Open source |
+
+Self-hosting | Yes: one file, free, unlimited users | Yes, self-hostable |
+
+Offline, no account | Yes. This computer mode needs no account | — |
+
+Try it with nothing installed | Open the team server's web UI in a browser | Open it in a browser |
+
+Postman habits | Postman layout, names and shortcuts; pm.*.set lines run | Its own layout |
+
+Import | Postman, Insomnia, Hoppscotch, OpenAPI, HAR, cURL, docs links | — |
+
+Memory at idle (measured) | 79 MB (version 0.2.12) | Not measured here |
+
+being honest
+
+### Who should pick which
+
+Pick Hoppscotch if you want to test an API in a browser tab with nothing to install, or you want a self-hosted web tool for your team. That is what Hoppscotch is built for.
+
+Pick Apiferry if you want a fast native app that works offline, or a team server with live sync and roles that you run yourself. Apiferry imports Hoppscotch collections, so moving is easy.
+
+faq
+
+### Questions people ask
+
+Is Hoppscotch open source?Yes. Hoppscotch is an open-source web app, and it can be self-hosted. It also has a desktop app.
+Can Apiferry import Hoppscotch collections?Yes. Apiferry imports Hoppscotch, Postman, Insomnia, OpenAPI, HAR and cURL.
+Does Apiferry have a web version?Yes. The team server serves a web UI, so teammates can use a browser or the desktop app.
+Does Apiferry work offline with no account?Yes. Pick This computer and nothing leaves your machine.
+Is self-hosting Apiferry free?Yes. The team server is one file, MIT-licensed, with unlimited users and teams.
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+vs-bruno.htmlApiferry vs BrunoCollections as Git files, or a live team server.
+vs-hoppscotch.htmlApiferry vs HoppscotchA browser tool, or a native app with a web UI.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Find and replace across your workspace | Apiferry
+
+URL: https://saikatnjm.github.io/apiferry/features/find-and-replace.html
+
+Find and replace across your workspace | Apiferry
+
+-
+
+-
+
+-
+
+Skip to content
+
+features
+
+### What it does
+
+- Search URLs, params, headers, bodies, auth, scripts and variables across the workspace.
+- Match case and whole word options.
+- Results are grouped, with a checkbox on each so you choose what to change.
+- Replace always asks first and shows what will change. It warns when "Replace with" is empty.
+- It skips requests with unsaved changes, and requests that changed since the search.
+- Earlier versions stay in history.
+- Secret values (tokens, passwords, Authorization headers) are masked in results.
+
+in practice
+
+### How it works
+
+- Type what to find. Turn on match case or whole word if you need them.
+- Look through the grouped results and untick anything you want to keep.
+- Type the replacement and click Replace.
+- Check the preview, then confirm.
+
+questions
+
+### Questions people ask
+
+Can I undo a replace?Earlier versions stay in history.
+What if I leave Replace with empty?You get a warning first, because it would delete the matched text.
+Will it overwrite my unsaved work?No. Requests with unsaved changes are skipped, and so are requests that changed since the search.
+Are secrets shown in results?No. Tokens, passwords and Authorization headers are masked.
+
+free. really.
+
+### Try it yourself.
+
+Install guideAll featuresStar on GitHub
+
+more features
+
+### Keep exploring.
+
+office-network.htmlOffice network and tunnel, automaticallyIn the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.team-chat.htmlBuilt-in team chatChannels, direct messages, mentions, files and search, stored on your own team server.response-viewer.htmlResponse viewerWrap long tokens, search the body, pick a format and see a JSON list as a table.vault.htmlVaultKeep tokens and passwords on this computer only. Use them in requests and scripts without sharing them.trash.htmlTrashDeleted collections, requests and environments are listed with a Restore button.save-values.htmlSave values from a responsePick a variable and where it comes from in the response. Apiferry saves it after each send.team-management.htmlTeam managementSee your team in the top bar, invite people with a link and choose who sees each workspace.
+
+
+## Apiferry features: team chat, vault, find and replace and more
+
+URL: https://saikatnjm.github.io/apiferry/features/index.html
+
+Apiferry features: team chat, vault, find and replace and more
+
+-
+
+-
+
+-
+
+Skip to content
+
+office-network.htmlOffice network and tunnel, automaticallyIn the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.team-chat.htmlBuilt-in team chatChannels, direct messages, mentions, files, search and pinned messages, stored on your own team server.response-viewer.htmlResponse viewerWrap long tokens, search the body, pick a format and see a JSON list as a table.find-and-replace.htmlFind and replaceSearch every request part at once, then replace with a clear preview. Secrets stay masked.vault.htmlVaultKeep tokens and passwords on this computer only. Use them in requests and scripts without sharing them.trash.htmlTrashDeleted collections, requests and environments are listed with a Restore button.save-values.htmlSave values from a responsePick a variable and where it comes from in the response. Apiferry saves it after each send.team-management.htmlTeam managementSee your team in the top bar, invite people with a link and choose who sees each workspace.
+
+free. really.
+
+### Try it yourself.
+
+Install guideStar on GitHub
+
+
+## Office network and tunnel, automatically | Apiferry
+
+URL: https://saikatnjm.github.io/apiferry/features/office-network.html
+
+Office network and tunnel, automatically | Apiferry
+
+-
+
+-
+
+-
+
+Skip to content
+
+features
+
+### What it does
+
+- In the office the app talks straight to the team server over the LAN. Nothing goes through the tunnel, so chat and sync feel near-instant. The status bar shows Online · office network.
+- Outside the office it uses the public address by itself (for example Cloudflare Tunnel, Caddy or a VPN).
+- It switches routes when a connection drops, and checks again every 2 minutes while you are outside.
+- A request that never reached the server is retried once on the other route.
+- No setup: the server finds its own LAN address. Sign in with either address.
+- If you signed in with the LAN address, you also get the public one once the server has seen it through the tunnel.
+- When the app reconnects it re-learns the office address, so a new IP from the router is not a problem.
+
+in practice
+
+### How it works
+
+- Sign in to your team server with the LAN address or the public address.
+- The server gives you your own key after sign-in.
+- On the LAN, the app asks the server to prove it holds that key before sending your session. The server answers that check only from the local network, never through a tunnel or proxy.
+- Away from the office, the app uses the public address and tries the LAN again every 2 minutes.
+
+questions
+
+### Questions people ask
+
+Is my session safe on the office network?Yes. Before sending your session over the LAN, the app asks for proof of your key. The server answers only from the local network, never through a tunnel or proxy. A machine at the same IP somewhere else gets nothing.
+Do I need to configure anything?No. The server finds its own LAN address. You can sign in with either address.
+Is office traffic encrypted?Inside the office it is plain HTTP, as on any office network. Keep port 8080 closed on the router so it is not reachable from outside.
+What if my router gives the office a new IP?The app re-learns the office address when it reconnects.
+
+free. really.
+
+### Try it yourself.
+
+Install guideAll featuresStar on GitHubSelf-hosting guide
+
+more features
+
+### Keep exploring.
+
+team-chat.htmlBuilt-in team chatChannels, direct messages, mentions, files and search, stored on your own team server.response-viewer.htmlResponse viewerWrap long tokens, search the body, pick a format and see a JSON list as a table.find-and-replace.htmlFind and replaceSearch every request part at once, then replace with a clear preview. Secrets stay masked.vault.htmlVaultKeep tokens and passwords on this computer only. Use them in requests and scripts without sharing them.trash.htmlTrashDeleted collections, requests and environments are listed with a Restore button.save-values.htmlSave values from a responsePick a variable and where it comes from in the response. Apiferry saves it after each send.team-management.htmlTeam managementSee your team in the top bar, invite people with a link and choose who sees each workspace.
+
+
+## A response viewer that stays readable | Apiferry
+
+URL: https://saikatnjm.github.io/apiferry/features/response-viewer.html
+
+A response viewer that stays readable | Apiferry
+
+-
+
+-
+
+-
+
+Skip to content
+
+features
+
+### What it does
+
+- Long tokens wrap, so nothing runs off the screen. There is a toggle if you prefer not to wrap.
+- Search in the body with Ctrl+F. It shows a count like "3 of 12" and highlights every match.
+- A format picker: Auto, JSON, XML, HTML or Text.
+- Table view turns a JSON list into a grid. It works for bodies up to 5 MB.
+- Large bodies stay smooth.
+
+in practice
+
+### How it works
+
+- Send a request.
+- Pick a format, or leave it on Auto.
+- Press Ctrl+F to search the body and step through matches.
+- For a JSON list, switch to Table view.
+
+questions
+
+### Questions people ask
+
+How big a body can Table view show?Bodies up to 5 MB.
+Can I turn wrapping off?Yes. Wrapping long tokens is a toggle.
+How do I search the response?Press Ctrl+F in the body. It shows a count such as "3 of 12" and highlights every match.
+Which formats can I pick?Auto, JSON, XML, HTML and Text.
+
+free. really.
+
+### Try it yourself.
+
+Install guideAll featuresStar on GitHub
+
+more features
+
+### Keep exploring.
+
+office-network.htmlOffice network and tunnel, automaticallyIn the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.team-chat.htmlBuilt-in team chatChannels, direct messages, mentions, files and search, stored on your own team server.find-and-replace.htmlFind and replaceSearch every request part at once, then replace with a clear preview. Secrets stay masked.vault.htmlVaultKeep tokens and passwords on this computer only. Use them in requests and scripts without sharing them.trash.htmlTrashDeleted collections, requests and environments are listed with a Restore button.save-values.htmlSave values from a responsePick a variable and where it comes from in the response. Apiferry saves it after each send.team-management.htmlTeam managementSee your team in the top bar, invite people with a link and choose who sees each workspace.
+
+
+## Save values from a response, without scripts | Apiferry
+
+URL: https://saikatnjm.github.io/apiferry/features/save-values.html
+
+Save values from a response, without scripts | Apiferry
+
+-
+
+-
+
+-
+
+Skip to content
+
+features
+
+### What it does
+
+- A Save values tab on each request.
+- Pick a variable and where in the response it comes from, for example a token in the JSON body.
+- It is saved after each send.
+- With an environment selected, it goes to that environment's current value on this device. Otherwise it goes to the collection's variables.
+- A "How it works" guide in the app explains it.
+- Hover any {{variable}} to see its Initial and Current value, with copy buttons. Secrets are masked.
+
+in practice
+
+### How it works
+
+- Open the Save values tab on your login request.
+- Pick the variable and point to the token in the response.
+- Send the request. The value is saved.
+- Use {{token}} in your other requests.
+
+questions
+
+### Questions people ask
+
+Do I need to write a script?No. You pick the variable and where it comes from.
+Where does the value go?To the selected environment's current value on this device. With no environment selected, to the collection's variables.
+Can I still use scripts?Yes. Save values is the no-script way, not the only way.
+Can I see what a variable holds?Yes. Hover any {{variable}} to see its Initial and Current value, with copy buttons. Secrets are masked.
+
+free. really.
+
+### Try it yourself.
+
+Install guideAll featuresStar on GitHub
+
+more features
+
+### Keep exploring.
+
+office-network.htmlOffice network and tunnel, automaticallyIn the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.team-chat.htmlBuilt-in team chatChannels, direct messages, mentions, files and search, stored on your own team server.response-viewer.htmlResponse viewerWrap long tokens, search the body, pick a format and see a JSON list as a table.find-and-replace.htmlFind and replaceSearch every request part at once, then replace with a clear preview. Secrets stay masked.vault.htmlVaultKeep tokens and passwords on this computer only. Use them in requests and scripts without sharing them.trash.htmlTrashDeleted collections, requests and environments are listed with a Restore button.team-management.htmlTeam managementSee your team in the top bar, invite people with a link and choose who sees each workspace.
+
+
+## Built-in team chat for your API team | Apiferry
+
+URL: https://saikatnjm.github.io/apiferry/features/team-chat.html
+
+Built-in team chat for your API team | Apiferry
+
+-
+
+-
+
+-
+
+Skip to content
+
+features
+
+### What it does
+
+- Team channels shared by all of a team's workspaces.
+- Direct messages, one per pair of people, with read ticks.
+- @mentions, edit and delete, and share requests, files and snippets.
+- History loads 50 messages at a time as you scroll up, so nothing extra is downloaded.
+- Files download only when you click them.
+- Search across your chats, in text and file names. You get the newest 50 matches. Click one to jump to the message, with the messages around it. Ctrl+F opens it.
+- Pinned messages per chat: anyone in the chat can pin, up to 50, and a Pinned list shows them.
+- Notifications: pick a sound (Chime, Ding, Pop, Triple or Knock) and a volume. See an unread count on the dock or taskbar (Linux docks, Windows taskbar) and a window flash.
+
+in practice
+
+### How it works
+
+- Open chat from the app and pick a team channel or a person.
+- Write, @mention someone, or attach a file or snippet.
+- Scroll up for older messages. Use search to find a message and jump to it.
+- Choose your sound and volume in the notification settings.
+
+questions
+
+### Questions people ask
+
+Where are messages stored?In the SQLite database of your team server, on your own server.
+Does opening a chat download all the files?No. Files download only when you click them, and history loads 50 at a time.
+How many messages can I pin?Up to 50 per chat. Anyone in the chat can pin.
+How many search results do I get?The newest 50 matches. Click one to jump to it.
+
+free. really.
+
+### Try it yourself.
+
+Install guideAll featuresStar on GitHub
+
+more features
+
+### Keep exploring.
+
+office-network.htmlOffice network and tunnel, automaticallyIn the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.response-viewer.htmlResponse viewerWrap long tokens, search the body, pick a format and see a JSON list as a table.find-and-replace.htmlFind and replaceSearch every request part at once, then replace with a clear preview. Secrets stay masked.vault.htmlVaultKeep tokens and passwords on this computer only. Use them in requests and scripts without sharing them.trash.htmlTrashDeleted collections, requests and environments are listed with a Restore button.save-values.htmlSave values from a responsePick a variable and where it comes from in the response. Apiferry saves it after each send.team-management.htmlTeam managementSee your team in the top bar, invite people with a link and choose who sees each workspace.
+
+
+## Team management made simple | Apiferry
+
+URL: https://saikatnjm.github.io/apiferry/features/team-management.html
+
+Team management made simple | Apiferry
+
+-
+
+-
+
+-
+
+Skip to content
+
+features
+
+### What it does
+
+- Team members show in the top bar as avatars, with a +N when there are more. Admins also see an Invite button.
+- Invite by link (the easiest way) or by email. You can revoke links.
+- Roles for members.
+- Workspace settings show who can see each workspace.
+- Moving a personal workspace into a team asks first.
+
+in practice
+
+### How it works
+
+- Click Invite in the top bar (admins only).
+- Copy an invite link, or enter an email.
+- Set the person's role.
+- Revoke a link whenever you need to.
+
+questions
+
+### Questions people ask
+
+Who can invite people?Admins see the Invite button.
+Link or email?A link is the easiest. Email works too.
+Can I cancel an invite?Yes. You can revoke invite links.
+What happens if I move a personal workspace into a team?The app asks first, so it never happens by accident.
+
+free. really.
+
+### Try it yourself.
+
+Install guideAll featuresStar on GitHub
+
+more features
+
+### Keep exploring.
+
+office-network.htmlOffice network and tunnel, automaticallyIn the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.team-chat.htmlBuilt-in team chatChannels, direct messages, mentions, files and search, stored on your own team server.response-viewer.htmlResponse viewerWrap long tokens, search the body, pick a format and see a JSON list as a table.find-and-replace.htmlFind and replaceSearch every request part at once, then replace with a clear preview. Secrets stay masked.vault.htmlVaultKeep tokens and passwords on this computer only. Use them in requests and scripts without sharing them.trash.htmlTrashDeleted collections, requests and environments are listed with a Restore button.save-values.htmlSave values from a responsePick a variable and where it comes from in the response. Apiferry saves it after each send.
+
+
+## Trash: restore what you deleted | Apiferry
+
+URL: https://saikatnjm.github.io/apiferry/features/trash.html
+
+Trash: restore what you deleted | Apiferry
+
+-
+
+-
+
+-
+
+Skip to content
+
+features
+
+### What it does
+
+- Deleted collections, requests and environments are listed in Trash.
+- Each one has a Restore button.
+- It uses the server's history, so nothing extra is stored.
+
+in practice
+
+### How it works
+
+- Delete a collection, request or environment as usual.
+- Open Trash.
+- Click Restore next to the item.
+
+questions
+
+### Questions people ask
+
+What can I restore?Collections, requests and environments.
+Does Trash take extra space?No. It uses the server's history, so nothing extra is stored.
+How do I restore something?Open Trash and click Restore next to it.
+Is Trash a separate copy of my data?No. It reads the history your server already keeps.
+
+free. really.
+
+### Try it yourself.
+
+Install guideAll featuresStar on GitHub
+
+more features
+
+### Keep exploring.
+
+office-network.htmlOffice network and tunnel, automaticallyIn the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.team-chat.htmlBuilt-in team chatChannels, direct messages, mentions, files and search, stored on your own team server.response-viewer.htmlResponse viewerWrap long tokens, search the body, pick a format and see a JSON list as a table.find-and-replace.htmlFind and replaceSearch every request part at once, then replace with a clear preview. Secrets stay masked.vault.htmlVaultKeep tokens and passwords on this computer only. Use them in requests and scripts without sharing them.save-values.htmlSave values from a responsePick a variable and where it comes from in the response. Apiferry saves it after each send.team-management.htmlTeam managementSee your team in the top bar, invite people with a link and choose who sees each workspace.
+
+
+## Vault: secrets that stay on your computer | Apiferry
+
+URL: https://saikatnjm.github.io/apiferry/features/vault.html
+
+Vault: secrets that stay on your computer | Apiferry
+
+-
+
+-
+
+-
+
+Skip to content
+
+features
+
+### What it does
+
+- Secrets are kept only on this computer, in an owner-only file. They are never sent to the server.
+- Use one in a request as {{vault:name}}.
+- Use one in a script as pm.vault.
+- Values are masked, with an eye icon to reveal them.
+- Values set by scripts are masked too.
+
+in practice
+
+### How it works
+
+- Add a secret to the vault and give it a name.
+- Write {{vault:name}} in a URL, header or body, or use pm.vault in a script.
+- Click the eye to reveal a value when you need to see it.
+
+questions
+
+### Questions people ask
+
+Does the vault sync to my team server?No. Vault secrets stay on this computer and are never sent to the server.
+Where is the file?On this computer, in an owner-only file.
+How do I use a secret in a request?Write {{vault:name}}, using the name you gave it.
+Are values hidden on screen?Yes. They are masked, and the eye icon reveals them. Values set by scripts are masked too.
+
+free. really.
+
+### Try it yourself.
+
+Install guideAll featuresStar on GitHub
+
+more features
+
+### Keep exploring.
+
+office-network.htmlOffice network and tunnel, automaticallyIn the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.team-chat.htmlBuilt-in team chatChannels, direct messages, mentions, files and search, stored on your own team server.response-viewer.htmlResponse viewerWrap long tokens, search the body, pick a format and see a JSON list as a table.find-and-replace.htmlFind and replaceSearch every request part at once, then replace with a clear preview. Secrets stay masked.trash.htmlTrashDeleted collections, requests and environments are listed with a Restore button.save-values.htmlSave values from a responsePick a variable and where it comes from in the response. Apiferry saves it after each send.team-management.htmlTeam managementSee your team in the top bar, invite people with a link and choose who sees each workspace.
+
+
+## Apiferry guides: Postman alternatives, migration and self-hosting
+
+URL: https://saikatnjm.github.io/apiferry/blog/index.html
+
+Apiferry guides: Postman alternatives, migration and self-hosting
+
+-
+
+-
+
+-
+
+Skip to content
+
+comparisonInsomnia vs a Rust API client, honestly.Insomnia is open-source Electron; Apiferry is open-source with a native Rust desktop app. Measured memory, start-up, CPU and size on the same PC, team sync compared, and when Insomnia is the better pick.measuredPostman vs a Rust API client, measured.Electron vs native on the same PC: idle memory, start-up time, CPU and install size for Postman and Apiferry, why the gap exists, and when Postman is still the better pick.in RustA Postman alternative written in Rust.What a Postman-style API client built in Rust looks like: a native egui desktop app, a one-file team server, a browser UI in WebAssembly, measured numbers, and where Postman still wins.migration guideHow to migrate from Postman, step by step.Move your Postman collections, environments and globals to a free, open-source API client: what to export, how to import it, what comes across, and what to check afterwards.for teamsA free Postman alternative for teams, with no seat limit.Postman's Free plan is now one user. How to give a whole team shared collections, environments, roles and live sync for free with Apiferry, a self-hosted, open-source API client.self-hosting guideSelf-host your team's API client in ten minutes.Step by step: run the Apiferry team server on a PC, a Raspberry Pi or a VPS with Docker or one command, add free HTTPS, invite your team, and back it up. Free and open source.offline & no loginAn API client that works offline, with no account.Postman's Scratch Pad is gone. How to keep collections, environments and scripts fully offline with no sign-in, using Apiferry's This computer mode, and how to run a team on a network with no internet.lightweight & nativeA lightweight Postman alternative, drawn natively in Rust.Why Electron API clients feel heavy, what a native Rust app does differently, and measured memory, start-up time, CPU and size of Apiferry, Postman, Insomnia and Yaak on the same PC, for Windows, macOS and Linux.comparisonPostman vs Insomnia vs Yaak vs Apiferry, measured.A factual comparison of four desktop API clients: what each is built with, licence, where your data lives and how teams share, plus idle memory, start-up time, CPU and install size measured on the same PC.
+
+go deeper
+
+### Compare it yourself.
+
+compare.htmlFeature comparisonPostman, Insomnia, Yaak and Apiferry, feature by feature, with sources.
+benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.
+vs-postman.htmlApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.
+vs-insomnia.htmlApiferry vs InsomniaTwo open-source clients, very different weights.
+blog/GuidesMoving from Postman, self-hosting for a team, working offline, and honest comparisons.
+ai.htmlAI integrationUse Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.
+why-rust.htmlWhy RustA native window drawn in Rust: no Electron, no WebView, no garbage collector.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Insomnia vs a Rust API client
+
+URL: https://saikatnjm.github.io/apiferry/blog/insomnia-vs-rust-api-client.html
+
+Insomnia vs a Rust API client
+
+-
+
+-
+
+-
+
+Skip to content
+
+### The short answer
+
+Insomnia is a good open-source API client built on Electron. Apiferry is also open source, but its desktop app is native Rust (egui), with no web engine inside, and it adds a self-hosted team server. If you searched "Rust vs Insomnia", this page compares the two: what each is built with, how they measured on the same PC, and when Insomnia is the better pick.
+
+A note on the words. Insomnia is not itself a Rust app, so "Rust vs Insomnia" really means "a client built in Rust, against Insomnia". Here the Rust client is Apiferry.
+
+### At a glance
+
+| Apiferry | Insomnia |
+
+Desktop app built with | Native Rust (egui): no Electron, no WebView | Electron (bundled Chromium + Node.js) |
+
+Source code | MIT | Open source (Apache 2.0) |
+
+Team sync | Your own server, live over WebSocket, unlimited members | Kong cloud sync, Git sync, or local only |
+
+Habits | Postman layout, names and shortcuts; pm.*.set lines run | Its own layout and scripting |
+
+Import | Insomnia v4 + v5, Postman, OpenAPI, Hoppscotch, HAR, cURL, docs links | Many formats |
+
+The full feature-by-feature list, with sources, is on the compare page, and a shorter view is on Apiferry vs Insomnia.
+
+### Measured on the same PC
+
+Same machine, fresh profiles, three launches, median shown. Versions: Apiferry 0.2.11, Insomnia 13.5.0. Lower is better.
+
+| Apiferry | Insomnia |
+Memory at idle (MB) | 79 | 755 |
+Peak memory while starting (MB) | 97 | 1,215 |
+Time to ready (s) | 0.1 | 7.7 |
+CPU while idle (% of a core) | 0.0 | 2.9 |
+Installed size (MB) | 18 | 1,654 |
+Download size (MB) | 8.6 | 463.0 |
+Processes | 1 | 7 |
+
+2026-12-12 (Apiferry 0.2.12: 2026-12-14) · Intel Core i5-7400 (4 cores, 2017), 8 GB RAM, Ubuntu with GNOME (apps on X11 via XWayland), SATA SSD · median of 3 launches
+
+Apiferry used 9.6× less memory at idle, and its install is 92× smaller on disk. The download is 8.6 MB against 463 MB.
+
+One fairness note, which the benchmarks page also makes. On the day of the main run, Insomnia's GPU process kept redrawing on this PC and never settled (about 87% CPU). Rather than report that, we used Insomnia's lower figures for time to ready and CPU, taken on 2026-12-07 on the same PC. We would rather be generous to Insomnia than put a number in the table that could be a quirk of one machine. The details, the machine (a 2017 quad-core with 8 GB of RAM) and the script are on the benchmarks page.
+
+### Why the weights differ
+
+Insomnia ships a copy of Chromium and Node.js, like any Electron app, and runs several processes. Apiferry paints its own window on the GPU and runs as one process. It redraws only on input or a network event, so it idles at about nothing. More on that in Why Rust and in the post about lightweight clients.
+
+Weight is not everything. If your machine has plenty of memory, 755 MB of idle RAM may never bother you. It matters most on older laptops, on shared remote desktops, and when you keep an API client open all day next to an IDE, a browser and Docker.
+
+### Teams: server or Git or cloud
+
+This is the bigger difference in daily life. Insomnia shares through Kong's cloud, through Git, or not at all. Apiferry's team server is one file you run on a PC, a Raspberry Pi or a small VPS. Teammates use the desktop app or a browser, and a save reaches them live. Roles and invites come with it, and there is no seat limit. On one office network, see office network and team chat; for the setup, read self-host in ten minutes.
+
+A few features worth a look once you are in: the response viewer, find and replace, save values and the vault. For teams on one network, see office network and team chat. The full list is on the features page.
+
+### When Insomnia is the better pick
+
+Insomnia has things Apiferry does not try to match:
+
+- A plugin ecosystem. If you rely on plugins, that settles it.
+
+- A design-first OpenAPI editor with linting. If you write specs first and then build, Insomnia is built for that.
+
+- Git sync built in. If your team wants collections in a repository, Insomnia has it.
+
+If you already use other Kong products, Insomnia fits that world, too. Apiferry focuses on fast everyday REST, GraphQL, WebSocket and gRPC work for teams who keep their data on their own server, on hardware of any age.
+
+### What about speed of the requests themselves?
+
+An API client is rarely the slow part of a request. The network and the server you are calling decide that. What differs is everything around the request: how long the app takes to open, how smooth it feels while you type in a large collection, and what it costs your machine while you wait. Those are the things we measured, and they are the reasons to choose a lighter client. We make no claim that requests run faster.
+
+For large workspaces, the team server's own figures, such as importing 5,000 requests and the memory it uses with that workspace, are listed on the benchmarks page.
+
+### Which one should you pick?
+
+- Pick Insomnia if you design OpenAPI specs first, need its plugins, or want Git sync built in.
+
+- Pick Apiferry if you want a light, Postman-style client, a team server you host yourself, live sync with roles, and no seat limit.
+
+- Try both if you are unsure. They do not interfere with each other, and importing takes a minute.
+
+### Check it yourself
+
+The benchmark script is in the repository, so you can run it on your own PC. Or do the quick version: open each app cold, see how long until you can work, then look at the system monitor after a minute of doing nothing. Results on newer hardware will be closer. Results on older hardware tend to be further apart. We tested on a 2017 PC on purpose, because that is where the difference is easy to feel.
+
+Licences and plans change, so check Insomnia's own pricing page for current terms before you decide. And if you are weighing a third option, the four-way comparison also covers Yaak, and mentions Bruno.
+
+### Moving from Insomnia
+
+Apiferry imports Insomnia v4 and v5 exports. Export from Insomnia, drop the file into the Apiferry window, and check folders, auth and variables. It is easy to try alongside Insomnia, because neither touches the other's data. The steps are like the ones in the Postman migration guide. Get the app from the install page.
+
+Looking at Postman too? Read Postman vs a Rust API client, or the four-way comparison with Yaak.
+
+### Questions people ask
+Is Insomnia written in Rust?No. Insomnia is an Electron app. Apiferry is the Rust option, with a native egui desktop app.
+Is Apiferry lighter than Insomnia?On our test PC, yes. See the table above and the benchmarks page for memory, start-up, CPU and size, with versions and the date.
+Are both open source?Yes. Apiferry is MIT-licensed and Insomnia is open source under Apache 2.0.
+Can Apiferry import Insomnia data?Yes. It imports Insomnia v4 and v5 exports, plus Postman, OpenAPI, Hoppscotch, HAR, cURL and docs links.
+When should I stay with Insomnia?If you need its plugins, its design-first OpenAPI editor with linting, or built-in Git sync.
+
+read next
+
+### Keep reading
+
+vs-insomniaApiferry vs InsomniaTwo open-source clients, very different weights.blog/postman-vs-insomnia-vs-yaakPostman vs Insomnia vs Yaak vs Apiferry, measured.A factual comparison of four desktop API clients, with idle memory, start-up time, CPU and install size.blog/lightweight-postman-alternativeA lightweight Postman alternative, drawn natively in Rust.Why Electron API clients feel heavy, what a native Rust app does differently, and the measured numbers.benchmarksFull benchmarksEvery number, the machine, the method and the script to rerun it.installInstall ApiferryDesktop app for Windows, macOS and Linux, and the team server.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Lightweight Postman alternative: native Rust, no Electron
+
+URL: https://saikatnjm.github.io/apiferry/blog/lightweight-postman-alternative.html
+
+Lightweight Postman alternative: native Rust, no Electron
+
+-
+
+-
+
+-
+
+Skip to content
+
+### Where the weight comes from
+
+- Electron apps (Postman, Insomnia, Bruno) ship a private copy of Chromium and Node.js in every install, and run several processes: a main process, renderers, a GPU process, utilities. Each JavaScript heap has a garbage collector that keeps memory around.
+
+- Tauri apps (Yaak, for example) borrow the web engine your system already has (WebView2, WebKit or WebKitGTK). The download is much smaller, but a web engine still runs the interface.
+
+- A native app draws its own window. Apiferry uses egui, a Rust GUI library that paints on the GPU: no HTML, no CSS engine, no JavaScript runtime for the interface. It runs as one process.
+
+### Measured on the same PC
+
+Same machine, same day, fresh profiles, median of several launches, with a script anyone can rerun. Lower is better everywhere.
+
+| Apiferry | Postman | Insomnia | Yaak |
+Memory at idle (MB) | 79 | 599 | 755 | 438 |
+Time to ready (s) | 0.1 | 9.3 | 7.7 | 2.0 |
+CPU while idle (% of a core) | 0.0 | 13.5 | 2.9 | 0.6 |
+Installed size (MB) | 18 | 653 | 1,654 | 229 |
+Processes | 1 | 7 | 7 | 4 |
+
+2026-12-12 (Apiferry 0.2.12: 2026-12-14) · Intel Core i5-7400 (4 cores, 2017), 8 GB RAM, Ubuntu with GNOME (apps on X11 via XWayland), SATA SSD · median of 3 launches
+
+Against Postman, Apiferry uses 7.6× less memory at idle and is 93× faster to a usable window. Method, raw data and the script →
+
+### Idle really means idle
+
+An API client spends most of its life waiting while you read a response. Apiferry's window repaints only on input, a network event or a running animation: no timers, no polling. On our test PC it used 0.0% of one core while idle; Postman used 13.5%. On a laptop that is battery; on a shared remote desktop it is everyone's CPU.
+
+### Light, not limited
+
+Being small isn't the same as doing less. The desktop app has collections and folders with inherited auth, environments and globals, pm.* pre-request and test scripts (run in QuickJS, started only when a script exists), a collection runner, REST, GraphQL, WebSocket, Socket.IO, gRPC and MQTT, cookies, code snippets, a command palette, and every common Postman shortcut. The This computer mode even carries the whole server inside the same program.
+
+### On Linux, and on old hardware
+
+Linux gets the same app as Windows and macOS: a .deb for Ubuntu, Debian and Mint, a .tar.gz for any x86_64 distro, and a one-line installer that adds a menu entry. It runs on X11 and Wayland and links only the C library at build time, loading the window system's libraries when it starts. Our test machine is a 2017 quad-core desktop with 8 GB of RAM, exactly the kind of PC where Electron clients feel slow.
+
+### Why Rust in particular
+
+No garbage collector means memory is freed the moment it's no longer used, instead of piling up between collections. Memory safety rules out whole classes of crashes. And the same language runs the desktop app, the team server and the browser UI (compiled to WebAssembly), so a fix lands everywhere at once. More on why Rust →
+
+### Questions people ask
+What is the most lightweight Postman alternative?Look for an app that doesn't bundle a browser engine. Apiferry's desktop app is drawn natively in Rust with egui, with no Electron and no WebView, and runs as a single process. The benchmarks page has measured numbers next to Postman, Insomnia and Yaak.
+Is Apiferry an Electron app?No. The desktop app is native Rust (egui). It does not use Electron or a WebView.
+Does Apiferry run on Linux?Yes. There is a .deb for Ubuntu, Debian and Mint, a .tar.gz for other x86_64 distributions, and a one-line installer. It works on X11 and Wayland.
+Is there a browser version?Yes. The team server serves Apiferry's web UI, written in Rust and compiled to WebAssembly, so teammates can work from any browser.
+
+read next
+
+### Keep reading
+
+blog/postman-offline-without-loginAn API client that works offline, with no account.Postman's Scratch Pad is gone. How to keep collections, environments and scripts fully offline with no sign-in, using Apiferry's This computer mode, and how to run a team on a network with no internet.blog/postman-vs-insomnia-vs-yaakPostman vs Insomnia vs Yaak vs Apiferry, measured.A factual comparison of four desktop API clients: what each is built with, licence, where your data lives and how teams share, plus idle memory, start-up time, CPU and install size measured on the same PC.benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.install.htmlInstall ApiferryDesktop app for Windows, macOS and Linux, and the team server.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## How to migrate from Postman: a step-by-step guide
+
+URL: https://saikatnjm.github.io/apiferry/blog/migrate-from-postman.html
+
+How to migrate from Postman: a step-by-step guide
+
+-
+
+-
+
+-
+
+Skip to content
+
+### Before you start
+
+Make a short list of what your team actually uses: which collections, which environments, and whether any scripts read pm.globals. That list is your checklist at the end. If you are on a Postman team, note that the bulk data export is only available to team Admins and Super Admins; everyone can export single collections and environments.
+
+### Step 1: export your collections
+
+- In Postman, hover over the collection in the sidebar and open its ⋯ menu.
+
+- Choose Export, keep Collection v2.1 (the recommended format) and save the .json file.
+
+- Repeat for every collection you need. Folders, requests, auth settings, saved examples and pre-request and test scripts are all inside that file.
+
+### Step 2: export your environments
+
+Open Environments in Postman's sidebar, open an environment's ⋯ menu and choose Export. Each environment becomes its own .json file. Do this for every environment (local, staging, production and so on).
+
+Secrets: an export contains the values you put in. If an environment holds real tokens or passwords, keep those files somewhere private and delete them once the import is done.
+
+### Step 3: export globals (easy to miss)
+
+Postman's bulk export does not include global variables. If your requests or scripts use globals, open Environments → Globals and export them separately. The file has the same format as an environment.
+
+### Or: export everything at once
+
+In Postman, Settings → Data → Export data lets you pick collections, environments or both. Postman emails a link to a ZIP file. Unzip it: inside are folders with one JSON file per collection and per environment. You import those files exactly like single exports. Globals are still not in it: export them as in step 3.
+
+### Step 4: install Apiferry
+
+Download the desktop app for your system from the install page, or use the one-line installer. When it opens, pick This computer to try the import on your own machine first. You can move everything to a team server later, or connect to one straight away.
+
+### Step 5: import
+
+- Press Ctrl+O (the same shortcut as in Postman), or drop a file anywhere on the window.
+
+- Apiferry recognises the format by itself and shows what it found: collections, folders, requests and environments.
+
+- Click Import. Repeat for each file.
+
+The importer also reads Postman v2.0 files, the older single-file Postman data dump, Insomnia, Hoppscotch, OpenAPI and Swagger, HAR files and pasted cURL commands, so other tools' exports work the same way.
+
+### Step 6: check that everything arrived
+
+- Variables. Pick an environment in the top right and open a request. {{variables}} in the URL turn green when they resolve and red when they don't, so a missing variable is obvious.
+
+- Auth. Open a folder or the collection and check its Authorization tab. Requests set to Inherit auth from parent keep inheriting, as in Postman.
+
+- Scripts. Send a request that has tests. Pre-request and test scripts run in a sandbox with pm.environment, pm.variables, pm.test, pm.expect and pm.sendRequest. Scripts that depend on Postman-only cloud features (for example Flows) need another approach.
+
+- Globals. Your globals file arrives as an environment. If scripts use pm.globals, copy those variables into Globals.
+
+- gRPC and WebSocket requests. Postman doesn't put these in collection exports, so recreate them (Apiferry has both, under New).
+
+### Step 7: bring your team
+
+To share collections, one person runs the team server and invites everyone with a link or by email. Teammates install the desktop app and connect, or just open the server's address in a browser. If you started on This computer, export your collections there and import them on the server.
+
+### Can I go back?
+
+Yes. Apiferry exports collections as Postman v2.1, so the same files open in Postman again. Nothing is locked in.
+
+### Questions people ask
+Does Apiferry import Postman collections with scripts and tests?Yes. A Postman v2.1 export keeps pre-request and test scripts, and Apiferry runs them with the common pm API: pm.environment, pm.variables, pm.globals, pm.test, pm.expect and pm.sendRequest.
+Why are my Postman global variables missing after a bulk export?Postman's bulk data export does not include global variables. Export them separately from Environments, Globals, then import that file.
+Can I import Postman's ZIP data export?Unzip it first. It holds one JSON file per collection and per environment; import those files one by one, like single exports.
+Can I move back to Postman later?Yes. Apiferry exports collections in Postman's v2.1 format, so they open in Postman again.
+
+read next
+
+### Keep reading
+
+blog/postman-alternative-free-for-teamsA free Postman alternative for teams, with no seat limit.Postman's Free plan is now one user. How to give a whole team shared collections, environments, roles and live sync for free with Apiferry, a self-hosted, open-source API client.blog/self-hosted-postman-alternativeSelf-host your team's API client in ten minutes.Step by step: run the Apiferry team server on a PC, a Raspberry Pi or a VPS with Docker or one command, add free HTTPS, invite your team, and back it up. Free and open source.benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.install.htmlInstall ApiferryDesktop app for Windows, macOS and Linux, and the team server.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Free Postman alternative for teams: unlimited users, self-hosted
+
+URL: https://saikatnjm.github.io/apiferry/blog/postman-alternative-free-for-teams.html
+
+Free Postman alternative for teams: unlimited users, self-hosted
+
+-
+
+-
+
+-
+
+Skip to content
+
+### What changed in Postman's plans
+
+According to Postman's own plan documentation, the Free plan used to let you create a team and invite up to three users. Under the plans introduced in March 2026, the Free plan is limited to one user and can't create a team; collaborating needs a paid plan. Teams on a legacy plan keep it until their renewal. Prices change, so check Postman's pricing page for current figures.
+
+For a solo developer that changes little. For a small team that relied on a shared free workspace, it is a new bill per person, every year.
+
+### What a team really needs from an API client
+
+- Shared collections that everyone sees the moment someone saves.
+
+- Environments for local, staging and production, with secrets that don't leak to everyone.
+
+- Roles, so a new teammate can read and send without changing anything.
+
+- A way to say "I changed this" without a separate chat thread.
+
+- An easy way in: import from Postman, invite by link, no retraining.
+
+### How Apiferry covers that, for free
+
+Apiferry is an open-source (MIT) API client with a Postman-style interface. The team part is a server you run yourself: one program, or one Docker container. There is no paid tier and no seat count:
+
+- Unlimited users, teams and workspaces. A team can have as many workspaces as it needs, open to the whole team or private to chosen people. Everyone also keeps a personal workspace.
+
+- Roles: Owner, Admin, Editor and Viewer.
+
+- Invites: add a teammate by email, or send an invite link that works for 7 days and up to 25 people.
+
+- Live sync: a save reaches everyone in the workspace over WebSocket. If two people edit the same request, the second save is caught and gets a "Use theirs / Keep mine" choice instead of silently overwriting.
+
+- Team updates: click Notify team on a request you changed; teammates get a notification and open it in one click.
+
+- Current values stay on your device, as in Postman, so personal tokens don't sync to the team.
+
+- Any client: the native desktop app, or any browser, because the server also serves Apiferry's web UI.
+
+### What it costs instead
+
+Honestly: a machine and a little care. The server runs on almost anything, from an old office PC to a Raspberry Pi or a small VPS. You are responsible for backups, which is one file (apiferry.db), and for HTTPS if people connect over the internet, which free tools like Cloudflare Tunnel, Tailscale or Caddy handle. The self-hosting walk-through covers both.
+
+The desktop app is light enough for older laptops too: on our test PC it used 79 MB of memory at idle, against 599 MB for Postman. All measurements →
+
+### Get your team on it in three steps
+
+-
+
+#### Run the server
+On a machine everyone can reach: docker run -d --name apiferry -p 8080:8080 -v apiferry-data:/data ghcr.io/saikatnjm/apiferry, or the one-line installer on the install page.
+
+-
+
+#### Import from Postman
+Export your collections and environments from Postman and import them. Step-by-step migration guide →
+
+-
+
+#### Invite the team
+Workspaces → + Create team, then Invite: add people by email or share a link.
+
+### When paying for Postman still makes sense
+
+If your team depends on Postman Flows, the public API Network, monitors that run from Postman's cloud, or a vendor support contract, a paid Postman plan buys you those. If you mostly build, send, test and share requests, you are paying for seats, not features.
+
+### Questions people ask
+Is Apiferry really free for teams?Yes. It is open source under the MIT license, with no paid tier and no limit on users, teams or workspaces. You run the server yourself.
+Do teammates need an account with a vendor?No. Accounts live on your own server. The first person creates the admin account and invites everyone else by email or invite link.
+Can my team keep using our Postman collections?Yes. Apiferry imports Postman v2.0 and v2.1 collections, environments and globals, and exports collections back to Postman v2.1.
+Can teammates use it without installing anything?Yes. The team server also serves the Apiferry web UI, so a browser is enough. The desktop app is recommended for calling APIs on your own PC or office network.
+
+read next
+
+### Keep reading
+
+blog/migrate-from-postmanHow to migrate from Postman, step by step.Move your Postman collections, environments and globals to a free, open-source API client: what to export, how to import it, what comes across, and what to check afterwards.blog/self-hosted-postman-alternativeSelf-host your team's API client in ten minutes.Step by step: run the Apiferry team server on a PC, a Raspberry Pi or a VPS with Docker or one command, add free HTTPS, invite your team, and back it up. Free and open source.benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.install.htmlInstall ApiferryDesktop app for Windows, macOS and Linux, and the team server.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Work offline without login: a Postman-style API client, no account
+
+URL: https://saikatnjm.github.io/apiferry/blog/postman-offline-without-login.html
+
+Work offline without login: a Postman-style API client, no account
+
+-
+
+-
+
+-
+
+Skip to content
+
+### What happened to Postman's offline mode
+
+Postman's documentation lists the Scratch Pad as deprecated and no longer supported, and it is gone from recent versions. Its replacement, the lightweight API Client, lets you send requests while signed out and keeps that work on your machine, but Postman's workspaces, shared collections and team features are tied to signing in to a Postman account.
+
+Some people pin an old Postman version that still has Scratch Pad. That works for a while, but an old desktop app gets no security fixes, which matters for a tool that holds API keys.
+
+### This computer: Apiferry with no account
+
+The Apiferry desktop app's first screen offers two choices. Pick This computer:
+
+- No account, no sign-in, no email. You go straight to your workspace.
+
+- Everything stays on your PC. The same server the team version uses runs inside the app, on 127.0.0.1 only, and saves to your own data folder.
+
+- Full collections, folders, environments, globals, history, saved examples, pm.* scripts and tests, and the collection runner. It is not a cut-down mode.
+
+- No network needed except for the APIs you call. Requests go straight from your PC, so localhost and internal addresses work.
+
+- No telemetry. The app doesn't phone home.
+
+### Set it up
+
+- Download the desktop app for Windows, macOS or Linux. It is one native program.
+
+- Open it and click Work on this computer.
+
+- Import your Postman exports with Ctrl+O. How to export from Postman →
+
+### A team on a network with no internet
+
+Need to share collections in a lab or a locked-down office? Run the team server on one machine inside that network. Teammates connect to its local address, accounts live on that server, and nothing ever needs to reach the internet. Packages can be copied in on a USB stick: the desktop app and the server are each one file.
+
+### Later: share without starting over
+
+If you start alone and your team joins later, export your collections from This computer and import them on the team server. The desktop app remembers both, so you can keep personal work local and team work on the server.
+
+### Questions people ask
+Can I use Apiferry without creating an account?Yes. Choose This computer when the desktop app starts. There is no sign-in; collections are saved in your own data folder.
+Does Apiferry work fully offline?Yes. This computer mode needs no internet connection; only the APIs you call need to be reachable. A team server also works on a network with no internet.
+Is Postman's Scratch Pad still available?No. Postman's documentation lists the Scratch Pad as deprecated and no longer supported; its lightweight API Client sends requests while signed out, while workspaces and team features need a Postman account.
+Does Apiferry collect usage data?No. Apiferry has no telemetry.
+
+read next
+
+### Keep reading
+
+blog/migrate-from-postmanHow to migrate from Postman, step by step.Move your Postman collections, environments and globals to a free, open-source API client: what to export, how to import it, what comes across, and what to check afterwards.blog/lightweight-postman-alternativeA lightweight Postman alternative, drawn natively in Rust.Why Electron API clients feel heavy, what a native Rust app does differently, and measured memory, start-up time, CPU and size of Apiferry, Postman, Insomnia and Yaak on the same PC, for Windows, macOS and Linux.benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.install.htmlInstall ApiferryDesktop app for Windows, macOS and Linux, and the team server.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Postman vs Insomnia vs Yaak vs Apiferry: compared and measured
+
+URL: https://saikatnjm.github.io/apiferry/blog/postman-vs-insomnia-vs-yaak.html
+
+Postman vs Insomnia vs Yaak vs Apiferry: compared and measured
+
+-
+
+-
+
+-
+
+Skip to content
+
+### At a glance
+
+| Postman | Insomnia | Yaak | Apiferry |
+
+Built with | Electron | Electron | Tauri (Rust + React in the system WebView) | Native Rust (egui), no WebView |
+
+Source | Proprietary | Open source (Apache 2.0) | Open source (MIT); the prebuilt app needs a paid licence for commercial use | Open source (MIT), free for any use |
+
+Where collections live | Postman's cloud | Local, Git, or Kong's cloud | Local files, Git-friendly | Your own server, or just your PC |
+
+Team sharing | Paid plans (Free is one user) | Cloud or Git sync; limits depend on the plan | Through Git or shared folders | Self-hosted server, live sync, roles, unlimited users |
+
+Account needed | For collections and teams | For cloud and Git sync | No | No (This computer); team server has its own accounts |
+
+Browser access | Postman web app | No | No | Web UI served by your team server |
+
+Postman-style pm.* scripts | The original | Pre-request and after-response scripts with a Postman-like API | Template functions and plugins | pm.* pre-request and test scripts |
+
+Every feature with a check mark, from protocols and scripts to mock servers and MCP, with a source for each row: the full feature comparison.
+
+Licences and plans change; check each vendor's pricing page before deciding. Yaak's licence terms are on yaak.app/pricing, Insomnia's on insomnia.rest/pricing.
+
+### Measured on the same PC
+
+Same machine, fresh profiles, signed out, median of several launches, measured with a script in the repository. Lower is better.
+
+| Apiferry | Postman | Insomnia | Yaak |
+Memory at idle (MB) | 79 | 599 | 755 | 438 |
+Peak memory while starting (MB) | 97 | 995 | 1,215 | 613 |
+Time to ready (s) | 0.1 | 9.3 | 7.7 | 2.0 |
+CPU while idle (% of a core) | 0.0 | 13.5 | 2.9 | 0.6 |
+Installed size (MB) | 18 | 653 | 1,654 | 229 |
+Download size (MB) | 9 | 174 | 463 | 80 |
+Processes | 1 | 7 | 7 | 4 |
+
+2026-12-12 (Apiferry 0.2.12: 2026-12-14) · Intel Core i5-7400 (4 cores, 2017), 8 GB RAM, Ubuntu with GNOME (apps on X11 via XWayland), SATA SSD · median of 3 launches
+
+Charts, the method and the raw data for every run: benchmarks.
+
+### Which one should you pick?
+
+#### Postman
+
+The most complete platform: Flows, the public API Network, cloud monitors, a large integration list and enterprise support. Pick it if your organisation uses those and is happy to pay per seat.
+
+#### Insomnia
+
+A capable open-source client from Kong, with a design-first OpenAPI editor, plugins, and Git sync. Pick it if you design specs first or already use Kong.
+
+#### Yaak
+
+A polished, fast-feeling client from Insomnia's original author, built with Tauri, that stores data as files that fit in Git. Pick it if you work alone or share through a Git repository, and buy a licence if you use it at work.
+
+#### Apiferry
+
+A Postman-style client drawn natively in Rust, with a self-hosted team server. Pick it if you want Postman's habits without its weight or its seat pricing, and want your team's collections on a server you control. Apiferry vs Postman · Apiferry vs Insomnia
+
+### And Bruno?
+
+Bruno is a popular open-source client that stores every request as a plain-text file in your repository, so a team shares collections through Git reviews rather than a sync server. It is built on Electron. We haven't measured it on our test PC, so it isn't in the table. If your team wants requests reviewed in pull requests, Bruno's model is a good fit; if you want live sync and roles without Git, a sync server like Apiferry's suits better.
+
+### Questions people ask
+Which API client is the lightest?The benchmarks page has the numbers for all four, measured on one PC. As a rule, a native app needs less than a Tauri app, which borrows the system web engine, and a Tauri app needs less than an Electron app, which bundles its own browser.
+Is Yaak free?Yaak's source code is MIT-licensed. According to Yaak's pricing page, commercial use of the prebuilt app needs a paid licence.
+Which Postman alternative is best for teams?If you want live sync, roles and unlimited users without per-seat pricing, a self-hosted server like Apiferry's fits. If your team prefers to share requests through Git reviews, Bruno or Yaak fit that workflow.
+Is Bruno an Electron app?Yes. Bruno is built on Electron and stores collections as plain-text files meant for Git.
+
+read next
+
+### Keep reading
+
+blog/postman-alternative-free-for-teamsA free Postman alternative for teams, with no seat limit.Postman's Free plan is now one user. How to give a whole team shared collections, environments, roles and live sync for free with Apiferry, a self-hosted, open-source API client.blog/lightweight-postman-alternativeA lightweight Postman alternative, drawn natively in Rust.Why Electron API clients feel heavy, what a native Rust app does differently, and measured memory, start-up time, CPU and size of Apiferry, Postman, Insomnia and Yaak on the same PC, for Windows, macOS and Linux.benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.install.htmlInstall ApiferryDesktop app for Windows, macOS and Linux, and the team server.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Postman vs a Rust API client: Electron vs native, measured
+
+URL: https://saikatnjm.github.io/apiferry/blog/postman-vs-rust-api-client.html
+
+Postman vs a Rust API client: Electron vs native, measured
+
+-
+
+-
+
+-
+
+Skip to content
+
+### The short answer
+
+Postman is an Electron app. Apiferry is a native Rust app drawn with egui. On the same PC, the Rust app used much less memory, opened faster, idled at almost no CPU and installed at a fraction of the size. Below are the measured numbers, what causes the gap, and the cases where Postman is still the better choice.
+
+### How each one is built
+
+- Postman is built with Electron: a bundled Chromium plus Node.js, with the interface written in JavaScript. It runs several processes.
+
+- Apiferry draws its own window with egui in Rust. No HTML, no CSS engine, no JavaScript runtime for the interface. It runs as one process.
+
+Neither choice is wrong. Electron lets a team ship one web codebase to every platform. A native app trades that convenience for a smaller footprint. The long version is on Why Rust.
+
+### Measured, not guessed
+
+Same machine, same day, fresh profiles, each app launched three times and fully closed between runs, median shown. Versions: Apiferry 0.2.11, Postman 11.71.7. Lower is better everywhere.
+
+| Apiferry | Postman |
+Memory at idle (MB) | 79 | 599 |
+Peak memory while starting (MB) | 97 | 995 |
+Time to ready (s) | 0.1 | 9.3 |
+CPU while idle (% of a core) | 0.0 | 13.5 |
+Installed size (MB) | 18 | 653 |
+Download size (MB) | 8.6 | 174.0 |
+Processes | 1 | 7 |
+
+2026-12-12 (Apiferry 0.2.12: 2026-12-14) · Intel Core i5-7400 (4 cores, 2017), 8 GB RAM, Ubuntu with GNOME (apps on X11 via XWayland), SATA SSD · median of 3 launches
+
+In plain words:
+
+- Memory. After 30 seconds idle, Apiferry used 79 MB. Postman used 599 MB. That is 7.6× less.
+
+- Start-up. Apiferry was ready in 0.10 s. Postman took 9.29 s until its window was shown and its processes settled.
+
+- CPU at idle. 0.0% of a core for Apiferry, 13.5% for Postman.
+
+- Disk. 18 MB installed against 653 MB.
+
+- Processes. 1 against 7.
+
+Every number comes from the benchmarks page, which shows the method and the script. Please read the caveats there: one machine (a 2017 quad-core with 8 GB of RAM), one operating system, one day. A newer PC will make both apps faster and the gap may look smaller. We chose an older PC on purpose, because that is where the difference is easiest to feel.
+
+### Why the gap exists
+
+An Electron app carries a whole browser. Chromium needs a main process, renderers, a GPU process and utilities. JavaScript heaps use a garbage collector that keeps memory around between collections. All of that is paid for before you send a single request.
+
+A Rust app has no garbage collector, so memory is freed when it is no longer used. egui repaints only on input, a network event or a running animation, so a window you are just looking at costs close to nothing. That is how it sits near 0% CPU while you read a response. More in the lightweight alternatives post.
+
+### How to read these numbers
+
+Three of the rows matter most day to day.
+
+- Time to ready is how long you wait before you can work: the window is shown and the whole process tree has settled. This is the one you feel.
+
+- Memory at idle is what the app costs while you read a response or switch to your editor. It adds up next to an IDE, a browser and containers.
+
+- CPU while idle is battery and fan noise on a laptop, and everyone's CPU on a shared machine.
+
+Peak memory while starting, download size and process count are there for completeness. They are all on the same table so you can pick the ones you care about.
+
+### Run your own test
+
+Do not just trust a table on the maker's website. The script that produced these numbers is in the repository and is linked from the benchmarks page. Run it on your machine, or just do the simple version: close both apps, open each one, and watch how long it takes to be usable. Then check your system monitor after a minute of doing nothing. If the gap is small on your hardware, that is useful to know, too.
+
+### A word on start-up
+
+The "window" and "ready" times differ for a reason. An app can draw a window quickly and still be busy for several seconds, loading its engine and settling its processes. We report the time until the whole process tree has settled, because that is when the app stops fighting you. Apiferry has almost no gap between the two, since there is no engine to load. For the exact window and ready times of each app, see the benchmarks page.
+
+Next to your IDE and browser, a client that idles at 79 MB is simply easier to leave open all day than one at 599 MB.
+
+### What stays the same
+
+Lighter does not mean stripped down. The layout, names and shortcuts follow Postman, and Apiferry imports Postman v2.1 collections and environments. Your pm.* scripts run. A new person on the team does not need a training session. See the side-by-side on Apiferry vs Postman, or the longer comparison with Insomnia and Yaak in this post.
+
+A few features worth a look once you are in: the response viewer, find and replace, save values and the vault. For teams on one network, see office network and team chat. The full list is on the features page.
+
+### What differs besides weight
+
+- Account. Postman needs a Postman account for collections, sync and teams. Apiferry's This computer mode needs none; a team server uses its own accounts.
+
+- Where data lives. Postman's cloud, or on your own server (or just your PC) for Apiferry.
+
+- Team size. Postman's Free plan is one user, and teams need a paid plan (since March 2026). Apiferry has no seat limit.
+
+- Source. Postman is proprietary. Apiferry is MIT.
+
+Plans change, so check Postman's pricing page before you decide.
+
+### When Postman is the better pick
+
+Stay with Postman if you rely on its Flows, the public API Network, monitors hosted in Postman's cloud, its long integration list, or vendor support with an SLA. Apiferry does not try to replace those. Stay too if your whole company already lives in Postman and nobody minds the weight or the seats. And if your machine is new and fast, the difference in feel will be smaller than in our numbers.
+
+If you mostly build, send, test and share requests, the weight is the part you will notice, and Apiferry takes it away.
+
+### Trying it without risk
+
+Install it from the install page, pick This computer, and drop in a Postman export. Nothing in Postman changes. The migration guide lists what comes across.
+
+### Questions people ask
+Is Postman or a Rust API client faster?On our test PC the Rust client (Apiferry) opened faster and used less memory, CPU and disk. The figures, with versions and the date, are in the table above and on the benchmarks page.
+Why is Postman heavy?Postman is built with Electron, which bundles its own Chromium and Node.js and runs several processes. That costs memory and disk before you open a request.
+Does Apiferry run Postman scripts?Yes. It runs pm.* pre-request and test scripts, including pm.test, pm.expect and pm.sendRequest, in QuickJS.
+Can I use Apiferry with my Postman collections?Yes. Export them as v2.1 from Postman and drop them into Apiferry, along with environments.
+Are these numbers from one machine?Yes. They were measured on one 2017 quad-core PC with 8 GB of RAM. Results on your hardware will differ, which is why the script is public so you can rerun it.
+
+read next
+
+### Keep reading
+
+vs-postmanApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.blog/postman-vs-insomnia-vs-yaakPostman vs Insomnia vs Yaak vs Apiferry, measured.A factual comparison of four desktop API clients, with idle memory, start-up time, CPU and install size.blog/lightweight-postman-alternativeA lightweight Postman alternative, drawn natively in Rust.Why Electron API clients feel heavy, what a native Rust app does differently, and the measured numbers.benchmarksFull benchmarksEvery number, the machine, the method and the script to rerun it.installInstall ApiferryDesktop app for Windows, macOS and Linux, and the team server.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## A Postman alternative written in Rust
+
+URL: https://saikatnjm.github.io/apiferry/blog/rust-postman-alternative.html
+
+A Postman alternative written in Rust
+
+-
+
+-
+
+-
+
+Skip to content
+
+### The short answer
+
+Yes, there is a Postman alternative written in Rust. It is called Apiferry. It is open source (MIT), it looks and behaves like Postman, and its desktop app is drawn natively with egui: no Electron, no WebView, no browser engine. This page explains what that means, what it is like to use, and where it falls short of Postman.
+
+### What "Postman in Rust" actually means
+
+People who search for a "Rust Postman" usually want one of two things. Some want an app that is built in Rust. Others want an app that feels light the way Rust programs often do. Apiferry aims at both.
+
+- The desktop app is Rust all the way down. It paints its own window on the GPU with egui. It runs as a single process.
+
+- The team server is one Rust binary. It carries SQLite inside, so there is no Node, no database server and no Docker to install.
+
+- The browser UI is Rust too, compiled to WebAssembly. Teammates who do not want to install anything can open the server's address in a browser.
+
+Postman is an Electron app. That means a private copy of Chromium and Node.js inside every install. It is a good product, but it is a web page in a box. The longer story of that difference is in our post on lightweight Postman alternatives and on the Why Rust page.
+
+### What Rust changes, in numbers
+
+We measured both apps on the same PC, with fresh profiles and a script anyone can rerun. Apiferry is version 0.2.11. Lower is better.
+
+| Apiferry | Postman |
+Memory at idle (MB) | 79 | 599 |
+Peak memory while starting (MB) | 97 | 995 |
+Time to ready (s) | 0.1 | 9.3 |
+CPU while idle (% of a core) | 0.0 | 13.5 |
+Installed size (MB) | 18 | 653 |
+Download size (MB) | 8.6 | 174.0 |
+Processes | 1 | 7 |
+
+2026-12-12 (Apiferry 0.2.12: 2026-12-14) · Intel Core i5-7400 (4 cores, 2017), 8 GB RAM, Ubuntu with GNOME (apps on X11 via XWayland), SATA SSD · median of 3 launches
+
+Apiferry uses 7.6× less memory at idle and gets to a usable window 93× faster. Postman's installed size is 36× larger. These are one PC, on one day. Your machine will give different numbers, so treat the ratios as a guide. The method, raw runs and the script are on the benchmarks page.
+
+### What it is like to use
+
+The point of copying Postman's layout is that you do not have to relearn anything. The sidebar, tabs, environments, names and common shortcuts are the same kind of thing you already know. You can import a Postman v2.1 collection and your environments by dropping the files into the window. Folders, auth, variables and examples come across. The step-by-step is in how to migrate from Postman.
+
+The everyday kit is there: collections and folders with inherited auth, environments and globals, pm.* pre-request and test scripts (run in QuickJS, started only when a script exists), a collection runner, cookies, code snippets and a command palette. It speaks REST, GraphQL, WebSocket, Socket.IO, gRPC and MQTT.
+
+A few features worth a look once you are in: the response viewer, find and replace, save values and the vault. For teams on one network, see office network and team chat. The full list is on the features page.
+
+### The team part
+
+Postman keeps your collections in its cloud, under a Postman account. Apiferry keeps them on a server you run, or only on your own PC. Pick This computer and nothing leaves the machine. For a team, run the server on any box, even a Raspberry Pi, and invite people with a link. Saves reach teammates live over WebSocket. There is no seat limit. If that is your main reason for looking, read the free-for-teams guide.
+
+### When Postman is the better pick
+
+Being honest helps you choose. Postman still has more in a few places: Flows, the public API Network, hosted monitors that run from Postman's cloud, a long list of integrations, and vendor support with an SLA. If your team depends on those, stay with Postman. The same list, with more detail, is on Apiferry vs Postman.
+
+Apiferry does run pm.* scripts, a collection runner, mock servers and monitors on your own server. But "runs on your server" is not the same as "hosted by a vendor". If you want someone else to run the monitors, that is a real difference.
+
+Also be fair about maturity. Apiferry is young and has one maintainer. Postman has a decade of polish and a huge community. If you need a particular niche feature, check the feature comparison first.
+
+### More than a Rust window
+
+A few other things come with the Rust build that people do not expect from an API client.
+
+- Old hardware is fine. Our test machine is a 2017 quad-core desktop with 8 GB of RAM. Linux gets the same app as Windows and macOS: a .deb, a .tar.gz and a one-line installer, on X11 and Wayland.
+
+- One file for the server. The server, the web app and the database engine are a single binary of about 13 MB on the benchmarks page. You can run it on a Raspberry Pi.
+
+- AI tools. The built-in MCP server lets Claude, Gemini CLI, Codex, Cursor and others work with your collections. See AI integration.
+
+- Free and open. MIT licence, no account for solo use, no seat limit for teams. The source is on GitHub.
+
+### Rust is not magic
+
+Rust does not make an app good by itself. A badly designed Rust app can still be slow. What helps here is the set of choices that Rust makes easy: no web engine, no garbage collector, and one language across desktop, server and browser. Those choices are what the numbers above measure. If a Rust app does not do what you need, the language will not save it, so judge Apiferry by how it handles your own requests.
+
+### Who it suits
+
+It suits developers on older or shared machines, small teams that do not want to pay per seat, people who need to work with no account or no internet, and anyone who likes tools that stay out of the way. It may not suit a large company that has standardised on Postman's cloud, workflows and support contracts. Both answers are fine. For the offline case, see working offline without an account.
+
+Not sure where to start? The Apiferry vs Postman page is a quick side-by-side, and the self-hosting guide covers the server.
+
+### Try it in five minutes
+
+- Install the desktop app from the install page (Windows, macOS or Linux).
+
+- Open it and choose This computer.
+
+- Drop in your Postman export.
+
+- Send a request. See how long the window took to open.
+
+If it does not fit, you have lost five minutes and nothing else. Your Postman data is untouched.
+
+### Questions people ask
+Is there a Postman alternative written in Rust?Yes. Apiferry is an open-source (MIT) API client with a Postman-style interface. Its desktop app is native Rust (egui), its server is one Rust binary, and its browser UI is Rust compiled to WebAssembly.
+Is there a Postman clone in Rust?Apiferry uses a Postman-like layout, names and shortcuts and imports Postman v2.1 collections, but it is its own project. It adds a self-hosted team server and works with no account in This computer mode.
+Is Postman written in Rust?No. Postman is an Electron app, which bundles Chromium and Node.js. Apiferry is the Rust option.
+Is the Rust version really lighter?On our test PC, yes. The measured memory, start-up time, CPU and size are in the table above and on the benchmarks page, with the date and versions.
+Can I import my Postman collections?Yes. Export them from Postman as v2.1 and drop the files into the Apiferry window. Environments import the same way.
+
+read next
+
+### Keep reading
+
+vs-postmanApiferry vs PostmanWhat's the same, what's lighter, and when Postman is still the better pick.blog/lightweight-postman-alternativeA lightweight Postman alternative, drawn natively in Rust.Why Electron API clients feel heavy, what a native Rust app does differently, and the measured numbers.blog/migrate-from-postmanHow to migrate from Postman, step by step.What to export, how to import it, what comes across, and what to check afterwards.benchmarksFull benchmarksEvery number, the machine, the method and the script to rerun it.installInstall ApiferryDesktop app for Windows, macOS and Linux, and the team server.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Self-hosted Postman alternative: run it on your own server
+
+URL: https://saikatnjm.github.io/apiferry/blog/self-hosted-postman-alternative.html
+
+Self-hosted Postman alternative: run it on your own server
+
+-
+
+-
+
+-
+
+Skip to content
+
+### Why self-host an API client?
+
+- Your data stays in your network. Collections often contain internal hostnames, example payloads and tokens. On your own server they never touch a vendor's cloud.
+
+- It works offline. An office LAN, a lab or an air-gapped network is enough.
+
+- No seats. Add the whole company, contractors included.
+
+- No lock-in. Apiferry is MIT-licensed and exports to Postman's collection format.
+
+### What you need
+
+Any always-on machine your teammates can reach: a spare office PC, a Raspberry Pi 4 or 5 with a 64-bit OS, a NAS that runs Docker, or a small cloud VPS. The server is one program with SQLite built in: no database server, no Node, no Redis.
+
+### Option A: Docker
+
+docker run -d --name apiferry --restart unless-stopped -p 8080:8080 -v apiferry-data:/data ghcr.io/saikatnjm/apiferry
+
+The image is built for x86_64 and ARM. Then read the address to share and the one-time setup code:
+
+docker logs apiferry
+
+### Option B: one command, no Docker
+
+On Linux (any distro) or macOS:
+
+curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh -s -- --service
+
+This downloads the right build, checks its SHA-256 and, with --service, starts it in the background and again after every reboot (systemd). On Windows, in PowerShell: irm https://saikatnjm.github.io/apiferry/install.ps1 | iex, then run apiferry-server. More options are on the install page.
+
+### Create the admin account
+
+Open the address the server printed. A new server shows Create the admin account. On the server machine itself no code is needed; from another computer it asks for the setup code, so a stranger on the network can't claim your server first. Lost it? Run apiferry-server --setup-code on the server.
+
+### Invite your team
+
+Workspaces → + Create team, then Invite. Add people by email with a role (Viewer, Editor or Admin), or create an invite link. Teammates either install the desktop app and choose Team server, or open the address in a browser. Full details: Connect → invite your team.
+
+### Reach it from outside the office, with HTTPS
+
+Three free ways, pick one. Start the server with --host 127.0.0.1 afterwards so it's only reachable through it.
+
+- Cloudflare Tunnel: no open ports, no public IP. cloudflared tunnel --url http://localhost:8080 gives a test address; a named tunnel gives your own domain.
+
+- Tailscale: private to your tailnet, nothing exposed to the public internet. tailscale serve --bg 8080 adds HTTPS.
+
+- Caddy on a VPS with a domain: two lines of config, certificates renewed for you.
+
+Step-by-step commands are on the Connect page.
+
+### Back it up
+
+Everything lives in one file, apiferry.db, in the data folder (the server prints it as data:; in Docker it's the apiferry-data volume). Stop the server, copy the file, start it again. A nightly cron job that does exactly that is a complete backup plan.
+
+### Keep it updated
+
+Run the install command again and restart, or with Docker: docker pull ghcr.io/saikatnjm/apiferry and recreate the container. Data is kept.
+
+### A short security checklist
+
+- Leave --allow-signup off; use invite links.
+
+- Always use HTTPS outside a trusted network.
+
+- Bind to 127.0.0.1 behind a tunnel or reverse proxy.
+
+- Passwords and tokens are stored hashed, sign-in attempts are throttled, and two-step sign-in is available per account.
+
+### Questions people ask
+What is the best self-hosted Postman alternative?It depends on what you need. Apiferry is a good fit if you want a Postman-style interface, live team sync with roles, and a server that is one small program with SQLite built in. Hoppscotch is a popular browser-first option that also self-hosts.
+Can I self-host Apiferry on a Raspberry Pi?Yes. The server has ARM builds and a multi-architecture Docker image, so a Raspberry Pi 4 or 5 with a 64-bit OS works.
+Does a self-hosted Apiferry server need internet access?No. It works on an office network with no internet at all. Internet access is only needed if teammates connect from outside.
+How do I back up the server?Stop the server and copy the apiferry.db file from its data folder. That single file holds all collections, environments and accounts.
+
+read next
+
+### Keep reading
+
+blog/postman-alternative-free-for-teamsA free Postman alternative for teams, with no seat limit.Postman's Free plan is now one user. How to give a whole team shared collections, environments, roles and live sync for free with Apiferry, a self-hosted, open-source API client.blog/postman-offline-without-loginAn API client that works offline, with no account.Postman's Scratch Pad is gone. How to keep collections, environments and scripts fully offline with no sign-in, using Apiferry's This computer mode, and how to run a team on a network with no internet.benchmarks.htmlFull benchmarksEvery number, the machine, the method and the script to rerun it.install.htmlInstall ApiferryDesktop app for Windows, macOS and Linux, and the team server.
+
+free. really.
+
+### Try it in one command.
+
+~/apiferry
+❯ ./apiferry-server
+
+Apiferry server 0.1.0
+local: http://localhost:8080
+team: http://192.168.1.20:8080 <- share this
+✓ ready · one file, nothing else to install
+
+❯ cloudflared tunnel --url http://localhost:8080
+✓ https://your-team.trycloudflare.com (free HTTPS)
+❯
+
+- Alone? Open the desktop app and pick This computer. The server is built in; nothing leaves your machine.
+
+- Team? Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.
+
+- On the internet? Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.
+
+- AI? Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.
+
+Install guideConnect to a serverStar on GitHubSelf-hosting guideUse it alone
+
+
+## Guide: use Apiferry from AI tools (MCP), from the repository docs
+
+URL: https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md
+
+
+Apiferry has a built-in [MCP](https://modelcontextprotocol.io) server at `/mcp`. Connect an AI
+assistant and it can read your collections, write documentation, create requests, import specs
+and call your APIs, with your permissions.
+
+Overview page with the same setup: <https://saikatnjm.github.io/apiferry/ai.html>
+
+## 1. Connect in three clicks
+
+User menu (your initial, top right) → **Connect an AI tool**:
+
+1. Pick your tool (Claude Code, Cursor, Gemini CLI…).
+2. Click **Create token and show setup**. Apiferry makes a token named after the tool and shows the
+   exact text to paste, and where it goes. Copy it now: the token is shown only once.
+3. Paste it, and restart the tool if it was open (in VS Code: reload the window). The panel turns
+   green with **Connected: Claude Code 2.1** as soon as the tool makes its first call.
+
+The token acts as you: it sees your workspaces and has your roles. Revoke it any time under
+**API tokens**. It is Apiferry's own (`af_...`), not a key from an AI company.
+
+## 2. By hand
+
+Any AI tool that speaks MCP can connect, whichever model it runs: Claude, GPT, Gemini, or a local
+model. Every client needs the same two things: the URL `https://<your server>/mcp` and the header
+`Authorization: Bearer af_...`. Make a token with **Create a token for a script instead** under
+API tokens, then use the line for your tool.
+
+Formats checked against each tool's own docs on 2026-12-12. Replace `HOST` and `af_TOKEN`.
+
+| Tool | Where | What to add |
+|---|---|---|
+| Claude Code | terminal | `claude mcp add --scope user --transport http apiferry https://HOST/mcp --header "Authorization: Bearer af_TOKEN"` |
+| Claude.ai, Claude Desktop | Settings → Connectors → Add custom connector | URL `https://HOST/mcp`, sign-in **API key** sent as `Authorization: Bearer`, the token. Needs a server reachable from the internet over HTTPS |
+| Gemini CLI | terminal | `gemini mcp add --transport http --header "Authorization: Bearer af_TOKEN" apiferry https://HOST/mcp` |
+| OpenAI Codex CLI | `~/.codex/config.toml` | `[mcp_servers.apiferry]` then `url = "https://HOST/mcp"` and `http_headers = { "Authorization" = "Bearer af_TOKEN" }` |
+| Cursor | `~/.cursor/mcp.json` | `{"mcpServers":{"apiferry":{"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}` |
+| VS Code (Copilot) | `.vscode/mcp.json` | `{"servers":{"apiferry":{"type":"http","url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` | `{"mcpServers":{"apiferry":{"serverUrl":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}` |
+| Cline | MCP Servers → Configure | `{"mcpServers":{"apiferry":{"type":"streamableHttp","url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}` |
+| Zed | settings file | `"context_servers": {"apiferry": {"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}` |
+| LM Studio (local models) | Program → Install → Edit mcp.json | `{"mcpServers":{"apiferry":{"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}` |
+| Tools without header support (JetBrains AI Assistant, older clients) | their MCP settings, as a command | `npx -y mcp-remote https://HOST/mcp --header "Authorization:Bearer af_TOKEN"` (needs Node.js) |
+
+Ollama runs models but isn't an MCP client itself: use it through a tool above that supports it
+(for example LM Studio, Cline or Open WebUI).
+
+**ChatGPT** connects to custom MCP servers only by signing in with OAuth, and only to servers
+reachable from the internet over HTTPS. Apiferry doesn't offer OAuth sign-in for MCP yet, so use
+one of the tools above.
+
+A plain `http://` address works for tools on your own network (all of them except Claude.ai and
+ChatGPT, which connect from the internet).
+
+## 3. See which AI tools are connected
+
+When an AI tool connects, it tells Apiferry its name and version (for example *Claude Code 2.1*).
+Apiferry keeps that next to the token it used. It can't see which model the tool runs, or your
+account at the AI company.
+
+- **Bottom bar:** a small **AI 2/3** chip shows how many of your tools were active in the last
+  5 minutes, out of all the tools that used your tokens. Hover it for the list; click it for your
+  tokens. It only appears once a tool has connected.
+- **Your tokens** (Account → API tokens) list the tools under each token, with when each was last
+  active. One token can be used by several tools; each shows on its own line.
+- **Server admins** see every member's tools in **AI tools in use** (desktop app: Server admin → AI tools; browser app: Settings), and can revoke
+  any token there. Revoking a token disconnects every tool that uses it.
+
+MCP has no open connection, so "active" means the tool made a call in the last 5 minutes.
+
+## 4. What it can do
+
+| Tool | Does |
+|---|---|
+| `list_workspaces`, `list_collections`, `get_collection`, `get_item` | Read your workspaces and request trees |
+| `create_collection`, `update_collection`, `create_folder`, `create_request`, `update_request`, `move_item`, `delete_item` | Organise and edit (needs Editor role) |
+| `import` | Import from a link (any API docs page) or pasted text: OpenAPI, Swagger, Postman, Insomnia, Hoppscotch, HAR, cURL |
+| `export_collection` | Postman v2.1 JSON |
+| `list_environments`, `create_environment`, `set_environment_variables` | Environments |
+| `send_request` | Send a saved or ad-hoc request with variables and inherited auth resolved |
+| `notify_team` | Post a note to a workspace's Team updates, linked to the request it is about, so teammates get a notification (the admin must have switched Team updates on) |
+
+Example prompts:
+
+- "Import https://petstore3.swagger.io into a new collection and write a description for every request."
+- "Log in with the Auth/Login request and store the token in the Dev environment."
+- "Send every GET request in Orders and tell me which ones fail."
+- "Add the new refresh_token field to the Login request's docs and tell the team what changed."

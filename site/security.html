@@ -35,58 +35,58 @@
   <header class="page-hero">
     <p class="eyebrow">Security</p>
     <h1>How Apiferry keeps <span class="grad">your keys and your team safe.</span></h1>
-    <p class="lead">Apiferry is an open-source API client with an optional self-hosted team server. It stores API keys, tokens and collections, so this page lists what the server does to protect them, what stays on your computer, and how to report a problem.</p>
+    <p class="lead">What the server does, what stays local, how to report a bug.</p>
   </header>
   <section class="first">
     <div class="sh rv"><p class="eyebrow">built into the team server</p><h2>Accounts and sessions</h2></div>
     <div class="features">
-      <div class="feature rv"><h3>Argon2 password hashing</h3><p>Passwords are stored as argon2 hashes, never as plain text.</p></div>
-      <div class="feature rv"><h3>Sign-in throttling</h3><p>Sign-in is throttled to 10 failures per 15 minutes.</p></div>
-      <div class="feature rv"><h3>Session tokens stored as hashes</h3><p>The server keeps only a hash of each session token.</p></div>
-      <div class="feature rv"><h3>Signed out everywhere on a password change</h3><p>Setting a new password signs the person out of every session and removes their API tokens.</p></div>
-      <div class="feature rv"><h3>An audit log for admins</h3><p>Admins get an audit log. Every step of a password reset is in it.</p></div>
-      <div class="feature rv"><h3>Two-step sign-in</h3><p>Each person can turn on authenticator codes (RFC 6238: 30 seconds, SHA-1, 6 digits). Each code works once. A lost phone is handled by an admin, who turns it off in Users.</p></div>
-      <div class="feature rv"><h3>Password reset without email</h3><p>An admin approves a request and gives the person a one-time code. It works once, for 15 minutes, and stops after 5 wrong tries. The server keeps only a hash of it.</p></div>
-      <div class="feature rv"><h3>Sign-up off, invite links on</h3><p>Keep <code>--allow-signup</code> off on a public server and use invite links instead.</p></div>
+      <div class="feature rv"><h3>Argon2 password hashing</h3><p>Never stored as plain text.</p></div>
+      <div class="feature rv"><h3>Sign-in throttling</h3><p>10 failures per 15 minutes.</p></div>
+      <div class="feature rv"><h3>Session tokens stored as hashes</h3><p>Only a hash is kept.</p></div>
+      <div class="feature rv"><h3>Signed out everywhere on a password change</h3><p>A new password ends every session and removes API tokens.</p></div>
+      <div class="feature rv"><h3>An audit log for admins</h3><p>Includes every password reset step.</p></div>
+      <div class="feature rv"><h3>Two-step sign-in</h3><p>Authenticator codes (RFC 6238), each used once. An admin resets a lost phone.</p></div>
+      <div class="feature rv"><h3>Password reset without email</h3><p>Admin gives a one-time code: 15 minutes, 5 tries, stored hashed.</p></div>
+      <div class="feature rv"><h3>Sign-up off, invite links on</h3><p>Keep <code>--allow-signup</code> off; use invite links.</p></div>
     </div>
   </section>
   <section>
     <div class="sh rv"><p class="eyebrow">on your computer</p><h2>Secrets that never leave it</h2></div>
     <div class="features">
-      <div class="feature rv"><h3>The Vault stays local</h3><p>Vault secrets are kept only on your computer, in an owner-only file. They are never sent to the server, shared with your team or exported. See <a href='features/vault.html'>Vault</a>.</p></div>
-      <div class="feature rv"><h3>Requests from your own PC</h3><p>In the desktop app, requests are sent from your own PC. In the web app the server sends the request, so it can reach the server's own network. If that matters, use the desktop app.</p></div>
-      <div class="feature rv"><h3>Backups leave secrets out</h3><p>Git backups write tokens, passwords, API keys and secret variables empty unless you tick the option to include them.</p></div>
+      <div class="feature rv"><h3>The Vault stays local</h3><p>Owner-only file, never sent or exported. See <a href='features/vault.html'>Vault</a>.</p></div>
+      <div class="feature rv"><h3>Requests from your own PC</h3><p>Desktop sends from your PC. The web app sends from the server.</p></div>
+      <div class="feature rv"><h3>Backups leave secrets out</h3><p>Git backups blank secrets unless you opt in.</p></div>
     </div>
   </section>
   <section>
     <div class="sh rv"><p class="eyebrow">office network</p><h2>The office address is checked first</h2></div>
     <div class="card rv">
       <ul class="pts">
-        <li>After sign-in the server gives each person a key of their own. On the office network the app asks the server to prove that key before it sends its session there.</li>
-        <li>The server answers that check only on the local network, never through a tunnel or proxy. Another machine at the same address on some other network gets nothing.</li>
-        <li>Inside the office the traffic is plain HTTP, as on any office network. Keep port 8080 closed to the internet on the router; only the tunnel should reach it from outside.</li>
-        <li>For a public server, use HTTPS so passwords and tokens never cross the internet as plain HTTP. See <a href="features/office-network.html">Office network</a>.</li>
+        <li>The app asks the server to prove a per-person key before sending its session.</li>
+        <li>The server answers only on the local network, never via a tunnel.</li>
+        <li>Office traffic is plain HTTP. Keep port 8080 closed to the internet.</li>
+        <li>Public server: use HTTPS. See <a href="features/office-network.html">Office network</a>.</li>
       </ul>
     </div>
   </section>
   <section>
     <div class="sh rv"><p class="eyebrow">downloads</p><h2>Checking what you download</h2></div>
-    <div class="card rv"><p>Every release has a <code>SHA256SUMS</code> file listing every download. The one-line installers check the file against it and install nothing if it doesn't match.</p></div>
+    <div class="card rv"><p>Releases ship <code>SHA256SUMS</code>. Installers verify it and stop on a mismatch.</p></div>
   </section>
   <section id="report">
     <div class="sh rv"><p class="eyebrow">found a problem?</p><h2>Reporting a vulnerability</h2></div>
     <div class="card rv">
       <ul class="pts">
-        <li>Please do not open a public issue. On the GitHub repository, use <b>Security tab, Report a vulnerability</b>, and include the version, how to reproduce and the impact.</li>
-        <li>We aim to confirm a report within 7 days and to ship a fix as fast as its severity needs. You are credited in the release notes unless you prefer otherwise.</li>
-        <li>Security fixes go into the latest release, so please update before reporting. In scope: the server, the web UI, the desktop apps and the install scripts.</li>
+        <li>No public issue. Use <b>Security tab, Report a vulnerability</b> on GitHub.</li>
+        <li>We aim to confirm within 7 days. You are credited unless you decline.</li>
+        <li>Update first. In scope: server, web UI, desktop apps, install scripts.</li>
       </ul>
       <p class="small">Full policy: <a href="https://github.com/saikatnjm/apiferry/blob/main/SECURITY.md">SECURITY.md</a> · Server checklist: <a href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">self-hosting guide</a></p>
     </div>
   </section>
 </main>
 <footer class="wrap">
-  <p class="sbar"><b>NORMAL</b><span>why-rust.html</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="sbar"><b>NORMAL</b><span>security.html</span><a href="llms-full.txt">llms-full.txt</a><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
   <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
 </footer>
 </body>

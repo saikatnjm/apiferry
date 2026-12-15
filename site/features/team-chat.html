@@ -38,31 +38,20 @@
   <header class="page-hero">
     <p class="eyebrow">Apiferry feature</p>
     <h1><span class="grad">Built-in team chat for your API team</span></h1>
-    <p class="lead">Channels, direct messages, mentions, files and search, stored on your own team server. Talk about an API where you work on it. Chat lives inside Apiferry and its messages sit in the SQLite database of your own team server.</p>
+    <p class="lead">Talk about an API where you work on it. Messages stay on your own team server.</p>
   </header>
   <section>
-    <div class="sh rv"><p class="eyebrow">features</p><h2>What it does</h2></div>
-    <ul class="pts rv"><li>Team channels shared by all of a team's workspaces.</li><li>Direct messages, one per pair of people, with read ticks.</li><li>@mentions, edit and delete, and share requests, files and snippets.</li><li>History loads 50 messages at a time as you scroll up, so nothing extra is downloaded.</li><li>Files download only when you click them.</li><li>Search across your chats, in text and file names. You get the newest 50 matches. Click one to jump to the message, with the messages around it. Ctrl+F opens it.</li><li>Pinned messages per chat: anyone in the chat can pin, up to 50, and a Pinned list shows them.</li><li>Notifications: pick a sound (Chime, Ding, Pop, Triple or Knock) and a volume. See an unread count on the dock or taskbar (Linux docks, Windows taskbar) and a window flash.</li></ul>
-  </section>
-  <section>
-    <div class="sh rv"><p class="eyebrow">in practice</p><h2>How it works</h2></div>
-    <div class="card rv"><ol class="steps"><li>Open chat from the app and pick a team channel or a person.</li><li>Write, @mention someone, or attach a file or snippet.</li><li>Scroll up for older messages. Use search to find a message and jump to it.</li><li>Choose your sound and volume in the notification settings.</li></ol></div>
-  </section>
-  <section>
-    <div class="sh rv"><p class="eyebrow">questions</p><h2>Questions people ask</h2></div>
-    <div class="faq rv"><details><summary>Where are messages stored?</summary><p>In the SQLite database of your team server, on your own server.</p></details><details><summary>Does opening a chat download all the files?</summary><p>No. Files download only when you click them, and history loads 50 at a time.</p></details><details><summary>How many messages can I pin?</summary><p>Up to 50 per chat. Anyone in the chat can pin.</p></details><details><summary>How many search results do I get?</summary><p>The newest 50 matches. Click one to jump to it.</p></details></div>
+    <ul class="pts rv"><li>Team channels and direct messages with read ticks.</li><li>@mentions, edit, delete, and share requests, files and snippets.</li><li>History loads 50 messages at a time; files download on click.</li><li>Search chats and file names with Ctrl+F; jump to the message.</li><li>Pin up to 50 messages per chat.</li><li>Sound and volume settings, unread count and window flash.</li></ul>
   </section>
   <section id="get">
     <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it <span class="grad">yourself.</span></h2></div>
     <div class="cta rv"><a class="btn primary" href="../install.html">Install guide</a><a class="btn" href="index.html">All features</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a></div>
   </section>
-  <section>
-    <div class="sh rv"><p class="eyebrow">more features</p><h2>Keep <span class="grad">exploring.</span></h2></div>
-    <div class="morelinks"><a class="rv" href="office-network.html"><i>office-network.html</i><b>Office network and tunnel, automatically</b><span>In the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.</span></a><a class="rv" href="response-viewer.html"><i>response-viewer.html</i><b>Response viewer</b><span>Wrap long tokens, search the body, pick a format and see a JSON list as a table.</span></a><a class="rv" href="find-and-replace.html"><i>find-and-replace.html</i><b>Find and replace</b><span>Search every request part at once, then replace with a clear preview. Secrets stay masked.</span></a><a class="rv" href="vault.html"><i>vault.html</i><b>Vault</b><span>Keep tokens and passwords on this computer only. Use them in requests and scripts without sharing them.</span></a><a class="rv" href="trash.html"><i>trash.html</i><b>Trash</b><span>Deleted collections, requests and environments are listed with a Restore button.</span></a><a class="rv" href="save-values.html"><i>save-values.html</i><b>Save values from a response</b><span>Pick a variable and where it comes from in the response. Apiferry saves it after each send.</span></a><a class="rv" href="team-management.html"><i>team-management.html</i><b>Team management</b><span>See your team in the top bar, invite people with a link and choose who sees each workspace.</span></a></div>
-  </section>
+
+  <section class="wrap" id="faq"><details class="rv"><summary>Questions</summary><p><b>Where are messages stored?</b><br>In the SQLite database of your team server, on your own server.</p><p><b>Does opening a chat download all the files?</b><br>No. Files download only when you click them, and history loads 50 at a time.</p><p><b>How many messages can I pin?</b><br>Up to 50 per chat. Anyone in the chat can pin.</p><p><b>How many search results do I get?</b><br>The newest 50 matches. Click one to jump to it.</p></details></section>
 </main>
 <footer class="wrap">
-  <p class="sbar"><b>NORMAL</b><span>features/team-chat.html</span><a href="index.html">Features</a><a href="../compare.html">Compare</a><a href="../blog/index.html">Blog</a><a href="../ai.html">AI tools</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="sbar"><b>NORMAL</b><span>features/team-chat.html</span><a href="index.html">Features</a><a href="../compare.html">Compare</a><a href="../blog/index.html">Blog</a><a href="../ai.html">AI tools</a><a href="../llms-full.txt">llms-full.txt</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
   <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust.</p>
 </footer>
 </body>

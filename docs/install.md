@@ -205,6 +205,29 @@ The code stays the same across restarts until the admin account exists, then it 
 Next: add your team. See [Teams and workspaces](teams.md). Putting the server on the internet:
 [Self-hosting and HTTPS](self-hosting.md).
 
+## Go back to an older version
+
+Any release from v0.2.1 on can be installed again, and your data stays: since v0.2.1 the server's
+database only gained a new table (`ai_clients`), which older servers ignore. Back up the server's data
+folder first anyway. Change `v0.2.11` to the version you want, from the
+[list of releases](https://github.com/saikatnjm/apiferry/releases).
+
+```sh
+# desktop app, Linux and macOS
+curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | APIFERRY_URL=https://github.com/saikatnjm/apiferry/releases/download/v0.2.11 sh
+# desktop app, .deb
+cd /tmp && curl -fLO https://github.com/saikatnjm/apiferry/releases/download/v0.2.11/Apiferry-linux-x86_64.deb && sudo apt install --allow-downgrades ./Apiferry-linux-x86_64.deb
+# team server, Linux and macOS
+curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | APIFERRY_URL=https://github.com/saikatnjm/apiferry/releases/download/v0.2.11 sh
+```
+
+```powershell
+# Windows: desktop app (app.ps1) or team server (install.ps1)
+$env:APIFERRY_URL='https://github.com/saikatnjm/apiferry/releases/download/v0.2.11'; irm https://saikatnjm.github.io/apiferry/app.ps1 | iex
+```
+
+Docker: use a version tag instead of `latest`, for example `ghcr.io/saikatnjm/apiferry:v0.2.11`.
+
 ## Build from source
 
 ```bash

@@ -37,7 +37,7 @@
   <header class="page-hero">
     <p class="eyebrow">Apiferry vs Hoppscotch</p>
     <h1>Test in a browser, <span class="grad">or in a native app.</span></h1>
-    <p class="lead">Hoppscotch is an open-source API client that runs in your browser, and it also has a desktop app. You can self-host it. Apiferry is a native Rust desktop app with a self-hosted team server that also serves a web UI.</p>
+    <p class="lead">Hoppscotch runs in a browser and has a desktop app. Apiferry is native Rust, with a team server that serves a web UI.</p>
   </header>
   <section>
     <div class="sh rv"><p class="eyebrow">at a glance</p><h2>Six API clients, one table</h2></div>
@@ -50,7 +50,7 @@
       <tr><td class="k">Hoppscotch</td><td>Open-source web app, also a desktop app</td><td>—</td><td>—</td><td>Yes, self-hostable</td></tr>
       <tr><td class="k">Postman</td><td>Electron</td><td>Account needed for collections and teams</td><td>Paid plans (Free is one user)</td><td>—</td></tr>
       </table></div>
-    <p class="small rv">"—" means we don't state it here. Check each tool's own site. Apiferry measured <span data-v="idle:Apiferry:0">79</span> MB at idle and <span data-v="disk:Apiferry:0">18</span> MB installed (version <span data-v="version:Apiferry">0.2.12</span>); see <a href="benchmarks.html">the benchmarks</a>.</p>
+    <p class="small rv">"—" means not stated here. Apiferry: <span data-v="idle:Apiferry:0">79</span> MB idle, <span data-v="disk:Apiferry:0">18</span> MB installed (<span data-v="version:Apiferry">0.2.12</span>). <a href="benchmarks.html">Benchmarks</a></p>
   </section>
   <section>
     <div class="sh rv"><p class="eyebrow">Apiferry vs Hoppscotch</p><h2>Side by side</h2></div>
@@ -68,26 +68,22 @@
   </section>
   <section>
     <div class="sh rv"><p class="eyebrow">being honest</p><h2>Who should pick which</h2></div>
-    <p class="honest rv"><b>Pick Hoppscotch if</b> you want to test an API in a browser tab with nothing to install, or you want a self-hosted web tool for your team. That is what Hoppscotch is built for.</p>
-    <p class="honest rv"><b>Pick Apiferry if</b> you want a fast native app that works offline, or a team server with live sync and roles that you run yourself. Apiferry imports Hoppscotch collections, so moving is easy.</p>
+    <p class="honest rv"><b>Pick Apiferry when</b></p><ul class="pts rv"><li>You want a fast native app that works offline.</li><li>You want a self-run team server with live sync and roles.</li><li>You want to import Hoppscotch collections.</li></ul><p class="honest rv"><b>Pick Hoppscotch when</b></p><ul class="pts rv"><li>You want to test in a browser tab with nothing to install.</li><li>You want a self-hosted web tool for your team.</li><li>A web app is what you are after.</li></ul>
   </section>
-  <section>
-    <div class="sh rv"><p class="eyebrow">faq</p><h2>Questions people ask</h2></div>
-    <div class="faq rv"><details><summary>Is Hoppscotch open source?</summary><p>Yes. Hoppscotch is an open-source web app, and it can be self-hosted. It also has a desktop app.</p></details><details><summary>Can Apiferry import Hoppscotch collections?</summary><p>Yes. Apiferry imports Hoppscotch, Postman, Insomnia, OpenAPI, HAR and cURL.</p></details><details><summary>Does Apiferry have a web version?</summary><p>Yes. The team server serves a web UI, so teammates can use a browser or the desktop app.</p></details><details><summary>Does Apiferry work offline with no account?</summary><p>Yes. Pick This computer and nothing leaves your machine.</p></details><details><summary>Is self-hosting Apiferry free?</summary><p>Yes. The team server is one file, MIT-licensed, with unlimited users and teams.</p></details></div>
-  </section>
+  
 
   <section>
     <div class="sh rv"><p class="eyebrow">go deeper</p><h2>Compare it <span class="grad">yourself.</span></h2></div>
     <div class="morelinks">
-      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b><span>Postman, Insomnia, Yaak and Apiferry, feature by feature, with sources.</span></a>
-      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
-      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
-      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
-      <a class="rv" href="vs-bruno.html"><i>vs-bruno.html</i><b>Apiferry vs Bruno</b><span>Collections as Git files, or a live team server.</span></a>
-      <a class="rv" href="vs-hoppscotch.html"><i>vs-hoppscotch.html</i><b>Apiferry vs Hoppscotch</b><span>A browser tool, or a native app with a web UI.</span></a>
-      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b><span>Moving from Postman, self-hosting for a team, working offline, and honest comparisons.</span></a>
-      <a class="rv" href="ai.html"><i>ai.html</i><b>AI integration</b><span>Use Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.</span></a>
-      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>A native window drawn in Rust: no Electron, no WebView, no garbage collector.</span></a>
+      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b></a>
+      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b></a>
+      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b></a>
+      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b></a>
+      <a class="rv" href="vs-bruno.html"><i>vs-bruno.html</i><b>Apiferry vs Bruno</b></a>
+      <a class="rv" href="vs-hoppscotch.html"><i>vs-hoppscotch.html</i><b>Apiferry vs Hoppscotch</b></a>
+      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b></a>
+      <a class="rv" href="ai.html"><i>ai.html</i><b>AI integration</b></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b></a>
     </div>
   </section>
   <section id="get">
@@ -105,18 +101,20 @@
 <span class="l p">❯ <span class="caret"></span></span></pre></div>
       <div class="rv">
         <ul class="pts">
-          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
-          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
-          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
-          <li><b>AI?</b> Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.</li>
+          <li><b>Alone?</b> Pick <b>This computer</b>. Nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box and share a link.</li>
+          <li><b>Online?</b> Free HTTPS via Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Connect any MCP tool with a token.</li>
         </ul>
         <div class="cta"><a class="btn primary" href="install.html">Install guide</a><a class="btn" href="connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
       </div>
     </div>
   </section>
+
+  <section class="wrap" id="faq"><details class="rv"><summary>Questions</summary><p><b>Is Hoppscotch open source?</b><br>Yes. Hoppscotch is an open-source web app, and it can be self-hosted. It also has a desktop app.</p><p><b>Can Apiferry import Hoppscotch collections?</b><br>Yes. Apiferry imports Hoppscotch, Postman, Insomnia, OpenAPI, HAR and cURL.</p><p><b>Does Apiferry have a web version?</b><br>Yes. The team server serves a web UI, so teammates can use a browser or the desktop app.</p><p><b>Does Apiferry work offline with no account?</b><br>Yes. Pick This computer and nothing leaves your machine.</p><p><b>Is self-hosting Apiferry free?</b><br>Yes. The team server is one file, MIT-licensed, with unlimited users and teams.</p></details></section>
 </main>
 <footer class="wrap">
-  <p class="sbar"><b>NORMAL</b><span>vs-hoppscotch.html</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="sbar"><b>NORMAL</b><span>vs-hoppscotch.html</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="llms-full.txt">llms-full.txt</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
   <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Hoppscotch; its name is a trademark of its owner and is used only to describe it.</p>
 </footer>
 </body>

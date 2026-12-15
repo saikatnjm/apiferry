@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate the static site pages (site/*.html) from one shared header/footer.
+"""OUT OF DATE since 2026-12: the HTML in site/ was edited by hand after this generator; running it would undo those edits. Port the pages before using it again.
+Generate the static site pages (site/*.html) from one shared header/footer.
 Numbers are NOT written here: pages read them from site/assets/data.js at load time.
 What is written here is the layout those numbers land in (rows, labels, and a dash where a number
 goes), so every page has its final size before any script runs and still reads without JavaScript.

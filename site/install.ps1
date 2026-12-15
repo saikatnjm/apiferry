@@ -11,7 +11,7 @@
     $ProgressPreference = 'SilentlyContinue'   # the progress bar makes downloads very slow on PowerShell 5.1
     $repo = 'saikatnjm/apiferry'
     $file = 'apiferry-server-x86_64-pc-windows-msvc.exe'
-    $url = if ($env:APIFERRY_URL) { $env:APIFERRY_URL } else { "https://github.com/$repo/releases/latest/download" }   # override only for testing
+    $url = if ($env:APIFERRY_URL) { $env:APIFERRY_URL } else { "https://github.com/$repo/releases/latest/download" }   # or an older release: .../releases/download/v0.2.11
     $dir = Join-Path $env:LOCALAPPDATA 'Programs\Apiferry'
     $exe = Join-Path $dir 'apiferry-server.exe'
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())

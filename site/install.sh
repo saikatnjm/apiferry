@@ -19,7 +19,7 @@
 set -eu
 
 REPO="saikatnjm/apiferry"
-URL="${APIFERRY_URL:-https://github.com/$REPO/releases/latest/download}"   # override only for testing
+URL="${APIFERRY_URL:-https://github.com/$REPO/releases/latest/download}"   # or an older release: .../releases/download/v0.2.11
 GUIDE="https://saikatnjm.github.io/apiferry/install.html"
 OS=$(uname -s)
 ROOT=0; [ "$(id -u)" = 0 ] && ROOT=1

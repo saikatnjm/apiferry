@@ -36,7 +36,7 @@
   <header class="page-hero">
     <p class="eyebrow">benchmarks</p>
     <h1>Measured, not <span class="grad">marketed.</span></h1>
-    <p class="lead">Same machine, same day, fresh profiles, nothing else open. Every number comes from <a href="https://github.com/saikatnjm/apiferry/blob/main/scripts/bench-desktop.py">a script in the repository</a> that you can run yourself.</p>
+    <p class="lead">Same PC, fresh profiles. <a href="https://github.com/saikatnjm/apiferry/blob/main/scripts/bench-desktop.py">Rerun the script</a> yourself.</p>
     <p class="small machine" data-machine>2026-12-12 (Apiferry 0.2.12: 2026-12-14) · Intel Core i5-7400 (4 cores, 2017), 8 GB RAM, Ubuntu with GNOME (apps on X11 via XWayland), SATA SSD · median of 3 launches</p>
   </header>
   <section class="first">
@@ -59,12 +59,11 @@
     <div class="sh rv"><p class="eyebrow">method</p><h2>Method</h2></div>
     <div class="card rv">
       <ul class="pts">
-        <li><b>Ready</b>: launch until a window exists and the app's whole process tree has settled (under 10% of one core, averaged over 1.5 s). Electron apps never go fully silent, so "settled" is the fair bar.</li>
-        <li><b>Idle memory</b>: PSS of every process in the app's tree after 30 s idle. PSS splits shared pages fairly, so shared libraries aren't double-counted.</li>
-        <li><b>Idle CPU</b>: CPU time used by the whole tree over 15 s with the window open and untouched.</li>
-        <li>Two passes: memory from the first (30 s idle); first window, ready and idle CPU from a second pass on a quiet machine (15 s idle), because background load slowed some first-pass launches. Raw numbers for every run are in <a href="https://github.com/saikatnjm/apiferry/tree/main/bench"><code>bench/</code></a>.</li>
-        <li><b>Install size</b>: the installed app folder or program file. Apiferry's desktop app is one native program: no web engine is bundled or borrowed. Yaak, a Tauri app, uses the web engine that ships with the OS, which isn't counted in its size.</li>
-        <li>Fresh profiles, signed out. The Electron apps (Postman, Insomnia) ran straight from their install folders with <code>--no-sandbox --ozone-platform=x11</code> so the script could see their windows. Yaak and Apiferry ran as installed, with no flags.</li>
+        <li><b>Ready</b>: window exists and the process tree is under 10% of one core for 1.5 s.</li>
+        <li><b>Idle memory</b>: PSS of the whole tree after 30 s.</li>
+        <li><b>Idle CPU</b>: whole tree over 15 s, window untouched.</li>
+        <li><b>Install size</b>: the app folder. Yaak uses the OS web engine, not counted.</li>
+        <li>Fresh profiles. Electron apps ran with <code>--no-sandbox --ozone-platform=x11</code>. Raw runs: <a href="https://github.com/saikatnjm/apiferry/tree/main/bench"><code>bench/</code></a>.</li>
       </ul>
       <pre class="code" tabindex="0">python3 scripts/bench-desktop.py Postman  /snap/postman/current/usr/share/postman/postman --no-sandbox --ozone-platform=x11
 python3 scripts/bench-desktop.py Insomnia ./squashfs-root/insomnia --no-sandbox --ozone-platform=x11
@@ -75,18 +74,18 @@ python3 scripts/bench-desktop.py Apiferry ~/.local/bin/apiferry</pre>
   <section>
     <div class="sh rv"><p class="eyebrow">go deeper</p><h2>Compare it <span class="grad">yourself.</span></h2></div>
     <div class="morelinks">
-      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b><span>Postman, Insomnia, Yaak and Apiferry, feature by feature, with sources.</span></a>
-      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
-      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
-      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
-      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b><span>Moving from Postman, self-hosting for a team, working offline, and honest comparisons.</span></a>
-      <a class="rv" href="ai.html"><i>ai.html</i><b>AI integration</b><span>Use Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.</span></a>
-      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>A native window drawn in Rust: no Electron, no WebView, no garbage collector.</span></a>
+      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b><span>Feature by feature.</span></a>
+      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>This page.</span></a>
+      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>Same and lighter.</span></a>
+      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients.</span></a>
+      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b><span>Migration, self-hosting, offline.</span></a>
+      <a class="rv" href="ai.html"><i>ai.html</i><b>AI integration</b><span>Built-in MCP server.</span></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>No Electron, no WebView.</span></a>
     </div>
   </section>
 </main>
 <footer class="wrap">
-  <p class="sbar"><b>NORMAL</b><span>benchmarks.html</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="sbar"><b>NORMAL</b><span>benchmarks.html</span><a href="llms-full.txt">llms-full.txt</a><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
   <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
 </footer>
 </body>

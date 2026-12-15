@@ -643,3 +643,12 @@ html, body { overflow-x: clip; }
 /* big "0%": the % is a small unit beside the number, and nothing is clipped by the gradient text box */
 .x { padding-right: .08em; }
 .x .pc { font-size: .5em; letter-spacing: 0; margin-left: .08em; vertical-align: .55em; }
+
+/* home feature tiles: a tiny mockup above the name */
+.feature.tile::before { display: none; }
+.mk { display: grid; gap: 3px; margin-bottom: 12px; padding: 9px 11px; min-height: 78px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.02); font: 12px/1.5 var(--mono); color: var(--muted); overflow: hidden; }
+.mk span { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.mk b { color: var(--text); font-weight: 600; }
+.mk .m { color: var(--ok); } .mk em { font-style: normal; color: var(--ok); }
+.more { margin-top: 10px; }
+.more summary { cursor: pointer; color: var(--muted); font-size: 14px; }

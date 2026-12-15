@@ -36,7 +36,7 @@
   <header class="page-hero">
     <p class="eyebrow">Apiferry vs Insomnia</p>
     <h1>Both open source. <span class="grad">One is <span data-x="disk:Insomnia">92×</span> smaller.</span></h1>
-    <p class="lead">Insomnia is a good, open-source client, and it's built on Electron. Apiferry does the everyday work in a native Rust app with no web engine inside, and adds a self-hosted team server with a web UI for browsers.</p>
+    <p class="lead">Insomnia is a good open-source client built on Electron. Apiferry is native Rust, with a self-hosted team server.</p>
   </header>
   <div class="multis">
     <div class="multi hud rv"><p class="lab"><i class="led"></i>disk</p><p class="x grad" data-x="disk:Insomnia" data-cu>92×</p><p class="k">smaller on disk<br><b data-v="disk::0">18</b> MB vs <b data-v="disk:Insomnia:0">1,654</b> MB</p></div>
@@ -60,21 +60,21 @@
     </table></div>
   </section>
   <section>
-    <div class="sh rv"><p class="eyebrow">being honest</p><h2>When Insomnia is the better pick</h2></div>
-    <p class="honest rv">Insomnia has a plugin ecosystem, a design-first OpenAPI editor with linting, and Git sync built in. If you need those, use it. Apiferry focuses on fast everyday REST, GraphQL, WebSocket and gRPC work for teams who keep their data on their own server, on hardware of any age.</p>
-    <p class="small rv">With Postman and Yaak too, feature by feature: <a href="compare.html">the full comparison →</a></p>
+    <div class="sh rv"><p class="eyebrow">being honest</p><h2>Who should pick which</h2></div>
+    <p class="honest rv"><b>Pick Apiferry when</b></p><ul class="pts rv"><li>You want fast everyday REST, GraphQL, WebSocket and gRPC work.</li><li>You keep data on your own server.</li><li>You run older hardware.</li></ul><p class="honest rv"><b>Pick Insomnia when</b></p><ul class="pts rv"><li>You use its plugin ecosystem.</li><li>You want a design-first OpenAPI editor with linting.</li><li>You want built-in Git sync.</li></ul>
+    <p class="small rv"><a href="compare.html">Full comparison →</a></p>
   </section>
 
   <section>
     <div class="sh rv"><p class="eyebrow">go deeper</p><h2>Compare it <span class="grad">yourself.</span></h2></div>
     <div class="morelinks">
-      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b><span>Postman, Insomnia, Yaak and Apiferry, feature by feature, with sources.</span></a>
-      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b><span>Every number, the machine, the method and the script to rerun it.</span></a>
-      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b><span>What's the same, what's lighter, and when Postman is still the better pick.</span></a>
-      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b><span>Two open-source clients, very different weights.</span></a>
-      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b><span>Moving from Postman, self-hosting for a team, working offline, and honest comparisons.</span></a>
-      <a class="rv" href="ai.html"><i>ai.html</i><b>AI integration</b><span>Use Apiferry from Claude, Gemini, Codex, Cursor and other AI tools through its built-in MCP server.</span></a>
-      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b><span>A native window drawn in Rust: no Electron, no WebView, no garbage collector.</span></a>
+      <a class="rv" href="compare.html"><i>compare.html</i><b>Feature comparison</b></a>
+      <a class="rv" href="benchmarks.html"><i>benchmarks.html</i><b>Full benchmarks</b></a>
+      <a class="rv" href="vs-postman.html"><i>vs-postman.html</i><b>Apiferry vs Postman</b></a>
+      <a class="rv" href="vs-insomnia.html"><i>vs-insomnia.html</i><b>Apiferry vs Insomnia</b></a>
+      <a class="rv" href="blog/index.html"><i>blog/</i><b>Guides</b></a>
+      <a class="rv" href="ai.html"><i>ai.html</i><b>AI integration</b></a>
+      <a class="rv" href="why-rust.html"><i>why-rust.html</i><b>Why Rust</b></a>
     </div>
   </section>
   <section id="get">
@@ -92,10 +92,10 @@
 <span class="l p">❯ <span class="caret"></span></span></pre></div>
       <div class="rv">
         <ul class="pts">
-          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
-          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
-          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
-          <li><b>AI?</b> Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.</li>
+          <li><b>Alone?</b> Pick <b>This computer</b>. Nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box and share a link.</li>
+          <li><b>Online?</b> Free HTTPS via Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Connect any MCP tool with a token.</li>
         </ul>
         <div class="cta"><a class="btn primary" href="install.html">Install guide</a><a class="btn" href="connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
       </div>
@@ -103,7 +103,7 @@
   </section>
 </main>
 <footer class="wrap">
-  <p class="sbar"><b>NORMAL</b><span>vs-insomnia.html</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="sbar"><b>NORMAL</b><span>vs-insomnia.html</span><a href="compare.html">Compare</a><a href="blog/index.html">Blog</a><a href="ai.html">AI tools</a><a href="llms-full.txt">llms-full.txt</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md">Connect AI tools (MCP)</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
   <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust. Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured.</p>
 </footer>
 </body>

@@ -11,7 +11,7 @@
 set -eu
 
 REPO="saikatnjm/apiferry"
-URL="${APIFERRY_URL:-https://github.com/$REPO/releases/latest/download}"   # override only for testing
+URL="${APIFERRY_URL:-https://github.com/$REPO/releases/latest/download}"   # or an older release: .../releases/download/v0.2.11
 UNINSTALL=0
 for a in "$@"; do [ "$a" = "--uninstall" ] && UNINSTALL=1; done
 

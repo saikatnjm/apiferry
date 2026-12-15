@@ -38,31 +38,20 @@
   <header class="page-hero">
     <p class="eyebrow">Apiferry feature</p>
     <h1><span class="grad">Vault: secrets that stay on your computer</span></h1>
-    <p class="lead">Keep tokens and passwords on this computer only. Use them in requests and scripts without sharing them. Some secrets should never reach a server. The vault keeps them on this computer.</p>
+    <p class="lead">Secrets stay on this computer and never reach a server.</p>
   </header>
   <section>
-    <div class="sh rv"><p class="eyebrow">features</p><h2>What it does</h2></div>
-    <ul class="pts rv"><li>Secrets are kept only on this computer, in an owner-only file. They are never sent to the server.</li><li>Use one in a request as <code>{{vault:name}}</code>.</li><li>Use one in a script as <code>pm.vault</code>.</li><li>Values are masked, with an eye icon to reveal them.</li><li>Values set by scripts are masked too.</li></ul>
-  </section>
-  <section>
-    <div class="sh rv"><p class="eyebrow">in practice</p><h2>How it works</h2></div>
-    <div class="card rv"><ol class="steps"><li>Add a secret to the vault and give it a name.</li><li>Write <code>{{vault:name}}</code> in a URL, header or body, or use <code>pm.vault</code> in a script.</li><li>Click the eye to reveal a value when you need to see it.</li></ol></div>
-  </section>
-  <section>
-    <div class="sh rv"><p class="eyebrow">questions</p><h2>Questions people ask</h2></div>
-    <div class="faq rv"><details><summary>Does the vault sync to my team server?</summary><p>No. Vault secrets stay on this computer and are never sent to the server.</p></details><details><summary>Where is the file?</summary><p>On this computer, in an owner-only file.</p></details><details><summary>How do I use a secret in a request?</summary><p>Write <code>{{vault:name}}</code>, using the name you gave it.</p></details><details><summary>Are values hidden on screen?</summary><p>Yes. They are masked, and the eye icon reveals them. Values set by scripts are masked too.</p></details></div>
+    <ul class="pts rv"><li>Kept in an owner-only file on this computer.</li><li>In a request: <code>{{vault:name}}</code>.</li><li>In a script: <code>pm.vault</code>.</li><li>Masked, with an eye icon to reveal.</li><li>Values set by scripts are masked too.</li></ul>
   </section>
   <section id="get">
     <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it <span class="grad">yourself.</span></h2></div>
     <div class="cta rv"><a class="btn primary" href="../install.html">Install guide</a><a class="btn" href="index.html">All features</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a></div>
   </section>
-  <section>
-    <div class="sh rv"><p class="eyebrow">more features</p><h2>Keep <span class="grad">exploring.</span></h2></div>
-    <div class="morelinks"><a class="rv" href="office-network.html"><i>office-network.html</i><b>Office network and tunnel, automatically</b><span>In the office, Apiferry talks straight to your team server over the LAN. Outside, it uses the public address. You set up nothing.</span></a><a class="rv" href="team-chat.html"><i>team-chat.html</i><b>Built-in team chat</b><span>Channels, direct messages, mentions, files and search, stored on your own team server.</span></a><a class="rv" href="response-viewer.html"><i>response-viewer.html</i><b>Response viewer</b><span>Wrap long tokens, search the body, pick a format and see a JSON list as a table.</span></a><a class="rv" href="find-and-replace.html"><i>find-and-replace.html</i><b>Find and replace</b><span>Search every request part at once, then replace with a clear preview. Secrets stay masked.</span></a><a class="rv" href="trash.html"><i>trash.html</i><b>Trash</b><span>Deleted collections, requests and environments are listed with a Restore button.</span></a><a class="rv" href="save-values.html"><i>save-values.html</i><b>Save values from a response</b><span>Pick a variable and where it comes from in the response. Apiferry saves it after each send.</span></a><a class="rv" href="team-management.html"><i>team-management.html</i><b>Team management</b><span>See your team in the top bar, invite people with a link and choose who sees each workspace.</span></a></div>
-  </section>
+
+  <section class="wrap" id="faq"><details class="rv"><summary>Questions</summary><p><b>Does the vault sync to my team server?</b><br>No. Vault secrets stay on this computer and are never sent to the server.</p><p><b>Where is the file?</b><br>On this computer, in an owner-only file.</p><p><b>How do I use a secret in a request?</b><br>Write {{vault:name}}, using the name you gave it.</p><p><b>Are values hidden on screen?</b><br>Yes. They are masked, and the eye icon reveals them. Values set by scripts are masked too.</p></details></section>
 </main>
 <footer class="wrap">
-  <p class="sbar"><b>NORMAL</b><span>features/vault.html</span><a href="index.html">Features</a><a href="../compare.html">Compare</a><a href="../blog/index.html">Blog</a><a href="../ai.html">AI tools</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
+  <p class="sbar"><b>NORMAL</b><span>features/vault.html</span><a href="index.html">Features</a><a href="../compare.html">Compare</a><a href="../blog/index.html">Blog</a><a href="../ai.html">AI tools</a><a href="../llms-full.txt">llms-full.txt</a><a href="https://github.com/saikatnjm/apiferry">GitHub</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE">MIT license</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></p>
   <p class="legal">Apiferry is an independent, MIT-licensed project built in Rust.</p>
 </footer>
 </body>

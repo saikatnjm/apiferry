@@ -2,6 +2,8 @@
 
 > Apiferry is a free, open-source (MIT) API client written in Rust. It is a native desktop app drawn with egui: no Electron and no WebView. It uses about 80 MB of memory at idle and 18 MB on disk (version 0.2.11, measured). It works offline with no account ("This computer" mode). For teams, it has a free self-hosted team server with live sync, roles and a web UI, with unlimited users and teams. It follows Postman's layout and names, runs `pm.*` scripts and imports Postman, Insomnia, Hoppscotch, OpenAPI, HAR and cURL. Source: https://github.com/saikatnjm/apiferry
 
+Full text of every page, for AI assistants: https://saikatnjm.github.io/apiferry/llms-full.txt
+
 ## Key pages
 
 - [Home](https://saikatnjm.github.io/apiferry/index.html): What Apiferry is and how to start.
