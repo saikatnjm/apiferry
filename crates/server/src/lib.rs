@@ -71,6 +71,9 @@ pub struct AppState {
     pub reset_ips: std::sync::Mutex<std::collections::HashMap<String, Vec<i64>>>,
     /// The audit log's writer (None: not kept, as in the single-user desktop mode).
     pub audit_tx: Option<tokio::sync::mpsc::UnboundedSender<audit::Entry>>,
+    /// MCP sessions: session id → (token id, AI tool name, last write), so each call is
+    /// put down to the tool that made it (mcp.rs). Memory only; lost on restart, harmlessly.
+    pub mcp_sessions: std::sync::Mutex<std::collections::HashMap<String, (String, String, i64)>>,
 }
 
 impl AppState {
@@ -413,6 +416,7 @@ fn open_state(
         notices: notices.into(),
         notice_posts: Default::default(),
         reset_ips: Default::default(),
+        mcp_sessions: Default::default(),
     });
     Ok((state, audit_rx))
 }
@@ -455,6 +459,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/admin/users/{id}", put(api::admin_update_user).delete(api::admin_delete_user))
         .route("/admin/settings", put(api::admin_update_settings))
         .route("/admin/audit", get(audit::list))
+        .route("/admin/ai-tools", get(api::admin_ai_tools))
+        .route("/admin/tokens/{id}", axum::routing::delete(api::admin_delete_token))
         .route("/teams", post(api::create_team))
         .route("/teams/{tid}", put(api::rename_team).delete(api::delete_team))
         .route("/teams/{tid}/members", get(api::team_members).post(api::add_member))
@@ -576,6 +582,7 @@ pub async fn start_local(data: std::path::PathBuf) -> Result<(String, String), S
         notices: notices.into(),
         notice_posts: Default::default(),
         reset_ips: Default::default(),
+        mcp_sessions: Default::default(),
     });
     let token = api::new_session(&state, &user).map_err(|e| format!("can't start a session: {}", e.1))?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| format!("can't listen on 127.0.0.1: {e}"))?;

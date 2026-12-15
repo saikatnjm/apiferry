@@ -352,6 +352,9 @@ impl App {
                 if let Some(wait) = crate::gitbackup::tick(&mut self.st) {
                     ctx.request_repaint_after(wait);
                 }
+                if let Some(wait) = crate::team::tick_tokens(&mut self.st) {
+                    ctx.request_repaint_after(wait);
+                }
             }
         }
         self.toasts(&ctx);

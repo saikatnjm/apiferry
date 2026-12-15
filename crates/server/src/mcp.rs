@@ -37,6 +37,9 @@ pub async fn handle(State(st): State<Arc<AppState>>, headers: HeaderMap, body: S
         Ok(v) => v,
         Err(e) => return Json(rpc_error(Value::Null, -32700, &format!("Parse error: {e}"))).into_response(),
     };
+    // Which AI tool is calling, for the "AI tools" lists (personal API tokens only).
+    let session = headers.get("mcp-session-id").and_then(|v| v.to_str().ok());
+    let new_session = token.and_then(|t| seen(&st, t, &msg, session));
     // Older clients may batch; answer each request, skip notifications.
     if let Value::Array(batch) = msg {
         let mut out = vec![];
@@ -47,9 +50,75 @@ pub async fn handle(State(st): State<Arc<AppState>>, headers: HeaderMap, body: S
         }
         return if out.is_empty() { StatusCode::ACCEPTED.into_response() } else { Json(Value::Array(out)).into_response() };
     }
-    match one(&st, &user, msg).await {
+    let mut res = match one(&st, &user, msg).await {
         Some(r) => Json(r).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
+    };
+    if let Some(id) = new_session.and_then(|s| s.parse().ok()) {
+        res.headers_mut().insert("mcp-session-id", id);
+    }
+    res
+}
+
+/// Notes that an AI tool used this token. On `initialize` the tool names itself
+/// (`clientInfo`); it gets a session id back and sends it with every later call, so those
+/// calls count for it. Without one (older clients, or after a restart) they count for the
+/// tool that used the token last. Writes at most every 30 s per tool. Returns the new
+/// session id on `initialize`.
+fn seen(st: &AppState, token: &str, msg: &Value, session: Option<&str>) -> Option<String> {
+    let now = crate::db::now();
+    let c = st.conn();
+    let token_id: String = c.query_row("SELECT id FROM api_tokens WHERE token_hash=?", [api::hash_token(token)], |r| r.get(0)).ok()?;
+    if msg.get("method").and_then(|m| m.as_str()) == Some("initialize") {
+        let info = msg.pointer("/params/clientInfo");
+        let field = |k: &str, max: usize| {
+            let v = info.and_then(|i| i.get(k)).and_then(|v| v.as_str()).unwrap_or("");
+            v.chars().filter(|ch| !ch.is_control()).take(max).collect::<String>().trim().to_string()
+        };
+        let title = field("title", 40);
+        let name = if title.is_empty() { tool_name(&field("name", 40)) } else { title };
+        let version = field("version", 20);
+        let _ = c.execute(
+            "INSERT INTO ai_clients(token_id,client,version,last_seen) VALUES(?1,?2,?3,?4)
+             ON CONFLICT(token_id,client) DO UPDATE SET version=?3, last_seen=?4",
+            rusqlite::params![token_id, name, version, now],
+        );
+        let id = api::random_hex(16).ok()?;
+        let mut s = st.mcp_sessions.lock().unwrap();
+        if s.len() > 2000 {
+            s.retain(|_, v| v.2 > now - 86_400);
+        }
+        s.insert(id.clone(), (token_id, name, now));
+        return Some(id);
+    }
+    let known = session.and_then(|id| {
+        let mut s = st.mcp_sessions.lock().unwrap();
+        let v = s.get_mut(id).filter(|v| v.0 == token_id)?;
+        let due = v.2 < now - 30;
+        if due {
+            v.2 = now;
+        }
+        Some((v.1.clone(), due))
+    });
+    let _ = match known {
+        Some((_, false)) => Ok(0),
+        Some((name, true)) => c.execute("UPDATE ai_clients SET last_seen=?1 WHERE token_id=?2 AND client=?3", rusqlite::params![now, token_id, name]),
+        None => c.execute(
+            "UPDATE ai_clients SET last_seen=?1 WHERE rowid=(SELECT rowid FROM ai_clients WHERE token_id=?2 ORDER BY last_seen DESC LIMIT 1) AND last_seen < ?1 - 30",
+            rusqlite::params![now, token_id],
+        ),
+    };
+    None
+}
+
+/// Display names for tools that send only an id.
+fn tool_name(id: &str) -> String {
+    let known = [("claude-code", "Claude Code"), ("claude-ai", "Claude"), ("gemini-cli", "Gemini CLI"), ("codex", "Codex"), ("cursor", "Cursor"), ("cline", "Cline"), ("windsurf", "Windsurf"), ("zed", "Zed"), ("visual studio code", "VS Code"), ("mcp-remote", "mcp-remote")];
+    let l = id.to_lowercase();
+    match known.iter().find(|(k, _)| l.starts_with(k)) {
+        Some((_, n)) => n.to_string(),
+        None if id.is_empty() => "AI tool".into(),
+        None => id.to_string(),
     }
 }
 

@@ -137,6 +137,59 @@ pub fn show(ui: &mut Ui, st: &mut State, mem: &mut MemProbe, started_s: Option<f
             }
             let r = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover()).0;
             ui::icon_at(ui, "rust-gear", r, p().accent);
+            ai_chip(ui, st);
         });
     });
+}
+
+/// "AI 1/3": your AI tools seen using your tokens, one dot each (green: seen in the last 5
+/// minutes). Hover lists them; click opens Account and API tokens.
+fn ai_chip(ui: &mut Ui, st: &mut State) {
+    if !matches!(st.conn, Conn::Server(_)) {
+        return;
+    }
+    let pairs: Vec<(&str, &crate::team::Client)> = st
+        .team
+        .tokens
+        .iter()
+        .flat_map(|t| t.clients.iter().map(move |c| (t.name.as_str(), c)))
+        .collect();
+    if pairs.is_empty() {
+        return;
+    }
+    let active = pairs.iter().filter(|x| x.1.active()).count();
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let text = format!("AI {active}/{}", pairs.len());
+    let galley = ui.fonts_mut(|f| f.layout_no_wrap(text, font, p().text_weak));
+    let dots = pairs.len().min(4);
+    let dots_w = 8.0 + 6.0 * (dots - 1) as f32;
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(galley.size().x + dots_w + 18.0, 18.0), egui::Sense::click());
+    let border = if active > 0 { p().accent.gamma_multiply(0.6) } else { p().border_strong };
+    let paint = ui.painter();
+    paint.rect_stroke(rect, egui::CornerRadius::same(9), egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
+    for (i, (_, c)) in pairs.iter().take(dots).enumerate() {
+        let at = egui::pos2(rect.left() + 8.0 + 4.0 + 6.0 * i as f32, rect.center().y);
+        let color = if c.active() { p().ok } else { p().text_faint };
+        paint.circle_filled(at, 4.0, color);
+        paint.circle_stroke(at, 4.0, egui::Stroke::new(1.0, p().raised));
+    }
+    paint.galley(egui::pos2(rect.left() + 12.0 + dots_w, rect.center().y - galley.size().y / 2.0), galley, p().text_weak);
+    let r = r.on_hover_ui(|ui| {
+        ui.set_min_width(240.0);
+        ui.label(RichText::new("Your AI tools").strong().color(p().text));
+        ui.label(RichText::new(format!("{active} active · {} total", pairs.len())).color(p().text_faint).small());
+        ui.add_space(4.0);
+        for (token, c) in &pairs {
+            ui.horizontal(|ui| {
+                ui::team::tool_dot(ui, c.active());
+                ui.label(RichText::new(format!("{} · token {token}", c.label())).color(p().text_weak).small());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(crate::team::age_short(c.seen_ago)).color(p().text_faint).small());
+                });
+            });
+        }
+    });
+    if r.clicked() {
+        ui::team::run(st, ui::team::Act::Account);
+    }
 }

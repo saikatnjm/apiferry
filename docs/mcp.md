@@ -6,25 +6,31 @@ and call your APIs, with your permissions.
 
 Overview page with the same setup: <https://saikatnjm.github.io/apiferry/ai.html>
 
-## 1. Create an API token
+## 1. Connect in three clicks
 
-In the web app, click **Settings → AI / MCP · API tokens → Create**. In the desktop app, it is in your
-account (the account menu in the top bar), under **API tokens**. Copy it (it starts with `af_` and is shown once).
-The token acts as you: it sees your workspaces and has your roles. Revoke it any time.
+User menu (your initial, top right) → **Connect an AI tool**:
 
-## 2. Connect
+1. Pick your tool (Claude Code, Cursor, Gemini CLI…).
+2. Click **Create token and show setup**. Apiferry makes a token named after the tool and shows the
+   exact text to paste, and where it goes. Copy it now: the token is shown only once.
+3. Paste it, and restart the tool if it was open (in VS Code: reload the window). The panel turns
+   green with **Connected: Claude Code 2.1** as soon as the tool makes its first call.
+
+The token acts as you: it sees your workspaces and has your roles. Revoke it any time under
+**API tokens**. It is Apiferry's own (`af_...`), not a key from an AI company.
+
+## 2. By hand
 
 Any AI tool that speaks MCP can connect, whichever model it runs: Claude, GPT, Gemini, or a local
-model. The token is Apiferry's own (`af_...`), not a key from an AI company. Every client needs the
-same two things: the URL `https://<your server>/mcp` and the header `Authorization: Bearer af_...`.
-The desktop app fills both in for you: after **Create**, pick your tool under **Copy setup for** and
-paste.
+model. Every client needs the same two things: the URL `https://<your server>/mcp` and the header
+`Authorization: Bearer af_...`. Make a token with **Create a token for a script instead** under
+API tokens, then use the line for your tool.
 
 Formats checked against each tool's own docs on 2026-12-12. Replace `HOST` and `af_TOKEN`.
 
 | Tool | Where | What to add |
 |---|---|---|
-| Claude Code | terminal | `claude mcp add --transport http apiferry https://HOST/mcp --header "Authorization: Bearer af_TOKEN"` |
+| Claude Code | terminal | `claude mcp add --scope user --transport http apiferry https://HOST/mcp --header "Authorization: Bearer af_TOKEN"` |
 | Claude.ai, Claude Desktop | Settings → Connectors → Add custom connector | URL `https://HOST/mcp`, sign-in **API key** sent as `Authorization: Bearer`, the token. Needs a server reachable from the internet over HTTPS |
 | Gemini CLI | terminal | `gemini mcp add --transport http --header "Authorization: Bearer af_TOKEN" apiferry https://HOST/mcp` |
 | OpenAI Codex CLI | `~/.codex/config.toml` | `[mcp_servers.apiferry]` then `url = "https://HOST/mcp"` and `http_headers = { "Authorization" = "Bearer af_TOKEN" }` |
@@ -46,7 +52,23 @@ one of the tools above.
 A plain `http://` address works for tools on your own network (all of them except Claude.ai and
 ChatGPT, which connect from the internet).
 
-## 3. What it can do
+## 3. See which AI tools are connected
+
+When an AI tool connects, it tells Apiferry its name and version (for example *Claude Code 2.1*).
+Apiferry keeps that next to the token it used. It can't see which model the tool runs, or your
+account at the AI company.
+
+- **Bottom bar:** a small **AI 2/3** chip shows how many of your tools were active in the last
+  5 minutes, out of all the tools that used your tokens. Hover it for the list; click it for your
+  tokens. It only appears once a tool has connected.
+- **Your tokens** (Account → API tokens) list the tools under each token, with when each was last
+  active. One token can be used by several tools; each shows on its own line.
+- **Server admins** see every member's tools in **AI tools in use** (desktop app: Server admin → AI tools; browser app: Settings), and can revoke
+  any token there. Revoking a token disconnects every tool that uses it.
+
+MCP has no open connection, so "active" means the tool made a call in the last 5 minutes.
+
+## 4. What it can do
 
 | Tool | Does |
 |---|---|

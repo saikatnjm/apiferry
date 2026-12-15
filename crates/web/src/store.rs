@@ -261,6 +261,8 @@ pub struct Store {
     pub unread: RwSignal<HashMap<String, i64>>,
     /// Password-reset requests waiting for an admin (admins only).
     pub pending_resets: RwSignal<i64>,
+    /// This user's API tokens with the AI tools seen on them (`GET /tokens`).
+    pub tokens: RwSignal<Vec<serde_json::Value>>,
     /// The Team updates panel is open.
     pub dock: RwSignal<bool>,
     pub side: RwSignal<Option<SidePane>>,
@@ -553,6 +555,7 @@ impl Store {
             notices_more: RwSignal::new(false),
             unread: RwSignal::new(HashMap::new()),
             pending_resets: RwSignal::new(0),
+            tokens: RwSignal::new(vec![]),
             dock: RwSignal::new(ls_get("af.dock").is_some()),
             side: RwSignal::new(None),
             activity_rev: RwSignal::new(0),
@@ -855,6 +858,23 @@ impl Store {
         self.load_unread();
         self.load_pending_resets();
         self.accept_pending_invite();
+        self.load_tokens();
+        TOKEN_TIMER.with(|t| {
+            if let Some(h) = t.take() { h.clear() }
+            let s = *self;
+            t.set(set_interval_with_handle(move || s.load_tokens(), std::time::Duration::from_secs(60)).ok());
+        });
+    }
+
+    /// Refresh the token list (the AI tools chip and the API tokens table read it).
+    pub fn load_tokens(&self) {
+        if api::is_local() { return }
+        let t = self.tokens;
+        spawn_local(async move {
+            if let Ok(v) = api::get::<Vec<serde_json::Value>>("/tokens").await {
+                t.set(v);
+            }
+        });
     }
 
     /// Admins: how many password-reset requests wait for an answer.
@@ -906,6 +926,8 @@ impl Store {
     /// Back to the signed-out state (sign out, or the session expired).
     pub fn reset(&self) {
         self.persist_tabs();
+        TOKEN_TIMER.with(|t| if let Some(h) = t.take() { h.clear() });
+        self.tokens.set(vec![]);
         self.modal.set(None);
         self.history.set(vec![]);
         self.me.set(None);
@@ -2906,3 +2928,5 @@ pub fn on_unauthorized() {
         }
     }
 }
+
+thread_local! { static TOKEN_TIMER: std::cell::Cell<Option<leptos::prelude::IntervalHandle>> = const { std::cell::Cell::new(None) }; }

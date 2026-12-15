@@ -368,6 +368,16 @@ impl Shots {
             }),
             Step::Set("03-update", |st| st.update = crate::update::Update::Available("0.2.6".into())),
             Step::Set("27-server-admin", admin),
+            // AI tools: your tokens with the tools on them, with Claude Code picked; then the admins' list
+            Step::Set("60-ai-account", |st| {
+                clear(st);
+                st.team.dialog = Some(crate::team::Dialog::Account(crate::team::AccountDlg { pick: Some(0), focus: true, ..Default::default() }));
+                crate::team::load_account(st);
+            }),
+            Step::Set("61-ai-admin", |st| {
+                clear(st);
+                crate::team::open_admin(st, crate::team::AdminPage::Tools);
+            }),
             Step::Set("31-team-settings", |st| {
                 clear(st);
                 if let Some(id) = st.me.as_ref().and_then(|m| m.teams.first()).map(|t| t.id.clone()) {
@@ -416,6 +426,75 @@ impl Shots {
             Step::Set("29-chat-dm", |st| {
                 clear(st);
                 chat_sample(st, "dm");
+            }),
+            // a long conversation at the bottom, then a new message arrives: it must show in full
+            Step::Set("62a-chat-long", |st| {
+                clear(st);
+                chat_sample(st, "dm");
+                let now = crate::team::now_s();
+                let me = crate::team::my_id(st);
+                if let Some(v) = st.chat.view.as_deref_mut() {
+                    for i in 0..14 {
+                        v.msgs.push(apiferry_core::ChatMessage {
+                            id: 100 + i,
+                            channel_id: "dm".into(),
+                            user_id: if i % 2 == 0 { "d".into() } else { me.clone() },
+                            user_name: if i % 2 == 0 { "Diureza".into() } else { "saikat".into() },
+                            body: format!("step {} of the challan checks looks fine", i + 1),
+                            at: now - 1_200 + i * 60,
+                            ..Default::default()
+                        });
+                    }
+                    v.to_bottom = true;
+                }
+            }),
+            Step::Set("62b-chat-new-message", |st| {
+                let at = crate::team::now_s();
+                crate::chat::add(
+                    st,
+                    apiferry_core::ChatMessage {
+                        id: 500,
+                        channel_id: "dm".into(),
+                        user_id: "d".into(),
+                        user_name: "Diureza".into(),
+                        body: "New one just now: the refund endpoint returns 422 when the amount has decimals.\nCan you check it before the deploy?".into(),
+                        at,
+                        ..Default::default()
+                    },
+                );
+            }),
+            // the attach menu, with enough collections to need the search box
+            Step::Set("63-chat-attach", |st| {
+                clear(st);
+                chat_sample(st, "dm");
+                for (i, n) in ["Admin Base Laundry", "Auth", "External Services (Coin, Notification)", "Firebase", "IoT", "IoT URL Request", "Laundry Dashboard", "User Base Laundry"].iter().enumerate() {
+                    if let Ok(c) = serde_json::from_value(serde_json::json!({"id": format!("c{i}"), "workspace_id": "", "name": n, "rev": 1})) {
+                        st.collections.push(c);
+                    }
+                }
+                for (i, n) in ["Local", "Staging", "Production"].iter().enumerate() {
+                    if let Ok(e) = serde_json::from_value(serde_json::json!({"id": format!("e{i}"), "workspace_id": "", "name": n, "rev": 1})) {
+                        st.envs.push(e);
+                    }
+                }
+                crate::ui::chat::SHOT_ATTACH.store(true, std::sync::atomic::Ordering::Relaxed);
+            }),
+            // a saved tab and a preview tab (single click in the sidebar): the preview is upright and dimmer
+            Step::Set("64-preview-tab", |st| {
+                crate::ui::chat::SHOT_ATTACH.store(false, std::sync::atomic::Ordering::Relaxed);
+                clear(st);
+                st.chat.open = false;
+                st.new_request_tab();
+                st.new_request_tab();
+                st.new_request_tab();
+                let n = st.tabs.len();
+                if n >= 3 {
+                    st.tabs[n - 3].name = "Get users".into();
+                    st.tabs[n - 2].name = "Admin login".into();
+                    st.tabs[n - 2].preview = true;
+                    st.tabs[n - 1].name = "Refund order".into();
+                    st.tabs[n - 1].preview = true;
+                }
             }),
             Step::Set("29b-chat-channel", |st| {
                 clear(st);

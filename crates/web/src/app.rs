@@ -668,6 +668,11 @@ fn Header() -> impl IntoView {
                             <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Users)) })>{move || match s.pending_resets.get() { 0 => "Users (admin)".to_string(), n => format!("Users (admin) · {n} waiting") }}</button>
                             {(!api::is_local()).then(|| view! { <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Audit)) })>"Audit log (admin)"</button> })}
                         </When>
+                        {(!api::is_local()).then(|| view! { <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| {
+                            user_open.set(false);
+                            s.modal.set(Some(Modal::Settings));
+                            set_timeout(move || if let Some(e) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("ai-connect")) { e.scroll_into_view() }, std::time::Duration::from_millis(60));
+                        })>"Connect an AI tool"</button> })}
                         <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Settings)) })>"Settings"</button>
                         <button class="menu-item" on:click=ev_fn(leptos::ev::click, move |_| { user_open.set(false); s.modal.set(Some(Modal::Shortcuts)) })>"Keyboard shortcuts"</button>
                         // "This computer" has nothing to sign out of
@@ -757,6 +762,30 @@ fn Landing() -> impl IntoView {
     }
 }
 
+/// Footer chip: AI tools using this user's tokens. Hover for the list, click for the tokens.
+#[component]
+fn AiChip() -> impl IntoView {
+    let s = store();
+    let pairs = move || crate::util::ai_pairs(&s.tokens.get());
+    view! {
+        <When when=rx(move || !pairs().is_empty())>
+            <span class="ai-chip-wrap">
+                <button class="link small ai-chip" class:on=rx(move || pairs().iter().any(|p| p.2 < 300)) on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Settings)))>
+                    <span class="ai-dots">{move || pairs().iter().take(4).map(|p| view! { <i class=if p.2 < 300 { "dot green" } else { "dot idle" }></i> }).collect_view()}</span>
+                    {move || { let p = pairs(); format!("AI {}/{}", p.iter().filter(|x| x.2 < 300).count(), p.len()) }}
+                </button>
+                <div class="ai-card">
+                    <b>"Your AI tools"</b>
+                    <div class="muted small">{move || { let p = pairs(); format!("{} active · {} total", p.iter().filter(|x| x.2 < 300).count(), p.len()) }}</div>
+                    {move || pairs().into_iter().map(|p| view! {
+                        <div class="ai-row"><i class=if p.2 < 300 { "dot green" } else { "dot idle" }></i><span>{format!("{} · token {}", p.0, p.1)}</span><span class="muted">{crate::util::age_short(p.2)}</span></div>
+                    }).collect_view()}
+                </div>
+            </span>
+        </When>
+    }
+}
+
 #[component]
 fn StatusBar() -> impl IntoView {
     let s = store();
@@ -771,6 +800,7 @@ fn StatusBar() -> impl IntoView {
                 let r = s.role();
                 if r.can_edit() { String::new() } else { "View only".to_string() }
             }}</span>
+            <AiChip />
             <span class="spacer"></span>
             <span class="muted">{move || if api::is_desktop() { "Requests sent from this PC" } else { "Requests sent via server" }}</span>
             {load_ms().map(|ms| view! { <span class="muted load-ms" title="Time from opening to a running app. Rust compiled to WebAssembly.">{format!("ready in {ms} ms")}</span> })}

@@ -457,6 +457,7 @@ const AUDIT_KINDS: &[(&str, &str)] = &[
     ("workspace.delete", "Workspaces deleted"),
     ("token.create", "API tokens made"),
     ("token.delete", "API tokens revoked"),
+    ("token.revoke", "API tokens revoked by an admin"),
     ("collection.role", "Collection roles"),
     ("share.create", "Read-only links made"),
     ("share.revoke", "Read-only links revoked"),

@@ -24,6 +24,7 @@ pub fn show(ctx: &egui::Context, st: &State, d: &mut AdminDlg, todo: &mut Vec<Jo
                         "Requests".into()
                     },
                 ),
+                (AdminPage::Tools, "AI tools".to_string()),
                 (AdminPage::Server, "Server".to_string()),
             ] {
                 if ui.selectable_label(d.page == page, label).clicked() {
@@ -38,6 +39,7 @@ pub fn show(ctx: &egui::Context, st: &State, d: &mut AdminDlg, todo: &mut Vec<Jo
         match d.page {
             AdminPage::People => people(ui, st, d, todo),
             AdminPage::Requests => requests(ui, st, d, todo),
+            AdminPage::Tools => tools(ui, d, todo),
             AdminPage::Server => server(ui, st, d, todo),
         }
     })
@@ -306,6 +308,61 @@ fn requests(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
             },
         );
     }
+}
+
+/// AI tools in use: who, which tool, on which token, and a way to cut one off.
+fn tools(ui: &mut Ui, d: &mut AdminDlg, todo: &mut Vec<Job>) {
+    section(ui, "AI tools in use");
+    hint(ui, "AI assistants connected with a personal token. Revoke a token to stop the tools using it.");
+    if !loaded(ui, &d.tools) {
+        return;
+    }
+    let all = d.tools.ready().map(Vec::as_slice).unwrap_or_default();
+    let n = |max: i64| all.iter().filter(|r| r.seen_ago < max).count();
+    let counts = [n(300), n(86_400), all.len()];
+    ui.horizontal(|ui| {
+        for (i, label) in ["Active now", "Today", "All"].into_iter().enumerate() {
+            if ui.selectable_label(usize::from(d.tools_filter) == i, format!("{label} {}", counts[i])).clicked() {
+                d.tools_filter = i as u8;
+            }
+        }
+    });
+    let max = [300, 86_400, i64::MAX][usize::from(d.tools_filter).min(2)];
+    let rows: Vec<_> = all.iter().filter(|r| r.seen_ago < max).collect();
+    if rows.is_empty() {
+        hint(ui, if all.is_empty() { "Nobody has connected an AI tool yet." } else { "None in this period." });
+        return;
+    }
+    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+        egui::Grid::new("admin-tools").num_columns(5).striped(true).spacing([14.0, 6.0]).show(ui, |ui| {
+            for h in ["Member", "Tool", "Token", "Last active", ""] {
+                ui.label(RichText::new(h).color(p().text_faint).small());
+            }
+            ui.end_row();
+            for r in rows {
+                ui.label(RichText::new(&r.user_name).color(p().text));
+                ui.horizontal(|ui| {
+                    super::tool_dot(ui, r.seen_ago < 300);
+                    ui.label(RichText::new(format!("{} {}", r.name, r.version).trim()).color(p().text_weak));
+                });
+                ui.label(RichText::new(&r.token_name).color(p().text_weak));
+                ui.label(RichText::new(team::age_short(r.seen_ago)).color(p().text_faint));
+                if ui::button(ui, "Revoke").clicked() {
+                    let (id, msg) = (
+                        r.token_id.clone(),
+                        format!(
+                            "Revoke {}'s token '{}'? The AI tools using it stop working.",
+                            r.user_name, r.token_name
+                        ),
+                    );
+                    todo.push(Box::new(move |st| {
+                        st.team.ask("Revoke this token?", msg, "Revoke", Then::AdminRevokeToken(id))
+                    }));
+                }
+                ui.end_row();
+            }
+        });
+    });
 }
 
 fn server(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {

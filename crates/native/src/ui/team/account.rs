@@ -55,7 +55,7 @@ pub fn show(ctx: &egui::Context, st: &State, d: &mut AccountDlg, todo: &mut Vec<
             password(ui, d, false, todo);
             two_step(ui, d, todo);
         }
-        tokens(ui, d, todo, &st.net.base(), local);
+        tokens(ui, d, todo, &st.net.base());
     })
 }
 
@@ -126,64 +126,161 @@ fn two_step(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>) {
     }
 }
 
-fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>, base: &str, local: bool) {
-    section(ui, "API tokens");
-    hint(
-        ui,
-        "For AI assistants (MCP) and scripts. A token acts as you, with your access, until you revoke it.",
-    );
-    if let Some(t) = d.new_token.clone() {
-        ui.add_space(4.0);
-        ui.label(RichText::new("Your new token. Copy it now: it is shown only once.").color(p().warn));
-        if copy_line(ui, &t) {
-            todo.push(Box::new(|st| st.toast("Token copied")));
-        }
-        setup_picker(ui, base, &t, local, todo);
+fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>, base: &str) {
+    ui.add_space(10.0);
+    let head = ui.label(RichText::new("AI tools").strong().color(p().text_weak));
+    if std::mem::take(&mut d.focus) {
+        head.scroll_to_me(Some(egui::Align::TOP));
     }
+    hint(ui, "Let Claude, Cursor and other AI tools read and edit your collections, as you.");
+    ui.add_space(4.0);
+    let showing = d.new_token.is_some() && d.watch.is_some();
     ui.horizontal(|ui| {
-        ui.add(
-            egui::TextEdit::singleline(&mut d.token_name)
-                .hint_text("Name, e.g. My laptop")
-                .desired_width(240.0),
-        );
-        if super::button_if(ui, !d.token_name.trim().is_empty(), "Create token") {
-            todo.push(Box::new(team::create_token));
+        let picked = d.pick.map(|i| CLIENTS[i]).unwrap_or("Choose your tool…");
+        let before = d.pick;
+        egui::ComboBox::from_id_salt("ai-tool")
+            .selected_text(picked)
+            .width(210.0)
+            .show_ui(ui, |ui| {
+                for (i, c) in CLIENTS.iter().enumerate() {
+                    ui.selectable_value(&mut d.pick, Some(i), *c);
+                }
+            });
+        if d.pick != before {
+            d.watch = None;
+            d.new_token = None;
+        }
+        if !showing && accent_if(ui, d.pick.is_some(), "Connect") {
+            if let Some(i) = d.pick {
+                let tool = CLIENTS[i];
+                todo.push(Box::new(move |st| team::create_connect(st, tool)));
+            }
         }
     });
-    if !loaded(ui, &d.tokens) {
-        return;
-    }
-    let list = d.tokens.ready().map(Vec::as_slice).unwrap_or_default();
-    if list.is_empty() {
-        hint(ui, "No tokens yet.");
-        return;
-    }
-    let now = team::now_s();
-    egui::Grid::new("tokens")
-        .num_columns(4)
-        .striped(true)
-        .spacing([14.0, 6.0])
-        .show(ui, |ui| {
-            for h in ["Name", "Made", "Last used", ""] {
-                ui.label(RichText::new(h).color(p().text_faint).small());
-            }
-            ui.end_row();
-            for t in list {
-                ui.label(RichText::new(&t.name).color(p().text));
-                ui.label(team::ago(t.created_at, now));
-                ui.label(if t.last_used > 0 {
-                    team::ago(t.last_used, now)
-                } else {
-                    "Never".into()
-                });
-                if ui::button(ui, "Revoke").clicked() {
-                    let then = Then::RevokeToken(t.id.clone());
-                    let msg = format!("Anything using \"{}\" stops working at once.", t.name);
-                    todo.push(Box::new(move |st| st.team.ask("Revoke this token?", msg, "Revoke", then)));
+    if let Some(i) = d.pick {
+        let tool = CLIENTS[i];
+        hint(ui, tool_hint(tool));
+        if let (Some(t), true) = (d.new_token.clone(), showing) {
+            ui.add_space(6.0);
+            card(ui, |ui| {
+                ui.label(RichText::new("Paste this into your tool. The token in it is shown only once.").color(p().warn).small());
+                let text = mcp_setup(tool, base, &t);
+                ui.add(
+                    egui::TextEdit::multiline(&mut text.as_str())
+                        .font(crate::theme::mono(12.0))
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(3),
+                );
+                if tool_is_json(tool) {
+                    hint(ui, "If the file already lists other servers, add only the apiferry part.");
                 }
-                ui.end_row();
+                let list = d.tokens.ready().map(Vec::as_slice).unwrap_or_default();
+                let seen = d.watching(list).flatten();
+                ui.horizontal(|ui| {
+                    if ui::button(ui, "Copy").clicked() {
+                        ui.ctx().copy_text(text.clone());
+                        todo.push(Box::new(|st| st.toast("Setup copied")));
+                    }
+                    super::tool_dot(ui, seen.is_some());
+                    match &seen {
+                        Some(l) => ui.label(RichText::new(format!("Connected: {l}")).color(p().ok)),
+                        None => ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("Waiting for {tool}… Restart it if it was open."))
+                                    .color(p().text_faint)
+                                    .small(),
+                            )
+                            .wrap(),
+                        ),
+                    };
+                    if seen.is_some() && ui::button(ui, "Done").clicked() {
+                        d.pick = None;
+                        d.watch = None;
+                        d.new_token = None;
+                    }
+                });
+            });
+        }
+    }
+
+    section(ui, "Your tokens");
+    if d.watch.is_none() {
+        if let Some(t) = d.new_token.clone() {
+            ui.label(RichText::new("Your new token. Copy it now: it is shown only once.").color(p().warn).small());
+            if copy_line(ui, &t) {
+                todo.push(Box::new(|st| st.toast("Token copied")));
+            }
+            ui.add_space(4.0);
+        }
+    }
+    if loaded(ui, &d.tokens) {
+        let list = d.tokens.ready().map(Vec::as_slice).unwrap_or_default();
+        if list.is_empty() {
+            hint(ui, "None yet. Connecting an AI tool makes one for it.");
+        }
+        let now = team::now_s();
+        for t in list {
+            card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(&t.name).strong().color(p().text));
+                        let used = if t.last_used > 0 { format!("used {}", team::ago(t.last_used, now)) } else { "never used".into() };
+                        ui.label(RichText::new(format!("made {} · {used}", team::ago(t.created_at, now))).color(p().text_faint).small());
+                        for c in &t.clients {
+                            ui.horizontal(|ui| {
+                                super::tool_dot(ui, c.active());
+                                let when = if c.active() { "active now".to_string() } else { format!("seen {}", team::age_short(c.seen_ago)) };
+                                ui.label(RichText::new(c.label()).color(p().text_weak).small());
+                                ui.label(RichText::new(when).color(p().text_faint).small());
+                            });
+                        }
+                    });
+                    ui::right_row(ui, |ui| {
+                        let r = ui
+                            .add(egui::Button::new(RichText::new("Revoke").color(p().err).small()).frame(false))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text("Stop this token working, for every tool that uses it");
+                        if r.clicked() {
+                            let then = Then::RevokeToken(t.id.clone());
+                            let msg = format!("Anything using \"{}\" stops working at once.", t.name);
+                            todo.push(Box::new(move |st| st.team.ask("Revoke this token?", msg, "Revoke", then)));
+                        }
+                    });
+                });
+            });
+        }
+    }
+    ui.add_space(2.0);
+    if ui::link(ui, if d.script { "Cancel new script token" } else { "+ New token for a script" }).clicked() {
+        d.script = !d.script;
+    }
+    if d.script {
+        hint(ui, "A token acts as you, with your access, until you revoke it.");
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut d.token_name)
+                    .hint_text("Name, e.g. Deploy script")
+                    .desired_width(240.0),
+            );
+            if super::button_if(ui, !d.token_name.trim().is_empty(), "Create token") {
+                todo.push(Box::new(team::create_token));
             }
         });
+    }
+}
+
+/// A quiet rounded box that groups one thing (a setup, a token).
+fn card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
+    egui::Frame::new()
+        .fill(p().raised)
+        .stroke(egui::Stroke::new(1.0, p().border))
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            body(ui);
+        });
+    ui.add_space(6.0);
 }
 
 /// AI tools the token can be set up for, and how (formats from each tool's docs; see docs/mcp.md).
@@ -197,7 +294,7 @@ const CLIENTS: [&str; 10] = [
     "Cline",
     "Zed",
     "LM Studio",
-    "Other (mcp-remote)",
+    "Other tool",
 ];
 
 /// The text to paste into `client`'s settings (or terminal) to connect it to this server.
@@ -206,7 +303,7 @@ pub(crate) fn mcp_setup(client: &str, base: &str, token: &str) -> String {
     let auth = format!("Bearer {token}");
     let json = |shape: &str| shape.replace("URL", &url).replace("AUTH", &auth);
     match client {
-        "Claude Code" => format!("claude mcp add --transport http apiferry {url} --header \"Authorization: {auth}\""),
+        "Claude Code" => format!("claude mcp add --scope user --transport http apiferry {url} --header \"Authorization: {auth}\""),
         "Gemini CLI" => format!("gemini mcp add --transport http --header \"Authorization: {auth}\" apiferry {url}"),
         "OpenAI Codex CLI" => format!(
             "# ~/.codex/config.toml\n[mcp_servers.apiferry]\nurl = \"{url}\"\nhttp_headers = {{ \"Authorization\" = \"{auth}\" }}\n"
@@ -220,32 +317,25 @@ pub(crate) fn mcp_setup(client: &str, base: &str, token: &str) -> String {
     }
 }
 
-/// "Copy setup for [tool]": the new token, ready to paste into an AI tool.
-fn setup_picker(ui: &mut Ui, base: &str, token: &str, local: bool, todo: &mut Vec<Job>) {
-    let id = egui::Id::unique("mcp-setup-client");
-    let mut pick: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Copy setup for").color(p().text_weak));
-        egui::ComboBox::from_id_salt(id).selected_text(CLIENTS[pick]).show_ui(ui, |ui| {
-            for (i, c) in CLIENTS.iter().enumerate() {
-                ui.selectable_value(&mut pick, i, *c);
-            }
-        });
-        if ui::button(ui, "Copy").clicked() {
-            ui.ctx().copy_text(mcp_setup(CLIENTS[pick], base, token));
-            let name = CLIENTS[pick];
-            todo.push(Box::new(move |st| st.toast(format!("Setup for {name} copied"))));
-        }
-    });
-    ui.data_mut(|d| d.insert_temp(id, pick));
-    hint(
-        ui,
-        if local {
-            "Works while this app is open. Any MCP tool works the same way: the address /mcp and this token as an Authorization header."
-        } else {
-            "Any MCP tool works the same way: the address /mcp and this token as an Authorization header. Claude.ai and ChatGPT need a server reachable from the internet."
-        },
-    );
+/// Where the setup goes.
+fn tool_hint(client: &str) -> &'static str {
+    match client {
+        "Claude Code" => "Run this in a terminal. It works in every project, in the terminal and in VS Code.",
+        "Gemini CLI" => "Run this in a terminal.",
+        "OpenAI Codex CLI" => "Add this to ~/.codex/config.toml.",
+        "Cursor" => "Add this to ~/.cursor/mcp.json.",
+        "VS Code (Copilot)" => "Add this to .vscode/mcp.json in your project.",
+        "Windsurf" => "Add this to ~/.codeium/windsurf/mcp_config.json.",
+        "Cline" => "Cline → MCP Servers → Configure, then add this.",
+        "Zed" => "Add this to your Zed settings file.",
+        "LM Studio" => "Program → Install → Edit mcp.json, then add this.",
+        _ => "Add this as a command in the tool's MCP settings (needs Node.js).",
+    }
+}
+
+/// Settings that are a JSON file, which may already hold other servers.
+fn tool_is_json(client: &str) -> bool {
+    !matches!(client, "Claude Code" | "Gemini CLI" | "OpenAI Codex CLI" | "Other tool")
 }
 
 #[cfg(test)]

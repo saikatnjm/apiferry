@@ -369,3 +369,27 @@ fn keyed(rows: Box<dyn Fn() -> Vec<Row> + Send>) -> leptos::prelude::AnyView {
     use leptos::prelude::*;
     view! { <For each=move || rows() key=|r: &Row| r.key children=|r: Row| (r.build)() /> }.into_any()
 }
+
+/// "now", "2 min", "3 h", "4 d" for an age in seconds.
+pub fn age_short(s: i64) -> String {
+    match s {
+        i64::MIN..=59 => "now".into(),
+        60..=3599 => format!("{} min", s / 60),
+        3600..=86399 => format!("{} h", s / 3600),
+        _ => format!("{} d", s / 86400),
+    }
+}
+
+/// "Claude Code 2.1" from a `{name, version}` client.
+pub fn tool_label(c: &serde_json::Value) -> String {
+    let n = c["name"].as_str().unwrap_or("AI tool");
+    match c["version"].as_str() { Some(v) if !v.is_empty() => format!("{n} {v}"), _ => n.to_string() }
+}
+
+/// One (tool label, token name, seen_ago) per (token, tool) pair, tokens in order.
+pub fn ai_pairs(tokens: &[serde_json::Value]) -> Vec<(String, String, i64)> {
+    tokens.iter().flat_map(|t| {
+        let tn = t["name"].as_str().unwrap_or("").to_string();
+        t["clients"].as_array().into_iter().flatten().map(move |c| (tool_label(c), tn.clone(), c["seen_ago"].as_i64().unwrap_or(i64::MAX))).collect::<Vec<_>>()
+    }).collect()
+}

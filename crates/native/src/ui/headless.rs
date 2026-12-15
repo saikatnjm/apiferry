@@ -562,7 +562,8 @@ fn every_dialog() -> Vec<DialogCase> {
     teamd("new-team", (440.0, 280.0), act(Act::NewTeam));
     teamd("ws", (620.0, 480.0), act(Act::WorkspaceSettings("w".into())));
     teamd("team", (660.0, 480.0), act(Act::TeamSettings("t".into())));
-    teamd("account", (540.0, 300.0), act(Act::Account));
+    // taller since "Connect an AI tool" sits at its top
+    teamd("account", (540.0, 360.0), act(Act::Account));
     teamd("fork", (480.0, 300.0), act(Act::Fork("c".into())));
     teamd("fork-status", (480.0, 240.0), act(Act::ForkStatus("c".into())));
     teamd("share", (540.0, 300.0), act(Act::Share("c".into())));

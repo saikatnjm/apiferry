@@ -61,6 +61,11 @@ const SCHEMA: &str = "
        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
        name TEXT NOT NULL, created_at INTEGER NOT NULL, last_used INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS api_tokens_user ON api_tokens(user_id);
+    -- AI tools (MCP clients) seen per token: the name they send when they connect.
+    CREATE TABLE IF NOT EXISTS ai_clients(
+       token_id TEXT NOT NULL REFERENCES api_tokens(id) ON DELETE CASCADE,
+       client TEXT NOT NULL, version TEXT NOT NULL DEFAULT '', last_seen INTEGER NOT NULL,
+       PRIMARY KEY(token_id, client));
     CREATE TABLE IF NOT EXISTS invites(
        id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE,
        team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,

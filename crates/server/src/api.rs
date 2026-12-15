@@ -1739,12 +1739,64 @@ pub(crate) fn random_hex(bytes: usize) -> Result<String, ApiError> {
 pub async fn list_tokens(State(st): S, AuthUser(u): AuthUser) -> ApiResult<Value> {
     let c = st.conn();
     let mut q = c.prepare("SELECT id,name,created_at,last_used FROM api_tokens WHERE user_id=? ORDER BY created_at DESC")?;
-    let rows: Vec<Value> = q
+    let mut rows: Vec<Value> = q
         .query_map([u.id.clone()], |r| {
-            Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "created_at": r.get::<_, i64>(2)?, "last_used": r.get::<_, i64>(3)? }))
+            Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "created_at": r.get::<_, i64>(2)?, "last_used": r.get::<_, i64>(3)?, "clients": [] }))
+        })?
+        .collect::<Result<_, _>>()?;
+    // the AI tools that used each token, most recent first
+    let mut q = c.prepare(
+        "SELECT a.token_id,a.client,a.version,a.last_seen FROM ai_clients a JOIN api_tokens t ON t.id=a.token_id
+         WHERE t.user_id=? ORDER BY a.last_seen DESC",
+    )?;
+    for r in q.query_map([u.id.clone()], |r| Ok((r.get::<_, String>(0)?, ai_client(r, 1)?)))? {
+        let (tid, client) = r?;
+        if let Some(t) = rows.iter_mut().find(|t| t["id"] == tid.as_str()) {
+            t["clients"].as_array_mut().map(|a| a.push(client));
+        }
+    }
+    Ok(Json(json!(rows)))
+}
+
+/// `seen_ago` is in seconds, so a laptop clock that is off doesn't make a tool look active.
+fn ai_client(r: &rusqlite::Row, i: usize) -> rusqlite::Result<Value> {
+    let seen: i64 = r.get(i + 2)?;
+    Ok(json!({ "name": r.get::<_, String>(i)?, "version": r.get::<_, String>(i + 1)?, "seen_ago": (now() - seen).max(0) }))
+}
+
+/// Server admins: every AI tool connected with anyone's token, most recent first.
+pub async fn admin_ai_tools(State(st): S, AuthUser(u): AuthUser) -> ApiResult<Value> {
+    need_admin(&u)?;
+    let c = st.conn();
+    let mut q = c.prepare(
+        "SELECT u.id,u.name,u.email,t.id,t.name,a.client,a.version,a.last_seen FROM ai_clients a
+         JOIN api_tokens t ON t.id=a.token_id JOIN users u ON u.id=t.user_id ORDER BY a.last_seen DESC",
+    )?;
+    let rows: Vec<Value> = q
+        .query_map([], |r| {
+            let mut v = ai_client(r, 5)?;
+            v["user_id"] = json!(r.get::<_, String>(0)?);
+            v["user_name"] = json!(r.get::<_, String>(1)?);
+            v["email"] = json!(r.get::<_, String>(2)?);
+            v["token_id"] = json!(r.get::<_, String>(3)?);
+            v["token_name"] = json!(r.get::<_, String>(4)?);
+            Ok(v)
         })?
         .collect::<Result<_, _>>()?;
     Ok(Json(json!(rows)))
+}
+
+/// Server admins: revoke anyone's API token (the AI tools using it stop working).
+pub async fn admin_delete_token(State(st): S, AuthUser(u): AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
+    need_admin(&u)?;
+    let owner: Option<String> = st
+        .conn()
+        .query_row("SELECT u.email FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.id=?", [&id], |r| r.get(0))
+        .optional()?;
+    let Some(owner) = owner else { return Err(ApiError::not_found()) };
+    st.conn().execute("DELETE FROM api_tokens WHERE id=?", [&id])?;
+    st.audit(&u, "token.revoke", format!("{owner}'s token"));
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]

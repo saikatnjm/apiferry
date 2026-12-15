@@ -107,6 +107,50 @@ pub struct Token {
     pub name: String,
     pub created_at: i64,
     pub last_used: i64,
+    /// The AI tools that used it, most recent first (older servers don't send this).
+    pub clients: Vec<Client>,
+}
+
+/// An AI tool seen using a token.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Client {
+    pub name: String,
+    pub version: String,
+    pub seen_ago: i64,
+}
+
+impl Client {
+    /// Seen in the last 5 minutes.
+    pub fn active(&self) -> bool {
+        self.seen_ago < 300
+    }
+    /// "Claude Code 2.1".
+    pub fn label(&self) -> String {
+        format!("{} {}", self.name, self.version).trim().to_string()
+    }
+}
+
+/// An age in short words: "now", "2 min", "3 h", "4 d".
+pub fn age_short(secs: i64) -> String {
+    match secs.max(0) {
+        0..=59 => "now".into(),
+        s @ 60..=3599 => format!("{} min", s / 60),
+        s @ 3600..=86_399 => format!("{} h", s / 3600),
+        s => format!("{} d", s / 86_400),
+    }
+}
+
+/// One AI tool in use somewhere on the server (admins' list).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct AiRow {
+    pub user_name: String,
+    pub token_id: String,
+    pub token_name: String,
+    pub name: String,
+    pub version: String,
+    pub seen_ago: i64,
 }
 
 /// Whether a collection is a fork, and of what.
@@ -380,6 +424,23 @@ pub struct AccountDlg {
     pub token_name: String,
     /// The token just made (shown once).
     pub new_token: Option<String>,
+    /// "Connect an AI tool": the tool picked (index into the account screen's list), and the
+    /// token made for it with the time it was made (watched until the tool connects).
+    pub pick: Option<usize>,
+    pub watch: Option<(String, std::time::Instant)>,
+    /// The plain "token for a script" form is open.
+    pub script: bool,
+    /// Scroll to the connect panel on the next frame.
+    pub focus: bool,
+}
+
+impl AccountDlg {
+    /// None: no token being watched. Some(None): waiting for its tool. Some(Some(label)): connected.
+    pub fn watching(&self, list: &[Token]) -> Option<Option<String>> {
+        let (name, _) = self.watch.as_ref()?;
+        let c = list.iter().find(|t| &t.name == name).and_then(|t| t.clients.first());
+        Some(c.map(Client::label))
+    }
 }
 
 /// One version of a request, folder, collection or environment, compared with now.
@@ -489,6 +550,8 @@ pub enum Then {
         id: String,
     },
     RevokeToken(String),
+    /// An admin revokes someone's token.
+    AdminRevokeToken(String),
     DeleteUser(String),
     DeleteComment(i64),
     DeleteNotice(i64),
@@ -532,6 +595,9 @@ pub struct Team {
     pub crew: Option<(String, Load<Vec<Member>>)>,
     /// When loading the crew failed (it is tried again after a while).
     crew_failed: Option<std::time::Instant>,
+    /// Your API tokens with their AI tools (the bottom bar chip), and when they were last asked for.
+    pub tokens: Vec<Token>,
+    tokens_at: Option<(String, std::time::Instant)>,
 }
 
 /// What to fetch again after a live change.
@@ -1733,7 +1799,7 @@ fn account(st: &mut State) -> Option<&mut AccountDlg> {
     }
 }
 
-fn load_account(st: &mut State) {
+pub(crate) fn load_account(st: &mut State) {
     if is_local(st) {
         if let Some(a) = account(st) {
             a.totp = Load::Ready(None);
@@ -1750,10 +1816,36 @@ fn load_account(st: &mut State) {
 
 fn load_tokens(st: &mut State) {
     st.net.call::<Vec<Token>>(Method::Get, "/tokens", None, |st, res| {
+        if let Ok(l) = &res {
+            st.team.tokens = l.clone();
+        }
         if let Some(a) = account(st) {
             a.tokens = Load::from(res);
         }
     });
+}
+
+/// Keep the tokens (and their AI tools) fresh while connected to a server: asked once, then at
+/// most every minute. Called every frame; returns when to look again.
+pub fn tick_tokens(st: &mut State) -> Option<std::time::Duration> {
+    // every 5 s (for 10 minutes) while a tool being connected hasn't shown up yet
+    let fast = matches!(&st.team.dialog, Some(Dialog::Account(a)) if {
+        a.watch.as_ref().is_some_and(|w| w.1.elapsed().as_secs() < 600) && a.watching(&st.team.tokens) == Some(None)
+    });
+    let every = std::time::Duration::from_secs(if fast { 5 } else { 60 });
+    let (crate::state::Conn::Server(_), Some(me)) = (&st.conn, st.me.as_ref()) else { return None };
+    let key = format!("{}|{}", st.conn.key(), me.user.id);
+    match &st.team.tokens_at {
+        Some((k, t)) if *k == key => {
+            if t.elapsed() < every {
+                return Some(every - t.elapsed());
+            }
+        }
+        _ => st.team.tokens.clear(),
+    }
+    st.team.tokens_at = Some((key, std::time::Instant::now()));
+    load_tokens(st);
+    Some(every)
 }
 
 /// Save your own name.
@@ -1833,6 +1925,29 @@ pub fn totp(st: &mut State, step: &'static str) {
                 Err(e) => st.error(e.msg),
             }
         });
+}
+
+/// Make a token named after the AI tool (" 2", " 3" if taken) and watch for the tool to use it.
+pub fn create_connect(st: &mut State, tool: &str) {
+    let Some(a) = account(st) else { return };
+    let taken = |n: &str| a.tokens.ready().is_some_and(|l| l.iter().any(|t| t.name == n));
+    let mut name = tool.to_string();
+    let mut i = 2;
+    while taken(&name) {
+        name = format!("{tool} {i}");
+        i += 1;
+    }
+    let body = json!({ "name": name });
+    st.net.call::<Value>(Method::Post, "/tokens", Some(body), move |st, res| match res {
+        Ok(v) => {
+            if let Some(a) = account(st) {
+                a.new_token = v["token"].as_str().map(String::from);
+                a.watch = Some((name, std::time::Instant::now()));
+            }
+            load_tokens(st);
+        }
+        Err(e) => st.error(e.msg),
+    });
 }
 
 /// Make an API token (its secret is shown once).
@@ -2226,6 +2341,14 @@ pub fn confirmed(st: &mut State, then: Then) {
                 load_tokens(st);
             }),
         ),
+        Then::AdminRevokeToken(id) => del(
+            st,
+            format!("/admin/tokens/{id}"),
+            Box::new(|st| {
+                st.toast("Token revoked");
+                load_ai_tools(st);
+            }),
+        ),
         Then::DeleteUser(id) => del(
             st,
             format!("/admin/users/{id}"),
@@ -2535,6 +2658,7 @@ pub enum AdminPage {
     #[default]
     People,
     Requests,
+    Tools,
     Server,
 }
 
@@ -2581,6 +2705,9 @@ pub struct AdminDlg {
     pub pending: std::collections::HashMap<String, String>,
     pub requests: Load<Vec<ResetReq>>,
     pub audit: Load<Vec<AuditRow>>,
+    /// AI tools in use, and the filter: 0 active now, 1 today, 2 all.
+    pub tools: Load<Vec<AiRow>>,
+    pub tools_filter: u8,
     pub search: String,
     pub new_name: String,
     pub new_email: String,
@@ -2650,6 +2777,23 @@ pub fn load_admin(st: &mut State) {
         }
     });
     load_git(st);
+    load_ai_tools(st);
+}
+
+fn load_ai_tools(st: &mut State) {
+    st.net.call::<Vec<AiRow>>(Method::Get, "/admin/ai-tools", None, |st, res| {
+        if let Some(a) = admin(st) {
+            // open on the first filter that has something in it
+            if let Ok(l) = &res {
+                let n = |lim: i64| l.iter().filter(|r| r.seen_ago < lim).count();
+                a.tools_filter = if n(300) > 0 { 0 } else if n(86_400) > 0 { 1 } else { 2 };
+            }
+            a.tools = match res {
+                Err(e) if e.status == 404 => Load::Failed("Update the team server to see which AI tools people use.".into()),
+                r => Load::from(r),
+            };
+        }
+    });
 }
 
 pub fn load_git(st: &mut State) {

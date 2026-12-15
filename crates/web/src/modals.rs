@@ -14,7 +14,7 @@ pub fn Modals() -> impl IntoView {
     let s = store();
     view! {
         {move || s.modal.get().map(|m| {
-            let wide = matches!(m, Modal::Team { .. } | Modal::Workspace { .. } | Modal::Users | Modal::Audit | Modal::Import | Modal::SaveAs { .. });
+            let wide = matches!(m, Modal::Team { .. } | Modal::Workspace { .. } | Modal::Users | Modal::Audit | Modal::Import | Modal::SaveAs { .. } | Modal::Settings);
             // dialogs that are about typing a name: cursor in the field, text selected (like Postman)
             let focus_first = matches!(m, Modal::NewTeam | Modal::NewWorkspace { .. } | Modal::Rename { .. } | Modal::SaveAs { .. });
             let el = NodeRef::<leptos::html::Div>::new();
@@ -1406,6 +1406,7 @@ fn SettingsDialog() -> impl IntoView {
             })}
 {(is_admin && !api::is_local()).then(|| view! { <crate::signin::SigninAdmin /> })}
             {(is_admin && !api::is_local()).then(|| view! { <crate::signin::GitBackupAdmin /> })}
+            {(is_admin && !api::is_local()).then(|| view! { <AiToolsAdmin /> })}
             <ApiTokens />
             <div class="sub-label">"ACCOUNT"</div>
             <p class="muted"><button class="link" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Account)))>"Change your name or password"</button></p>
@@ -1468,49 +1469,139 @@ fn Appearance() -> impl IntoView {
     }
 }
 
-/// Personal API tokens: connect Claude (or any MCP client) and scripts to this workspace.
+const AI_TOOLS: [(&str, &str); 10] = [
+    ("Claude Code", "Run this in a terminal. It works in every project, in the terminal and in VS Code."),
+    ("Gemini CLI", "Run this in a terminal."),
+    ("OpenAI Codex CLI", "Add this to ~/.codex/config.toml."),
+    ("Cursor", "Add this to ~/.cursor/mcp.json."),
+    ("VS Code (Copilot)", "Add this to .vscode/mcp.json in your project."),
+    ("Windsurf", "Add this to ~/.codeium/windsurf/mcp_config.json."),
+    ("Cline", "Cline → MCP Servers → Configure, then add this."),
+    ("Zed", "Add this to your Zed settings file."),
+    ("LM Studio", "Program → Install → Edit mcp.json, then add this."),
+    ("Other tool", "Add this as a command in the tool's MCP settings (needs Node.js)."),
+];
+
+/// The text to paste into `tool`'s settings (or terminal) to connect it to this server.
+fn mcp_setup(tool: &str, base: &str, token: &str) -> String {
+    let url = format!("{}/mcp", base.trim_end_matches('/'));
+    let auth = format!("Bearer {token}");
+    let json = |shape: &str| shape.replace("URL", &url).replace("AUTH", &auth);
+    match tool {
+        "Claude Code" => format!("claude mcp add --scope user --transport http apiferry {url} --header \"Authorization: {auth}\""),
+        "Gemini CLI" => format!("gemini mcp add --transport http --header \"Authorization: {auth}\" apiferry {url}"),
+        "OpenAI Codex CLI" => format!("# ~/.codex/config.toml\n[mcp_servers.apiferry]\nurl = \"{url}\"\nhttp_headers = {{ \"Authorization\" = \"{auth}\" }}\n"),
+        "Cursor" | "LM Studio" => json(r#"{"mcpServers":{"apiferry":{"url":"URL","headers":{"Authorization":"AUTH"}}}}"#),
+        "VS Code (Copilot)" => json(r#"{"servers":{"apiferry":{"type":"http","url":"URL","headers":{"Authorization":"AUTH"}}}}"#),
+        "Windsurf" => json(r#"{"mcpServers":{"apiferry":{"serverUrl":"URL","headers":{"Authorization":"AUTH"}}}}"#),
+        "Cline" => json(r#"{"mcpServers":{"apiferry":{"type":"streamableHttp","url":"URL","headers":{"Authorization":"AUTH"}}}}"#),
+        "Zed" => json(r#""context_servers": {"apiferry": {"url":"URL","headers":{"Authorization":"AUTH"}}}"#),
+        _ => format!("npx -y mcp-remote {url} --header \"Authorization:{auth}\""),
+    }
+}
+
+/// Personal API tokens: connect an AI tool (guided) or make a plain token for scripts.
 #[component]
 fn ApiTokens() -> impl IntoView {
     let s = store();
-    let tokens = RwSignal::new(Vec::<serde_json::Value>::new());
+    let tokens = s.tokens;
     let name = RwSignal::new("Claude".to_string());
-    let fresh = RwSignal::new(None::<String>);
-    let load = move || {
+    let pick = RwSignal::new(None::<usize>);
+    let script = RwSignal::new(false);
+    // (text to show, token name, tool name; empty for a script token)
+    let fresh = RwSignal::new(None::<(String, String, String)>);
+    let load = move || s.load_tokens();
+    load();
+    let share = api::share_origin();
+    // while the new token has no tool: look again every 5 s, for 10 minutes at most
+    let watch = move |tname: String| {
+        let n = std::rc::Rc::new(std::cell::Cell::new(0u32));
+        let h = std::rc::Rc::new(std::cell::Cell::new(None::<IntervalHandle>));
+        let (n2, h2) = (n.clone(), h.clone());
+        h.set(set_interval_with_handle(move || {
+            n2.set(n2.get() + 1);
+            let still = fresh.try_get_untracked().flatten().is_some_and(|f| f.1 == tname);
+            let done = tokens.try_with_untracked(|t| t.iter().any(|x| x["name"] == tname.as_str() && x["clients"].as_array().is_some_and(|c| !c.is_empty()))).unwrap_or(true);
+            if !still || done || n2.get() >= 120 {
+                if let Some(h) = h2.take() { h.clear() }
+            } else {
+                s.load_tokens();
+            }
+        }, std::time::Duration::from_secs(5)).ok());
+    };
+    let create = move |tname: String, tool: Option<&'static str>| {
+        let body = serde_json::json!({ "name": tname.clone() });
         spawn_local(async move {
-            if let Ok(v) = api::get::<Vec<serde_json::Value>>("/tokens").await {
-                tokens.set(v);
+            match api::post::<serde_json::Value>("/tokens", &body).await {
+                Ok(v) => {
+                    let t = v.get("token").and_then(|t| t.as_str()).unwrap_or("").to_string();
+                    let (text, tool) = match tool { Some(k) => (mcp_setup(k, &share.get_untracked(), &t), k.to_string()), None => (t, String::new()) };
+                    fresh.set(Some((text, tname.clone(), tool)));
+                    load();
+                    watch(tname);
+                }
+                Err(e) => s.error(e.msg),
             }
         });
     };
-    load();
-    let share = api::share_origin();
-    let cmd = move |t: &str| format!("claude mcp add --transport http apiferry {}/mcp --header \"Authorization: Bearer {t}\"", share.get());
+    let unique = move |base: &str| {
+        tokens.with_untracked(|t| {
+            let has = |n: &str| t.iter().any(|x| x["name"] == n);
+            let mut n = base.to_string();
+            let mut i = 2;
+            while has(&n) { n = format!("{base} {i}"); i += 1 }
+            n
+        })
+    };
     view! {
-        <div class="sub-label">"AI / MCP · API TOKENS"</div>
+        <div class="sub-label" id="ai-connect">"AI / MCP · API TOKENS"</div>
         <p class="muted small">"Connect Claude or another MCP client: it can read and build your collections, import API docs and send requests, with your permissions. Changes sync to your team live."</p>
-        <form class="inline" on:submit=ev_fn(leptos::ev::submit, move |ev| {
-            ev.prevent_default();
-            let body = serde_json::json!({ "name": name.get_untracked() });
-            spawn_local(async move {
-                match api::post::<serde_json::Value>("/tokens", &body).await {
-                    Ok(v) => { fresh.set(v.get("token").and_then(|t| t.as_str()).map(|t| t.to_string())); load() }
-                    Err(e) => s.error(e.msg),
+        <When when=rx(move || !script.get())>
+            <div class="chips">
+                {AI_TOOLS.iter().enumerate().map(|(i, (k, _))| view! {
+                    <button class="btn small" class:primary=rx(move || pick.get() == Some(i)) on:click=ev_fn(leptos::ev::click, move |_| { pick.set(Some(i)); fresh.set(None) })>{*k}</button>
+                }).collect_view()}
+            </div>
+            {move || pick.get().map(|i| {
+                let (k, hint) = AI_TOOLS[i];
+                view! {
+                    <p class="muted small">{hint}</p>
+                    <When when=rx(move || fresh.with(|f| f.is_none()))>
+                        <button class="btn primary" on:click=ev_fn(leptos::ev::click, move |_| create(unique(k), Some(k)))>"Create token and show setup"</button>
+                    </When>
                 }
-            });
-        })>
-            <input required placeholder="Token name" prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
-            <button class="btn" type="submit">"Create token"</button>
-        </form>
-        {move || fresh.get().map(|t| {
-            let c = cmd(&t);
-            let c2 = c.clone();
+            })}
+            <p class="muted small"><button class="link" on:click=ev_fn(leptos::ev::click, move |_| { script.set(true); fresh.set(None) })>"Create a token for a script instead"</button></p>
+        </When>
+        <When when=rx(move || script.get())>
+            <form class="inline" on:submit=ev_fn(leptos::ev::submit, move |ev| {
+                ev.prevent_default();
+                create(name.get_untracked(), None);
+            })>
+                <input required placeholder="Token name" prop:value=rx(move || name.get()) on:input=ev_fn(leptos::ev::input, move |ev| name.set(event_target_value(&ev))) />
+                <button class="btn" type="submit">"Create token"</button>
+            </form>
+            <p class="muted small"><button class="link" on:click=ev_fn(leptos::ev::click, move |_| { script.set(false); fresh.set(None) })>"Connect an AI tool instead"</button></p>
+        </When>
+        {move || fresh.get().map(|(text, tname, tool)| {
+            let t2 = text.clone();
+            let json = text.starts_with('{') || text.starts_with('"');
+            let tn = tname.clone();
+            let status = move || {
+                let c = tokens.with(|t| t.iter().find(|x| x["name"] == tn.as_str()).and_then(|x| x["clients"].as_array().and_then(|c| c.first().cloned())));
+                match c {
+                    Some(c) => view! { <p><i class="dot green"></i>{format!("Connected: {}", crate::util::tool_label(&c))}" "<button class="btn small" on:click=ev_fn(leptos::ev::click, move |_| fresh.set(None))>"Done"</button></p> }.into_any(),
+                    None => view! { <p class="muted"><i class="dot idle"></i>{format!("Waiting for {} to connect… Restart it if it was open (in VS Code: reload the window).", if tool.is_empty() { "your tool" } else { tool.as_str() })}</p> }.into_any(),
+                }
+            };
             view! {
-                <p class="hint">"Copy it now: it won't be shown again. For Claude Code, run:"</p>
+                <p class="hint">"Copy it now: it won't be shown again."</p>
                 <div class="inline invite-link">
-                    <input readonly class="wide code-font" prop:value=c.clone() on:focus=ev_fn(leptos::ev::focus, move |ev| { let i: web_sys::HtmlInputElement = event_target(&ev); i.select() }) />
-                    <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| { let l = c2.clone(); spawn_local(async move { if api::copy_text(l).await { store().toast("Copied") } }) })>"Copy"</button>
+                    <textarea readonly rows="4" class="wide code-font" prop:value=text.clone() on:focus=ev_fn(leptos::ev::focus, move |ev| { let i: web_sys::HtmlTextAreaElement = event_target(&ev); i.select() })></textarea>
+                    <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| { let l = t2.clone(); spawn_local(async move { if api::copy_text(l).await { store().toast("Copied") } }) })>"Copy"</button>
                 </div>
-                <p class="muted small">"Other MCP clients: URL " <code>{move || format!("{}/mcp", share.get())}</code> ", header " <code>"Authorization: Bearer <token>"</code></p>
+                {json.then(|| view! { <p class="faint">"If the file already lists other servers, add only the apiferry part."</p> })}
+                {(!tname.is_empty() && !script.get_untracked()).then_some(status)}
             }
         })}
         <When when=rx(move || tokens.with(|t| !t.is_empty()))>
@@ -1520,9 +1611,14 @@ fn ApiTokens() -> impl IntoView {
                     {move || tokens.get().into_iter().map(|t| {
                         let id = t.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
                         let used = t.get("last_used").and_then(|x| x.as_i64()).unwrap_or(0);
+                        let clients = t["clients"].as_array().cloned().unwrap_or_default();
                         view! {
                             <tr>
-                                <td>{t.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string()}</td>
+                                <td>{t.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string()}
+                                    {if clients.is_empty() { view! { <span class="ai-tools faint">"not used by an AI tool"</span> }.into_any() } else {
+                                        clients.into_iter().map(|c| { let a = c["seen_ago"].as_i64().unwrap_or(i64::MAX); view! { <span class="ai-tools"><i class=if a < 300 { "dot green" } else { "dot idle" }></i>{format!("{} · {}", crate::util::tool_label(&c), crate::util::age_short(a))}</span> } }).collect_view().into_any()
+                                    }}
+                                </td>
                                 <td>{if used == 0 { "never".to_string() } else { crate::util::ago(used) }}</td>
                                 <td><button class="btn small danger" on:click=ev_fn(leptos::ev::click, move |_| {
                                     let id = id.clone();
@@ -1534,6 +1630,60 @@ fn ApiTokens() -> impl IntoView {
                 </tbody>
             </table>
         </When>
+    }
+}
+
+/// Server admins: every AI tool in use on this server, with a way to revoke its token.
+#[component]
+fn AiToolsAdmin() -> impl IntoView {
+    let s = store();
+    let rows = RwSignal::new(Vec::<serde_json::Value>::new());
+    let filter = RwSignal::new(0u8); // 0 active, 1 today, 2 all
+    let load = move || spawn_local(async move {
+        if let Ok(v) = api::get::<Vec<serde_json::Value>>("/admin/ai-tools").await {
+            // open on the first filter that has something in it
+            let n = |l: i64| v.iter().filter(|x| x["seen_ago"].as_i64().unwrap_or(i64::MAX) < l).count();
+            if n(300) == 0 { filter.set(if n(86400) > 0 { 1 } else { 2 }) }
+            rows.set(v)
+        }
+    });
+    load();
+    let age = |r: &serde_json::Value| r["seen_ago"].as_i64().unwrap_or(i64::MAX);
+    let limit = |f: u8| match f { 0 => 300, 1 => 86400, _ => i64::MAX };
+    let count = move |f: u8| rows.with(|r| r.iter().filter(|x| age(x) < limit(f)).count());
+    view! {
+        <div class="sub-label">"AI TOOLS IN USE"</div>
+        <div class="inline">
+            {[(0u8, "Active now"), (1, "Today"), (2, "All")].map(|(f, l)| view! {
+                <button class="btn small" class:primary=rx(move || filter.get() == f) on:click=ev_fn(leptos::ev::click, move |_| filter.set(f))>{move || format!("{l} {}", count(f))}</button>
+            })}
+        </div>
+        <table class="kv readonly">
+            <thead><tr><th>"Member"</th><th>"Tool"</th><th>"Token"</th><th>"Last active"</th><th></th></tr></thead>
+            <tbody>
+                {move || rows.get().into_iter().filter(|r| age(r) < limit(filter.get())).map(|r| {
+                    let a = age(&r);
+                    let user = r["user_name"].as_str().unwrap_or("").to_string();
+                    let tname = r["token_name"].as_str().unwrap_or("").to_string();
+                    let tid = r["token_id"].as_str().unwrap_or("").to_string();
+                    let (u2, t2) = (user.clone(), tname.clone());
+                    view! {
+                        <tr>
+                            <td>{user}</td>
+                            <td><i class=if a < 300 { "dot green" } else { "dot idle" }></i>{crate::util::tool_label(&r)}</td>
+                            <td>{tname}</td>
+                            <td>{crate::util::age_short(a)}</td>
+                            <td><button class="btn small danger" on:click=ev_fn(leptos::ev::click, move |_| {
+                                if !window().confirm_with_message(&format!("Revoke {u2}'s token '{t2}'? The AI tools using it stop working.")).unwrap_or(false) { return }
+                                let tid = tid.clone();
+                                spawn_local(async move { match api::del(&format!("/admin/tokens/{tid}")).await { Ok(_) => { load(); s.load_tokens() } Err(e) => s.error(e.msg) } });
+                            })>"Revoke"</button></td>
+                        </tr>
+                    }
+                }).collect_view()}
+            </tbody>
+        </table>
+        {move || (count(filter.get()) == 0).then(|| view! { <p class="muted small">{if rows.with(|r| r.is_empty()) { "Nobody has connected an AI tool yet." } else { "None in this period." }}</p> })}
     }
 }
 

@@ -33,6 +33,8 @@ pub enum Act {
     /// The team page, on its Invite tab.
     TeamInvite(String),
     Account,
+    /// Account, at the "Connect an AI tool" panel.
+    Connect,
     /// Server admin (people, password resets, server switches).
     Admin,
     /// Open a side panel, about a collection or the open request.
@@ -63,8 +65,9 @@ pub fn run(st: &mut State, a: Act) {
             }
             d
         }
-        Act::Account => Dialog::Account(AccountDlg {
+        Act::Account | Act::Connect => Dialog::Account(AccountDlg {
             name: st.me.as_ref().map(|m| m.user.name.clone()).unwrap_or_default(),
+            focus: a == Act::Connect,
             ..Default::default()
         }),
         Act::Admin => return open_admin(st, AdminPage::People),
@@ -192,6 +195,9 @@ pub fn workspace_menu(ui: &mut Ui, st: &State) -> Option<Act> {
 /// The account entries of the user menu.
 pub fn account_menu(ui: &mut Ui, st: &State) -> Option<Act> {
     let mut out = ui::menu_item(ui, "user", "Account and API tokens").then_some(Act::Account);
+    if !team::is_local(st) && ui::menu_item(ui, "user", "Connect an AI tool") {
+        out = Some(Act::Connect);
+    }
     if team::can_admin(st) {
         let n = st.team.reset_pending;
         let label = if n > 0 {
@@ -319,6 +325,13 @@ pub(crate) fn section(ui: &mut Ui, text: &str) {
     ui.add_space(10.0);
     ui.label(RichText::new(text).strong().color(p().text_weak));
     ui.add_space(2.0);
+}
+
+/// A small dot: green when the AI tool was seen in the last 5 minutes, grey otherwise.
+pub(crate) fn tool_dot(ui: &mut Ui, active: bool) {
+    let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), egui::Sense::hover());
+    ui.painter()
+        .circle_filled(r.center(), 3.5, if active { p().ok } else { p().text_faint });
 }
 
 /// A short explanation in weak, wrapping text.
