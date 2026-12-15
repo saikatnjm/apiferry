@@ -745,7 +745,7 @@ fn messages(
         .id_salt(("chat-msgs", v.current.clone()))
         .auto_shrink([false, false])
         .stick_to_bottom(true);
-    area.show_viewport(ui, |ui, view| {
+    let out = area.show_viewport(ui, |ui, view| {
         let origin = ui.max_rect().min;
         let mut y = 0.0;
         // the top: older messages, or the start of the channel
@@ -834,6 +834,27 @@ fn messages(
         }
         ui.allocate_rect(Rect::from_min_size(origin, vec2(w, y + 6.0)), Sense::hover());
     });
+    // a message that is being scrolled to counts as at the bottom
+    v.away = !to_bottom && out.state.clamped_offset().y + out.inner_rect.height() < out.content_size.y - 40.0;
+    if !v.away {
+        v.unseen = false;
+    } else if v.unseen {
+        let g = ui
+            .painter()
+            .layout_no_wrap("New messages ↓".into(), theme::body(12.0), p().on_accent);
+        let pill = Rect::from_center_size(
+            pos2(out.inner_rect.center().x, out.inner_rect.max.y - 18.0),
+            g.size() + vec2(24.0, 10.0),
+        );
+        let r = ui.interact(pill, ui.scope_id(), Sense::click());
+        ui.painter().rect_filled(pill, 13.0, p().accent);
+        ui.painter().galley(pill.center() - g.size() / 2.0, g, p().on_accent);
+        if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            v.to_bottom = true;
+            v.unseen = false;
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 /// One message as a bubble: yours on the right, others' on the left (with their name and picture
@@ -1313,31 +1334,53 @@ fn composer(ui: &mut Ui, st: &State, v: &mut View, title: &str, todo: &mut Vec<D
             });
         // attach
         let clip = ui::icon_button(ui, "paperclip", "Attach a file, request, collection or environment");
-        egui::Popup::menu(&clip).show(|ui| {
+        let pop = egui::Popup::menu(&clip);
+        #[cfg(feature = "shots")]
+        let pop = if SHOT_ATTACH.load(std::sync::atomic::Ordering::Relaxed) { pop.open(true) } else { pop };
+        pop.show(|ui| {
             ui.set_max_height(320.0);
-            if ui::menu_item(ui, "code", "Text snippet (code, a log, a response)") {
+            ui.set_width(300.0);
+            if ui::menu_item_detail(ui, "code", "Text snippet", "code, a log, a response") {
                 if let Some(ch) = v.current.clone() {
                     todo.push(Do::NewSnippet(ch, title.to_string(), std::mem::take(&mut v.draft)));
                 }
             }
-            if ui::menu_item(ui, "file", "A file from this computer (up to 10 MB)") {
+            if ui::menu_item_detail(ui, "file", "File", "up to 10 MB") {
                 ui::filepick::open(
                     ui.ctx(),
                     ui::filepick::FilePick::open_file(ui::filepick::Purpose::Field(file_pick), "Attach a file", &[]),
                 );
             }
-            ui.separator();
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for t in st.tabs.iter() {
-                    let Some(it) = t.item_id.as_ref().and_then(|i| st.item(i)) else {
-                        continue;
-                    };
-                    if ui::menu_item(ui, "send", &format!("Request: {}", it.name)) {
+            let reqs: Vec<_> = st.tabs.iter().filter_map(|t| t.item_id.as_ref().and_then(|i| st.item(i))).collect();
+            let many = reqs.len() + st.collections.len() + st.envs.len() > 8;
+            if reqs.len() + st.collections.len() + st.envs.len() > 0 {
+                ui.separator();
+            }
+            if many {
+                ui.add(
+                    egui::TextEdit::singleline(&mut v.attach_q)
+                        .hint_text("Find a request, collection or environment")
+                        .desired_width(284.0),
+                );
+            }
+            let q = v.attach_q.trim().to_lowercase();
+            let hit = |name: &str| q.is_empty() || name.to_lowercase().contains(&q);
+            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                let reqs: Vec<_> = reqs.iter().filter(|it| hit(&it.name)).collect();
+                if !reqs.is_empty() {
+                    ui::menu_heading(ui, "Open requests");
+                }
+                for it in reqs {
+                    if ui::menu_item(ui, "send", &it.name) {
                         v.card = Some(item_card(it));
                     }
                 }
-                for c in &st.collections {
-                    if ui::menu_item(ui, "collection", &format!("Collection: {}", c.name)) {
+                let cols: Vec<_> = st.collections.iter().filter(|c| hit(&c.name)).collect();
+                if !cols.is_empty() {
+                    ui::menu_heading(ui, "Collections");
+                }
+                for c in cols {
+                    if ui::menu_item(ui, "collection", &c.name) {
                         v.card = Some(ChatCard {
                             kind: "collection".into(),
                             id: c.id.clone(),
@@ -1346,8 +1389,12 @@ fn composer(ui: &mut Ui, st: &State, v: &mut View, title: &str, todo: &mut Vec<D
                         });
                     }
                 }
-                for e in &st.envs {
-                    if ui::menu_item(ui, "env", &format!("Environment: {}", e.name)) {
+                let envs: Vec<_> = st.envs.iter().filter(|e| hit(&e.name)).collect();
+                if !envs.is_empty() {
+                    ui::menu_heading(ui, "Environments");
+                }
+                for e in envs {
+                    if ui::menu_item(ui, "env", &e.name) {
                         v.card = Some(ChatCard {
                             kind: "environment".into(),
                             id: e.id.clone(),
@@ -1659,3 +1706,7 @@ pub(crate) mod tests {
         );
     }
 }
+
+/// The shots build shows the attach menu open (set by a screenshot step).
+#[cfg(feature = "shots")]
+pub static SHOT_ATTACH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

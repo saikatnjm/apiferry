@@ -278,6 +278,42 @@ pub fn menu_item(ui: &mut Ui, icon: &str, text: &str) -> bool {
     }
 }
 
+/// A menu item with a short title and quieter detail after it ("A file  up to 10 MB").
+pub fn menu_item_detail(ui: &mut Ui, icon: &str, title: &str, detail: &str) -> bool {
+    let tw = ui.fonts_mut(|f| f.layout_no_wrap(title.to_owned(), theme::body(13.0), Color32::WHITE).size().x);
+    let dw = ui.fonts_mut(|f| f.layout_no_wrap(detail.to_owned(), theme::body(11.5), Color32::WHITE).size().x);
+    let w = (30.0 + tw + 10.0 + dw + 18.0).max(150.0).max(ui.min_rect().width());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_SM), p().border);
+    }
+    icons::paint(
+        ui.painter(),
+        icon,
+        Rect::from_center_size(egui::pos2(rect.min.x + 14.0, rect.center().y), Vec2::splat(14.0)),
+        p().text_weak,
+        1.3,
+    );
+    let y = rect.center().y;
+    ui.painter().text(egui::pos2(rect.min.x + 30.0, y), egui::Align2::LEFT_CENTER, title, theme::body(13.0), p().text);
+    ui.painter().text(egui::pos2(rect.min.x + 30.0 + tw + 10.0, y), egui::Align2::LEFT_CENTER, detail, theme::body(11.5), p().text_faint);
+    if resp.clicked() {
+        ui.close();
+        true
+    } else {
+        false
+    }
+}
+
+/// A small quiet heading between groups in a menu.
+pub fn menu_heading(ui: &mut Ui, text: &str) {
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.label(RichText::new(text).small().color(p().text_faint));
+    });
+}
+
 /// Bytes in everyday units ("1.2 KB").
 pub fn human_size(n: u64) -> String {
     match n {

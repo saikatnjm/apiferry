@@ -43,6 +43,8 @@ pub struct Chat {
 #[derive(Default)]
 pub struct View {
     pub ws: String,
+    /// What's typed in the attach menu's search (shown when there is a lot to pick from).
+    pub attach_q: String,
     /// The team server is older than chat search and pins (it doesn't know those calls): their
     /// buttons are hidden and nothing is asked again.
     pub no_extras: bool,
@@ -79,6 +81,9 @@ pub struct View {
     pub pick: usize,
     /// Scroll to the newest message on the next frame.
     pub to_bottom: bool,
+    /// Scrolled up, away from the newest message (set by the drawing), and a message came meanwhile.
+    pub away: bool,
+    pub unseen: bool,
     pub focus: bool,
     /// "N unread messages" above the first one not read when the channel was opened: (read up
     /// to, how many).
@@ -968,7 +973,7 @@ pub fn preview(m: &ChatMessage) -> String {
 }
 
 /// A new or edited message for the open channel's list.
-fn add(st: &mut State, m: ChatMessage) {
+pub(crate) fn add(st: &mut State, m: ChatMessage) {
     let Some(v) = st
         .chat
         .view
@@ -984,6 +989,13 @@ fn add(st: &mut State, m: ChatMessage) {
         }
         None if v.newer || v.msgs.last().is_some_and(|l| l.id > m.id) => {}
         None => {
+            // at the bottom: follow the new message (drawn at once, so its real height is used);
+            // scrolled up: stay, and offer "New messages"
+            if v.away {
+                v.unseen = true;
+            } else {
+                v.to_bottom = true;
+            }
             v.msgs.push(m);
             if v.msgs.len() > KEEP {
                 let cut = v.msgs.len() - KEEP;

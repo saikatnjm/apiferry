@@ -125,6 +125,8 @@ struct Shared {
     extra: i64,
     /// The count on the icon now (None: nothing sent yet).
     badged: Option<i64>,
+    /// The count in the window title now.
+    titled: i64,
     flash: bool,
 }
 
@@ -137,8 +139,20 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     counted: 0,
     extra: 0,
     badged: None,
+    titled: 0,
     flash: false,
 });
+
+/// Puts the newest count on the icon. The network thread and the UI both set it; one at a time,
+/// and always the latest value, so a slow older call can never leave a stale count behind.
+fn apply() {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let n = shared().badged;
+    if let Some(n) = n {
+        badge(n);
+    }
+}
 
 fn shared() -> MutexGuard<'static, Shared> {
     SHARED.lock().unwrap_or_else(|e| e.into_inner())
@@ -156,7 +170,7 @@ pub fn arrived(ev: &Event) {
         return;
     };
     // decided under the lock; the badge and sound run after it, so the screen never waits on them
-    let (badge_to, sound) = {
+    let (changed, sound) = {
         let mut s = shared();
         if m.edited_at != 0 || s.me.is_empty() || m.user_id == s.me {
             return;
@@ -165,12 +179,12 @@ pub fn arrived(ev: &Event) {
         if s.focused && s.open_channel == *channel_id {
             return;
         }
-        let mut badge_to = None;
+        let mut changed = false;
         if !s.focused && s.cfg.badge {
             s.extra += 1;
             let n = s.counted + s.extra;
             s.badged = Some(n);
-            badge_to = Some(n);
+            changed = true;
         }
         let mut sound = None;
         if !(s.cfg.only_direct && to.is_empty() && !m.mentions.contains(&s.me)) {
@@ -183,10 +197,10 @@ pub fn arrived(ev: &Event) {
             }
             s.flash = s.cfg.flash && !s.focused;
         }
-        (badge_to, sound)
+        (changed, sound)
     };
-    if let Some(n) = badge_to {
-        badge(n);
+    if changed {
+        apply();
     }
     if let Some((tone, volume)) = sound {
         play(tone, volume);
@@ -205,6 +219,7 @@ pub fn tick(ctx: &egui::Context, st: &State) {
         .unwrap_or("");
     let total = if st.settings.notify.badge { total(st) } else { 0 };
     let mut s = shared();
+    let regained = focused && !s.focused;
     s.focused = focused;
     if s.open_channel != open {
         s.open_channel = open.to_string();
@@ -220,10 +235,15 @@ pub fn tick(ctx: &egui::Context, st: &State) {
     }
     s.counted = total;
     s.extra = 0;
-    if s.badged != Some(total) {
-        s.badged = Some(total);
-        drop(s);
-        badge(total);
+    let retitle = s.titled != total;
+    s.titled = total;
+    let recount = s.badged != Some(total) || regained;
+    s.badged = Some(total);
+    drop(s);
+    if recount {
+        apply();
+    }
+    if retitle {
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title(total)));
     }
 }
@@ -427,10 +447,7 @@ pub fn attach(frame: &eframe::Frame) {
         if let RawWindowHandle::Win32(w) = h.as_raw() {
             HWND.store(w.hwnd.get(), std::sync::atomic::Ordering::Relaxed);
             // the count may already be waiting: show it now that there is a window
-            let waiting = shared().badged;
-            if let Some(n) = waiting {
-                badge(n);
-            }
+            apply();
         }
     }
 }
