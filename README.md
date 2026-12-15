@@ -50,9 +50,6 @@ the code.
 No admin rights needed. Every download is checked against the release's checksums before it is installed.
 Packages (.deb, .dmg, .exe), Docker Compose and building from source: [docs/install.md](docs/install.md).
 
-> The native desktop downloads and the Docker image arrive with the next release. Until then, build them
-> from source: [docs/install.md](docs/install.md#build-from-source).
-
 ## Switching from Postman
 
 1. **Export** from Postman: a collection's **...** menu → **Export** → **Collection v2.1**. Export your
