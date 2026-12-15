@@ -37,7 +37,7 @@ if [[ "$PROFILE" != dev ]]; then
   if command -v wasm-opt >/dev/null; then
     # -Oz, then GUFA (whole-program type flow: finds more dead code and constants), then -Oz
     # again to clean up after it: about 2 KB smaller (Brotli) than -Oz alone.
-    BINARYEN_CORES="${BINARYEN_CORES:-1}" wasm-opt -Oz --gufa -Oz \
+    BINARYEN_CORES="${BINARYEN_CORES:-1}" wasm-opt -Oz --gufa -Oz --converge \
       --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
       --enable-mutable-globals --enable-reference-types --enable-multivalue \
       -o "$TMP/app_bg.wasm" "$TMP/app_bg.wasm"

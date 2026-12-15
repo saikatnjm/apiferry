@@ -168,7 +168,7 @@ Sign-in methods, gRPC, MQTT, subscriptions, vault, packages and monitors +30 KB:
 Fourth pass (2026-12-11): structs are read only from JSON objects (`de::from_value`), so serde's
 unused struct-from-array reader is gone from every type, and the API helpers share one fetch:
 599 → 587 KB Brotli (817 KB gzipped). CI now fails a pull request that goes over 600 KB.
-wasm-opt `-Oz --gufa -Oz`: 585 KB (816 KB gzipped).
+wasm-opt `-Oz --gufa -Oz --converge`: 585 KB (816 KB gzipped).
 
 Idle cost (2026-12-11): the monitor scheduler sleeps until the next monitor is due (none: no
 wakeups), and the app's 10 s connection watchdog became one timer re-armed by each message.

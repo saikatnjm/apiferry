@@ -858,15 +858,9 @@ impl Store {
         self.load_unread();
         self.load_pending_resets();
         self.accept_pending_invite();
-        self.load_tokens();
-        TOKEN_TIMER.with(|t| {
-            if let Some(h) = t.take() { h.clear() }
-            let s = *self;
-            t.set(set_interval_with_handle(move || s.load_tokens(), std::time::Duration::from_secs(60)).ok());
-        });
     }
 
-    /// Refresh the token list (the AI tools chip and the API tokens table read it).
+    /// Refresh the token list (Settings, AI tools).
     pub fn load_tokens(&self) {
         if api::is_local() { return }
         let t = self.tokens;
@@ -926,7 +920,6 @@ impl Store {
     /// Back to the signed-out state (sign out, or the session expired).
     pub fn reset(&self) {
         self.persist_tabs();
-        TOKEN_TIMER.with(|t| if let Some(h) = t.take() { h.clear() });
         self.tokens.set(vec![]);
         self.modal.set(None);
         self.history.set(vec![]);
@@ -2929,4 +2922,4 @@ pub fn on_unauthorized() {
     }
 }
 
-thread_local! { static TOKEN_TIMER: std::cell::Cell<Option<leptos::prelude::IntervalHandle>> = const { std::cell::Cell::new(None) }; }
+

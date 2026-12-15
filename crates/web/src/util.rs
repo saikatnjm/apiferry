@@ -386,10 +386,3 @@ pub fn tool_label(c: &serde_json::Value) -> String {
     match c["version"].as_str() { Some(v) if !v.is_empty() => format!("{n} {v}"), _ => n.to_string() }
 }
 
-/// One (tool label, token name, seen_ago) per (token, tool) pair, tokens in order.
-pub fn ai_pairs(tokens: &[serde_json::Value]) -> Vec<(String, String, i64)> {
-    tokens.iter().flat_map(|t| {
-        let tn = t["name"].as_str().unwrap_or("").to_string();
-        t["clients"].as_array().into_iter().flatten().map(move |c| (tool_label(c), tn.clone(), c["seen_ago"].as_i64().unwrap_or(i64::MAX))).collect::<Vec<_>>()
-    }).collect()
-}
