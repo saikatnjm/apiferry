@@ -220,7 +220,7 @@ section.first { padding-top: 44px; }
 .sbar { display: flex; flex-wrap: wrap; overflow: hidden; border-top: 1px solid var(--line); border-radius: 0 0 9px 9px; background: rgba(255,255,255,.03); font: 12px/1.5 var(--mono); color: var(--muted); }
 .sbar > * { padding: 6px 12px; margin-bottom: -1px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .sbar > b { background: var(--them); color: var(--text); letter-spacing: .06em; }
-.us .sbar > b, footer .sbar > b { background: var(--us); color: #05070d; }
+.us .sbar > b { background: var(--us); color: #05070d; }
 
 /* ---------- install / connect guides ---------- */
 .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; }
@@ -288,13 +288,19 @@ section.first { padding-top: 44px; }
 .cmp td[data-v] { font: 13px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .win { margin-left: 8px; padding: 1px 6px; border: 1px solid rgba(52,211,153,.4); border-radius: 4px; font: 700 11.5px var(--mono); color: var(--ok); white-space: nowrap; }
 
-/* ---------- footer: an editor status bar, then the small print ---------- */
-footer { margin-top: 96px; margin-bottom: 36px; }
-footer .sbar { border: 1px solid var(--line); border-radius: 8px; }
-footer .sbar a { color: var(--text); }
-footer .sbar a:hover { background: rgba(255,255,255,.06); text-decoration: none; }
-footer .coffee { margin-left: auto; border-left: 1px solid var(--line); }
-.legal { margin-top: 14px; max-width: 880px; font-size: 13px; color: var(--muted); }
+/* ---------- footer: about, four link columns, then the small print ---------- */
+footer.site-foot { margin-top: 96px; margin-bottom: 36px; padding-top: 36px; border-top: 1px solid var(--line); }
+.fcols { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); gap: 28px; }
+.fcols h2 { margin: 0 0 12px; font: 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--c1); }
+.fcols a { display: block; margin-bottom: 8px; font-size: 14px; color: var(--muted); }
+.fcols a:hover { color: var(--text); text-decoration: none; }
+.fabout p { margin: 10px 0 14px; max-width: 260px; font-size: 14px; color: var(--muted); }
+.fabout .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: 16px; }
+.fabout .coffee { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line2); border-radius: 6px; color: var(--text); font-size: 13px; }
+.fabout .coffee:hover { border-color: var(--c1); }
+.legal { display: flex; justify-content: space-between; gap: 24px; margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.legal span { white-space: nowrap; }
+nav.top .ghi { display: inline-flex; align-items: center; } nav.top .ghi span { display: none; }
 
 /* ---------- reveal on scroll: site.js hides blocks that are below the fold, then lets them in once ---------- */
 .pre { opacity: 0; transform: translateY(14px); }
@@ -310,6 +316,9 @@ footer .coffee { margin-left: auto; border-left: 1px solid var(--line); }
   nav.top .links a::before { content: "> "; color: var(--c1); }
   nav.top .links [aria-current]:not(.gh) { box-shadow: none; color: var(--c1); }
   nav.top .links .gh { display: none; }
+  nav.top .ghi { display: block; } nav.top .ghi svg { display: none; } nav.top .ghi span { display: inline; }
+  .fcols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fabout { grid-column: 1 / -1; }
   .hero2 { grid-template-columns: minmax(0, 1fr); gap: 30px; padding-top: 40px; }
   .multis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stacks, .setup { grid-template-columns: minmax(0, 1fr); }
@@ -319,6 +328,7 @@ footer .coffee { margin-left: auto; border-left: 1px solid var(--line); }
 @media (max-width: 560px) {
   .wrap { padding: 0 16px; }
   nav.top .links { padding: 4px 16px 12px; }
+  .legal { flex-direction: column; gap: 8px; }
   .multis { grid-template-columns: minmax(0, 1fr); }
   .tty, .code, .cmd, .tree { font-size: 12px; }
   .card { padding: 18px 16px; }
