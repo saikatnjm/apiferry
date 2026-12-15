@@ -16,7 +16,7 @@ Every number in these drafts comes from `site/assets/data.js` (Apiferry 0.2.12, 
 
 ## How to use these files
 
-Each file has a **Fields** table (title, tags and so on, to copy field by field) and a line `========== COPY FROM THE NEXT LINE ==========`. Copy only what is below that line. Placeholders you must replace: `{{HASHNODE_URL}}` (after Hashnode is live) and the `{placeholders}` in the outreach templates. Search for `{{` and `TODO` before posting.
+Each file has a **Fields** table (title, tags and so on, to copy field by field) and a line `========== COPY FROM THE NEXT LINE ==========`. Copy only what is below that line. Placeholders you must replace: `https://njmsaikat.hashnode.dev/free-self-hosted-postman-alternative-rust` (after Hashnode is live) and the `{placeholders}` in the outreach templates. Search for `{{` and `TODO` before posting.
 
 ## Images (`images/`)
 
@@ -44,10 +44,10 @@ To check volume yourself, for free: Google Keyword Planner, Google Search Consol
 - [x] Apiferry 0.2.12 (2026-12-14) is out with chat search, pins and office-network routing. If a newer release appears before you post, update the version and numbers in every draft and the images.
 - [ ] Desktop downloads and the Docker image work from the README one-liners. Test them on a clean machine (Linux, and ideally Windows and macOS). If the first install fails, the launch is wasted.
 - [ ] Re-run the benchmarks on the released build if the version number changed, and update `site/assets/data.js` and the drafts to match.
-- [ ] Screenshots ready: main window, a team workspace, chat, the benchmarks table. A short GIF (import a Postman collection and send a request) helps most.
+- [ ] Screenshots ready: main window, a team workspace, chat, the benchmarks table. (Three demo shots with made-up data are in `~/Pictures/apiferry-alternativeto/`: request and response, table view, collection runner.) A short GIF (import a Postman collection and send a request) helps most.
 - [ ] GitHub: a clear one-line description, topics (`rust`, `egui`, `api-client`, `postman-alternative`, `self-hosted`, `http-client`, `graphql`, `grpc`), website URL set, social preview image, a pinned "Good first issue" or two.
 - [ ] README top section reads well in 10 seconds (it does today; just check it after any edits).
-- [ ] An AlternativeTo.net listing for Apiferry, added as an alternative to Postman, Insomnia and Bruno.
+- [x] An AlternativeTo.net listing for Apiferry (submitted 2026-12-14, waiting for review), linked as an alternative to Postman, Insomnia, Bruno, Hoppscotch, Yaak, Chapar, Thunder Client and HTTPie. It shows publicly only once approved; don't link to it before then.
 - [ ] Re-check Postman's pricing page before you repeat any pricing claim.
 - [ ] Be free for the following 3 days to answer comments and issues.
 - [ ] Fill in every `TODO` and `{placeholder}` in the files.

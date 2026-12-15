@@ -14,14 +14,14 @@ Not published. Post it a day or two after Hashnode.
 
 ## Tips for Medium
 
-- Replace `{{HASHNODE_URL}}` with the Hashnode article address.
+- Replace `https://njmsaikat.hashnode.dev/free-self-hosted-postman-alternative-rust` with the Hashnode article address.
 - Medium does not read Markdown on paste. Paste the text, then: type ``` for code blocks, select a heading line and use the "T" (title) tool, and make the tables screenshots (use the chart image) or short lists. The simplest way: publish on Hashnode first, then use Medium's **Import a story** with the Hashnode URL, and edit the title, subtitle and the closing links.
 
 ========== COPY FROM THE NEXT LINE ==========
 
 Most API clients ship a web browser. Postman and Insomnia are Electron apps, so each one carries its own Chromium and Node.js. When I measured them, an idle Postman used 599 MB across 7 processes. That made me wonder how small an API client could be if it did not carry a browser at all.
 
-The result is [Apiferry](https://github.com/saikatnjm/apiferry), an open-source (MIT) API client written in Rust. The desktop app is one 18 MB program that idles at 79 MB. I am its author, it has one main developer, and this post is the technical side: how it is built, what I measured, and what I tried and threw away. The story and the team-server angle are in the [main article on Hashnode]({{HASHNODE_URL}}).
+The result is [Apiferry](https://github.com/saikatnjm/apiferry), an open-source (MIT) API client written in Rust. The desktop app is one 18 MB program that idles at 79 MB. I am its author, it has one main developer, and this post is the technical side: how it is built, what I measured, and what I tried and threw away. The story and the team-server angle are in the [main article on Hashnode](https://njmsaikat.hashnode.dev/free-self-hosted-postman-alternative-rust).
 
 ## The measurements first
 

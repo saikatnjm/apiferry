@@ -5,7 +5,7 @@ Not published. Post one day after Hashnode.
 ## Steps
 
 1. Publish the Hashnode article first. Copy its address.
-2. In the text below, replace every `{{HASHNODE_URL}}` (there are two) with that address.
+2. In the text below, replace every `https://njmsaikat.hashnode.dev/free-self-hosted-postman-alternative-rust` (there are two) with that address.
 3. In dev.to's editor, click "Add a cover image" and upload `images/cover-hashnode-devto-1600x840.png`.
 4. dev.to → New post → switch to the Markdown editor, paste everything below the line, check the preview, then change `published: false` to `true`.
 5. dev.to allows at most 4 tags; this has 4.
@@ -17,14 +17,14 @@ title: "A free, self-hosted Postman alternative for your team in 5 minutes"
 published: false
 description: "Set up a free, self-hosted Postman alternative for your team in 5 minutes. Apiferry is open source, written in Rust, and needs no cloud account."
 tags: opensource, api, rust, postman
-canonical_url: {{HASHNODE_URL}}
+canonical_url: https://njmsaikat.hashnode.dev/free-self-hosted-postman-alternative-rust
 ---
 
 Sharing API collections with a team usually means one thing: everyone makes an account in somebody's cloud. That is fine until it costs money per seat, or until your API lives on a private network the cloud cannot reach.
 
 Here is another way. In about five minutes you can run your own team server, and everybody on your team uses it with a desktop app that feels a lot like Postman. It is called [Apiferry](https://github.com/saikatnjm/apiferry). It is free, MIT licensed and written in Rust. I am the author, and it is a young project with one main developer, so I will tell you plainly what works and what does not.
 
-(I wrote a longer story about why I built it: [A free, self-hosted Postman alternative in Rust that idles at 79 MB]({{HASHNODE_URL}}))
+(I wrote a longer story about why I built it: [A free, self-hosted Postman alternative in Rust that idles at 79 MB](https://njmsaikat.hashnode.dev/free-self-hosted-postman-alternative-rust))
 
 ## What you will have at the end
 

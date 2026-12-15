@@ -1,6 +1,6 @@
 # LinkedIn post drafts
 
-Not posted. You post it yourself.
+Posted 2026-12-15 (Version A, with the image and the links comment).
 
 LinkedIn tips: the first two lines show before "see more", so they carry the post. Put links in the first comment, not the post body (LinkedIn tends to show posts with outside links to fewer people). Post on a weekday morning. Add one image: a screenshot of the app, or the memory table as a picture. 3 to 5 hashtags at the end.
 
@@ -39,7 +39,7 @@ Links in the first comment.
 **First comment (post right after):**
 Website and benchmarks (method and scripts included): https://saikatnjm.github.io/apiferry/benchmarks.html
 Code: https://github.com/saikatnjm/apiferry
-Full write-up: {{HASHNODE_URL}}
+Full write-up: https://njmsaikat.hashnode.dev/free-self-hosted-postman-alternative-rust
 
 ---
 

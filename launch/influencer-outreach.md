@@ -52,7 +52,7 @@ I made Apiferry, a free, open-source (MIT) Postman-style API client in Rust, and
 It's my own project. It is young, with one main developer, and it does less than Postman. Windows and macOS aren't benchmarked yet.
 
 Repo: https://github.com/saikatnjm/apiferry
-Longer write-up: {{HASHNODE_URL}}
+Longer write-up: https://njmsaikat.hashnode.dev/free-self-hosted-postman-alternative-rust
 
 If it isn't a fit, no worries at all. Thanks for the newsletter either way.
 

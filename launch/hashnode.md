@@ -1,6 +1,6 @@
 # Hashnode: main article (canonical home)
 
-Not published. Copy each field into Hashnode, then paste the article text.
+Published 2026-12-15: https://njmsaikat.hashnode.dev/free-self-hosted-postman-alternative-rust
 
 ## Fields
 
