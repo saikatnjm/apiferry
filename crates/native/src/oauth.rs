@@ -446,9 +446,7 @@ fn fresh(ui: &mut Ui, fl: &Shared<Flow>) -> Option<Token> {
                 if ui::accent_button(ui, "Use Token", 100.0).clicked() {
                     used = Some(t.clone());
                 }
-                if ui::button(ui, "Copy").clicked() {
-                    ui.ctx().copy_text(t.access_token.clone());
-                }
+                crate::ui::copy_button(ui, "oauth-token", "Copy", false, || t.access_token.clone());
                 if ui::link(ui, "Close").clicked() {
                     lock(fl).fresh = None;
                 }

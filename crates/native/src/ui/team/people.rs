@@ -591,7 +591,7 @@ fn invite(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job
             if copy_line(ui, &l) {
                 todo.push(Box::new(|st| st.toast("Invite link copied")));
             }
-            super::welcome_button(ui, st, Some(&d.name), apiferry_core::welcome::Access::Invite { link: &l }, todo);
+            super::welcome_button(ui, st, Some(&d.name), apiferry_core::welcome::Access::Invite { link: &l });
             hint(ui, "Copy it now: it is shown only once.");
         }
     });
@@ -634,7 +634,7 @@ fn invite(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job
                 email: &email,
                 password: &pw,
             };
-            super::welcome_button(ui, st, Some(&d.name), access, todo);
+            super::welcome_button(ui, st, Some(&d.name), access);
             hint(ui, "Shown only once. At first sign-in they choose their own.");
         }
     });

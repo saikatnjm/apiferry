@@ -159,26 +159,18 @@ pub fn view(ui: &mut Ui, st: &mut State, id: &str, close: &mut bool) {
         .show(ui);
     ui.add_space(8.0);
     ui::right_row(ui, |ui| {
-        if ui::accent_button(ui, "Copy", 90.0).clicked() {
-            ui.ctx().copy_text(s.body.clone());
-            st.toast("Snippet copied");
-        }
+        ui::copy_button(ui, ("snippet-view", id), "Copy", true, || s.body.clone());
         if ui::button(ui, "Close").clicked() {
             *close = true;
         }
     });
 }
 
-/// What was clicked on a snippet card.
-pub enum CardAct {
-    Open,
-    Copy(String),
-}
-
 /// A snippet in a chat message: title, language and size, then its first lines coloured.
-/// `s`: the snippet when fetched (until then the card shows its title and a spinner).
-pub fn card(ui: &mut Ui, c: &ChatCard, s: Option<&Load<Snippet>>, width: f32) -> Option<CardAct> {
-    let mut act = None;
+/// `s`: the snippet when fetched (until then the card shows its title and a spinner). Copy is
+/// handled here; true when the card was clicked to open it.
+pub fn card(ui: &mut Ui, c: &ChatCard, s: Option<&Load<Snippet>>, width: f32) -> bool {
+    let mut open = false;
     egui::Frame::new()
         .fill(p().panel)
         .stroke(Stroke::new(1.0, p().border))
@@ -212,9 +204,7 @@ pub fn card(ui: &mut Ui, c: &ChatCard, s: Option<&Load<Snippet>>, width: f32) ->
                         });
                         if let Some(Load::Ready(s)) = s {
                             ui::right_row(ui, |ui| {
-                                if ui::icon_button(ui, "copy", "Copy").clicked() {
-                                    act = Some(CardAct::Copy(s.body.clone()));
-                                }
+                                ui::copy_icon(ui, ("snippet-card", &c.id), "Copy", || s.body.clone());
                             });
                         }
                     });
@@ -271,8 +261,8 @@ pub fn card(ui: &mut Ui, c: &ChatCard, s: Option<&Load<Snippet>>, width: f32) ->
             ui.painter()
                 .text(r.center(), Align2::CENTER_CENTER, text, theme::body(12.0), p().accent);
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                act = Some(CardAct::Open);
+                open = true;
             }
         });
-    act
+    open
 }

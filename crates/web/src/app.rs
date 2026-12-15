@@ -825,14 +825,7 @@ fn ConsolePanel() -> impl IntoView {
             el.set_scroll_top(el.scroll_height());
         }
     });
-    let copy_all = move |_| {
-        let text = s.console.with_untracked(|c| c.iter().map(|l| format!("{} {}", crate::util::clock(l.at), l.text)).collect::<Vec<_>>().join("\n"));
-        leptos::task::spawn_local(async move {
-            if crate::api::copy_text(text).await {
-                s.toast("Console copied");
-            }
-        });
-    };
+    let copy_all = move |ev| crate::api::copy_from(ev, s.console.with_untracked(|c| c.iter().map(|l| format!("{} {}", crate::util::clock(l.at), l.text)).collect::<Vec<_>>().join("\n")));
     view! {
         <div class="console-panel">
             <div class="console-head">

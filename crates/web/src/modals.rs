@@ -92,8 +92,8 @@ fn TempPassword(email: String, password: String, #[prop(optional)] team: Option<
             <p><b>{format!("Account created for {email}.")}</b>" Pass on this temporary password yourself; it is shown only now. They choose their own at first sign-in."</p>
             <div class="inline invite-link">
                 <input readonly class="wide code-font" prop:value=password on:focus=ev_fn(leptos::ev::focus, move |ev| { let i: web_sys::HtmlInputElement = event_target(&ev); i.select() }) />
-                <button type="button" class="btn" on:click=ev_fn(leptos::ev::click, move |_| { let p = pw.clone(); spawn_local(async move { if api::copy_text(p).await { store().toast("Copied") } }) })>"Copy"</button>
-                <button type="button" class="btn" title="Where to download Apiferry, the server address and how to sign in, ready to paste in chat" on:click=ev_fn(leptos::ev::click, move |_| { let m = msg(); spawn_local(async move { if api::copy_text(m).await { store().toast("Message copied") } }) })>"Copy message for them"</button>
+                <button type="button" class="btn" on:click=ev_fn(leptos::ev::click, move |ev| api::copy_from(ev, pw.clone()))>"Copy"</button>
+                <button type="button" class="btn" title="Where to download Apiferry, the server address and how to sign in, ready to paste in chat" on:click=ev_fn(leptos::ev::click, move |ev| api::copy_from(ev, msg()))>"Copy message for them"</button>
             </div>
         </div>
     }
@@ -109,7 +109,7 @@ fn ResetCode(name: String, email: String, code: String, minutes: i64, done: Call
             <p class="code-font" style="font-size:28px;margin:6px 0 10px">{code}</p>
             <p>{format!("Tell them this code in person or in your team chat. On the sign-in screen they click \"Forgot password?\", then \"I have a code\". It works once, for {minutes} minutes.")}</p>
             <div class="inline">
-                <button type="button" class="btn" on:click=ev_fn(leptos::ev::click, move |_| { let c = c.clone(); spawn_local(async move { if api::copy_text(c).await { store().toast("Copied") } }) })>"Copy code"</button>
+                <button type="button" class="btn" on:click=ev_fn(leptos::ev::click, move |ev| api::copy_from(ev, c.clone()))>"Copy code"</button>
                 <button type="button" class="btn primary" on:click=ev_fn(leptos::ev::click, move |_| done.run(()))>"Done"</button>
             </div>
         </div>
@@ -631,11 +631,10 @@ fn InviteLinks(team: String) -> impl IntoView {
         {move || created.get().map(|link| view! {
             <div class="inline invite-link">
                 <input readonly class="wide" prop:value=link.clone() on:focus=ev_fn(leptos::ev::focus, move |ev| { let i: web_sys::HtmlInputElement = event_target(&ev); i.select() }) />
-                <button class="btn" on:click=ev_fn(leptos::ev::click, { let link = link.clone(); move |_| { let l = link.clone(); spawn_local(async move { if api::copy_text(l).await { store().toast("Copied") } }) } })>"Copy"</button>
-                <button class="btn" title="Where to download Apiferry, the server address and how to join, ready to paste in chat" on:click=ev_fn(leptos::ev::click, move |_| {
+                <button class="btn" on:click=ev_fn(leptos::ev::click, { let link = link.clone(); move |ev| api::copy_from(ev, link.clone()) })>"Copy"</button>
+                <button class="btn" title="Where to download Apiferry, the server address and how to join, ready to paste in chat" on:click=ev_fn(leptos::ev::click, move |ev| {
                     let name = s.team(&tid()).map(|t| t.name);
-                    let m = apiferry_core::welcome::message(name.as_deref(), &origin(), apiferry_core::welcome::Access::Invite { link: &link });
-                    spawn_local(async move { if api::copy_text(m).await { store().toast("Message copied") } })
+                    api::copy_from(ev, apiferry_core::welcome::message(name.as_deref(), &origin(), apiferry_core::welcome::Access::Invite { link: &link }))
                 })>"Copy message for them"</button>
             </div>
             <p class="muted small">"Valid for 7 days, up to 25 people. It's shown only once."</p>
@@ -1508,7 +1507,7 @@ fn ApiTokens() -> impl IntoView {
                 <p class="hint">"Copy it now: the token is shown only once. Restart your AI tool if it was open; it then shows under the token below. "<a href="https://github.com/saikatnjm/apiferry/blob/main/docs/mcp.md#2-by-hand" target="_blank" rel="noopener">"Setup for other tools"</a></p>
                 <div class="inline invite-link">
                     <textarea readonly rows="5" class="wide code-font" prop:value=text on:focus=ev_fn(leptos::ev::focus, move |ev| { let i: web_sys::HtmlTextAreaElement = event_target(&ev); i.select() })></textarea>
-                    <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| { let l = t2.clone(); spawn_local(async move { if api::copy_text(l).await { store().toast("Copied") } }) })>"Copy"</button>
+                    <button class="btn" on:click=ev_fn(leptos::ev::click, move |ev| api::copy_from(ev, t2.clone()))>"Copy"</button>
                 </div>
             }
         })}
@@ -1595,12 +1594,7 @@ fn CodeDialog(tab: u64) -> impl IntoView {
                     {LANGS.iter().map(|(id, label)| view! { <option value=*id>{*label}</option> }).collect_view()}
                 </select>
                 <span class="spacer"></span>
-                <button class="btn primary" on:click=ev_fn(leptos::ev::click, move |_| {
-                    let text = code.get_untracked();
-                    spawn_local(async move {
-                        if api::copy_text(text).await { s.toast("Copied to clipboard") } else { s.error("Could not copy: the browser blocked clipboard access.") }
-                    });
-                })>"Copy snippet"</button>
+                <button class="btn primary" on:click=ev_fn(leptos::ev::click, move |ev| api::copy_from(ev, code.get_untracked()))>"Copy snippet"</button>
             </div>
             <pre class="snippet">{move || code.get()}</pre>
             <p class="muted small">"Variables are filled in with their current values, and the request's auth is included."</p>

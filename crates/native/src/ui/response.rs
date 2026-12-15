@@ -907,14 +907,11 @@ fn body(ui: &mut Ui, t: &mut crate::state::Tab) {
             ui.label(RichText::new(d.view.lang.label()).color(p().text_faint).small());
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui::icon_button(ui, "copy", "Copy the body").clicked() {
-                let text = match mode {
-                    BodyMode::Pretty => ptext.to_string(),
-                    BodyMode::Preview if d.view.is_html => ui::htmlview::to_text(d.view.preview_page(&d.r.body)),
-                    _ => d.r.body.clone(),
-                };
-                ui.ctx().copy_text(text);
-            }
+            ui::copy_icon(ui, "response-body", "Copy the body", || match mode {
+                BodyMode::Pretty => ptext.to_string(),
+                BodyMode::Preview if d.view.is_html => ui::htmlview::to_text(d.view.preview_page(&d.r.body)),
+                _ => d.r.body.clone(),
+            });
             if text_mode && ui::icons::icon_button(ui, "search", "Find in the body (Ctrl+F)", v.find.open).clicked() {
                 v.find.open = !v.find.open;
                 v.find.focus = v.find.open;

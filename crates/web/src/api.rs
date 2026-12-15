@@ -323,6 +323,19 @@ pub fn download_typed(name: &str, text: &str, mime: &str) {
     leptos::prelude::set_timeout(move || { let _ = web_sys::Url::revoke_object_url(&href); }, std::time::Duration::from_secs(30));
 }
 
+/// A Copy button's click: copies `text`, and the button shows "✓ Copied" (or "✕ Copy failed")
+/// for 2.5 s through `data-copied` (style.css). Every click copies again and restarts the time.
+pub fn copy_from(ev: web_sys::MouseEvent, text: String) {
+    let b = ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+    leptos::task::spawn_local(async move {
+        let ok = copy_text(text).await;
+        let Some(b) = b else { return };
+        let v = format!("{}{}", if ok { "ok" } else { "no" }, js_sys::Date::now());
+        let _ = b.set_attribute("data-copied", &v);
+        leptos::prelude::set_timeout(move || if b.get_attribute("data-copied").as_deref() == Some(&v) { let _ = b.remove_attribute("data-copied"); }, std::time::Duration::from_millis(2500));
+    });
+}
+
 /// Copy text; falls back to execCommand where the async Clipboard API is missing
 /// (plain-HTTP LAN installs are not a secure context). Returns whether it worked.
 pub async fn copy_text(text: String) -> bool {

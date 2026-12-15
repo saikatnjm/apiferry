@@ -775,3 +775,8 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
 .faint { color: var(--muted); opacity: .7; font-size: 11.5px; }
 .invite-link { align-items: flex-start; } .invite-link textarea { flex: 1; min-width: 0; }
 p > .dot:first-child, td > .dot:first-child { margin: 0 6px 0 0; }
+/* Copy buttons: "✓ Copied" for 2.5 s after each click (api::copy_from) */
+[data-copied^=ok] { color: var(--ok) !important; border-color: var(--ok) !important; }
+[data-copied^=no] { color: var(--bad) !important; }
+.btn[data-copied] { font-size: 0; } .btn[data-copied]::after { font-size: 13px; content: "✓ Copied"; } .btn.small[data-copied]::after { font-size: 12px; } .btn[data-copied^=no]::after { content: "✕ Copy failed"; }
+.icon-btn[data-copied] svg { display: none; } .icon-btn[data-copied]::after { content: "✓"; } .icon-btn[data-copied^=no]::after { content: "✕"; }

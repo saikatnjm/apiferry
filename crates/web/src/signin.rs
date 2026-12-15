@@ -259,7 +259,7 @@ pub fn Forgot(email: RwSignal<String>, password: RwSignal<String>) -> impl IntoV
                     <p class="hint">"On the server PC, run this with your email:"</p>
                     <div class="inline">
                         <code class="code-font">{cmd}</code>
-                        <button type="button" class="btn small" on:click=ev_fn(leptos::ev::click, move |_| spawn_local(async move { if api::copy_text(cmd.to_string()).await { store().toast("Copied") } }))>"Copy"</button>
+                        <button type="button" class="btn small" on:click=ev_fn(leptos::ev::click, move |ev| api::copy_from(ev, cmd.to_string()))>"Copy"</button>
                     </div>
                 </details>
                 <button type="button" class="link small" on:click=ev_fn(leptos::ev::click, move |_| { open.set(false); have_code.set(false); msg.set(String::new()) })>"Back to sign in"</button>

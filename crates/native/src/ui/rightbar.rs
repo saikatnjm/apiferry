@@ -153,7 +153,8 @@ fn code(ui: &mut Ui, st: &mut State, key: u64) {
     head(ui, st, "Code snippet");
     let prefs = &mut st.settings.prefs;
     let before = (prefs.code_lang.clone(), prefs.code_keep_vars);
-    let mut copy = false;
+    let copy_id = egui::Id::unique("copy-code-snippet");
+    let mut copy = None;
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("code-lang")
             .selected_text(codegen::label(&prefs.code_lang))
@@ -164,7 +165,7 @@ fn code(ui: &mut Ui, st: &mut State, key: u64) {
                 }
             });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            copy = ui::icon_button(ui, "copy", "Copy to clipboard").clicked();
+            copy = Some(ui::copy_icon_at(ui, copy_id, "Copy to clipboard"));
         });
     });
     ui.checkbox(&mut prefs.code_keep_vars, "Keep {{variables}} as they are")
@@ -174,9 +175,8 @@ fn code(ui: &mut Ui, st: &mut State, key: u64) {
     }
     ui.add_space(6.0);
     let Some(text) = snippet(st, key) else { return };
-    if copy {
-        ui.ctx().copy_text(text.clone());
-        st.toast("Copied the code snippet");
+    if let Some(r) = &copy {
+        ui::copy_clicked(ui, copy_id, r, || text.clone());
     }
     let lang = lang_of(&st.settings.prefs.code_lang);
     egui::Frame::new()

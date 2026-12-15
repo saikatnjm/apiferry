@@ -36,7 +36,6 @@ enum Do {
     NewSnippet(String, String, String),
     FetchSnippet(String),
     OpenSnippet(String),
-    Copied,
     Search,
     /// Show this message of this channel.
     Jump(String, i64),
@@ -1007,13 +1006,8 @@ fn draw_message(ui: &mut Ui, v: &mut View, i: usize, at: &Place, todo: &mut Vec<
                             if got.is_none() {
                                 todo.push(Do::FetchSnippet(c.id.clone()));
                             }
-                            match ui::snippet::card(ui, c, got, card_w) {
-                                Some(ui::snippet::CardAct::Open) => todo.push(Do::OpenSnippet(c.id.clone())),
-                                Some(ui::snippet::CardAct::Copy(text)) => {
-                                    ui.ctx().copy_text(text);
-                                    todo.push(Do::Copied);
-                                }
-                                None => {}
+                            if ui::snippet::card(ui, c, got, card_w) {
+                                todo.push(Do::OpenSnippet(c.id.clone()));
                             }
                         }
                         Some(c) if card(ui, c, m.id).clicked() => {
@@ -1052,8 +1046,15 @@ fn draw_message(ui: &mut Ui, v: &mut View, i: usize, at: &Place, todo: &mut Vec<
         }
         // actions beside the bubble on hover
         let can_delete = mine || at.manage;
-        if (hovered || v.deleting == Some(m.id)) && v.editing.is_none() {
+        let copy_id = egui::Id::unique(("chat-copy", m.id));
+        let copied = ui::copied(ui, copy_id);
+        #[cfg(feature = "shots")]
+        let copied = copied || SHOT_COPIED.load(std::sync::atomic::Ordering::Relaxed) == m.id;
+        if (hovered || copied || v.deleting == Some(m.id)) && v.editing.is_none() {
             ui.add_space(2.0);
+            let (t, c) = if copied { ("Copied", p().ok) } else { ("Copy", p().text_weak) };
+            let r = ui.add(egui::Button::new(RichText::new(t).color(c).small()).frame(false));
+            ui::copy_clicked(ui, copy_id, &r, || m.body.clone());
             let pin_label = if pinned { "Unpin" } else { "Pin" };
             if !v.no_extras
                 && ui
@@ -1528,7 +1529,6 @@ fn run(st: &mut State, todo: Vec<Do>) {
             Do::NewSnippet(ch, to, body) => crate::snippet::start(st, ch, to, body),
             Do::FetchSnippet(id) => crate::snippet::fetch(st, &id),
             Do::OpenSnippet(id) => crate::snippet::open(st, id),
-            Do::Copied => st.toast("Snippet copied"),
             Do::Search => chat::search(st),
             Do::Jump(ch, id) => chat::jump(st, &ch, id),
             Do::Pin(id, on) => chat::pin(st, id, on),
@@ -1710,6 +1710,10 @@ pub(crate) mod tests {
         );
     }
 }
+
+/// The shots build shows this message's Copy as just used (set by a screenshot step).
+#[cfg(feature = "shots")]
+pub static SHOT_COPIED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 /// The shots build shows the attach menu open (set by a screenshot step).
 #[cfg(feature = "shots")]

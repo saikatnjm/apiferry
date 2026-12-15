@@ -536,7 +536,16 @@ impl Shots {
                 crate::ui::chat::SHOT_ATTACH.store(true, std::sync::atomic::Ordering::Relaxed);
             }),
             // a saved tab and a preview tab (single click in the sidebar): the preview is upright and dimmer
+            // a message's Copy just used: "Copied" in green, the actions stay shown
+            Step::Set("65-chat-copied", |st| {
+                crate::ui::chat::SHOT_ATTACH.store(false, std::sync::atomic::Ordering::Relaxed);
+                clear(st);
+                chat_sample(st, "dm");
+                let id = st.chat.view.as_deref().and_then(|v| v.msgs.iter().rev().find(|m| m.user_id == "d").map(|m| m.id));
+                crate::ui::chat::SHOT_COPIED.store(id.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+            }),
             Step::Set("64-preview-tab", |st| {
+                crate::ui::chat::SHOT_COPIED.store(0, std::sync::atomic::Ordering::Relaxed);
                 crate::ui::chat::SHOT_ATTACH.store(false, std::sync::atomic::Ordering::Relaxed);
                 clear(st);
                 st.chat.open = false;

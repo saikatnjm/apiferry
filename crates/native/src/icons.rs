@@ -729,6 +729,11 @@ pub fn icon(ui: &mut Ui, name: &str, size: f32, color: Color32) -> Response {
 
 /// A Postman-style icon button: quiet until hovered, tinted when `selected`.
 pub fn icon_button(ui: &mut Ui, name: &str, tooltip: &str, selected: bool) -> Response {
+    icon_button_tint(ui, name, tooltip, selected, None)
+}
+
+/// [`icon_button`] with the icon in `tint` (the green ✓ of a Copy button).
+pub fn icon_button_tint(ui: &mut Ui, name: &str, tooltip: &str, selected: bool, tint: Option<Color32>) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     if ui.is_rect_visible(rect) {
         let v = ui.visuals();
@@ -745,7 +750,13 @@ pub fn icon_button(ui: &mut Ui, name: &str, tooltip: &str, selected: bool) -> Re
         if bg != Color32::TRANSPARENT {
             p.rect_filled(rect, 5.0, bg);
         }
-        paint(p, name, Rect::from_center_size(rect.center(), Vec2::splat(16.0)), fg, 1.4);
+        paint(
+            p,
+            name,
+            Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
+            tint.unwrap_or(fg),
+            1.4,
+        );
     }
     let resp = resp.on_hover_cursor(eframe::egui::CursorIcon::PointingHand);
     if tooltip.is_empty() {

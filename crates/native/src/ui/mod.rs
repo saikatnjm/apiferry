@@ -379,3 +379,68 @@ pub fn cmd_enter_is_taken(ctx: &egui::Context) -> bool {
 fn cmd_enter_key() -> egui::Id {
     egui::Id::unique("apiferry-cmd-enter-owner")
 }
+
+/// How long a Copy button says "Copied" after the pointer leaves it.
+const COPIED_SECS: f64 = 2.5;
+
+/// True while the Copy button `id` says "Copied": from a copy until 2.5 s after the pointer
+/// leaves it. One f64 per button, in egui's temp data.
+pub fn copied(ui: &Ui, id: egui::Id) -> bool {
+    let now = ui.input(|i| i.time);
+    let until = ui.ctx().data(|d| d.get_temp::<f64>(id)).unwrap_or(0.0);
+    if until > now {
+        ui.ctx().request_repaint_after_secs((until - now) as f32);
+    }
+    until > now
+}
+
+/// After drawing a Copy button: every click copies `text` (again), and "Copied" stays while the
+/// pointer is on the button. True when it copied.
+pub fn copy_clicked(ui: &Ui, id: egui::Id, r: &Response, text: impl FnOnce() -> String) -> bool {
+    let click = r.clicked();
+    if click {
+        ui.ctx().copy_text(text());
+    }
+    if click || (r.hovered() && copied(ui, id)) {
+        let until = ui.input(|i| i.time) + COPIED_SECS;
+        ui.ctx().data_mut(|d| d.insert_temp(id, until));
+        ui.ctx().request_repaint();
+    }
+    click
+}
+
+/// A copy icon that turns into a green ✓ "Copied" (see [`copied`]). `key` tells buttons apart.
+pub fn copy_icon(ui: &mut Ui, key: impl std::hash::Hash + std::fmt::Debug, tip: &str, text: impl FnOnce() -> String) -> bool {
+    let id = egui::Id::unique(("copy", key));
+    let r = copy_icon_at(ui, id, tip);
+    copy_clicked(ui, id, &r, text)
+}
+
+/// Just the icon of [`copy_icon`], for when the text is only known after it is drawn: pass the
+/// response to [`copy_clicked`] later.
+pub fn copy_icon_at(ui: &mut Ui, id: egui::Id, tip: &str) -> Response {
+    if copied(ui, id) {
+        icons::icon_button_tint(ui, "check", "Copied", false, Some(p().ok))
+    } else {
+        icons::icon_button(ui, "copy", tip, false)
+    }
+}
+
+/// A text Copy button that reads "Copied" for a moment (see [`copied`]); `accent` for the
+/// filled kind.
+pub fn copy_button(
+    ui: &mut Ui,
+    key: impl std::hash::Hash + std::fmt::Debug,
+    label: &str,
+    accent: bool,
+    text: impl FnOnce() -> String,
+) -> bool {
+    let id = egui::Id::unique(("copy", key));
+    let label = if copied(ui, id) { "Copied" } else { label };
+    let r = if accent {
+        accent_button(ui, label, 100.0)
+    } else {
+        button(ui, label)
+    };
+    copy_clicked(ui, id, &r, text)
+}

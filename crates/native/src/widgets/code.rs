@@ -919,11 +919,10 @@ fn value_row(ui: &mut Ui, label: &str, value: &str, secret: bool, hint: &str, co
                 .color(if value.is_empty() { pal.text_faint } else { pal.text }),
         );
         // a secret stays hidden on screen but can still be copied, as in Postman
-        if copy
-            && !value.is_empty()
-            && crate::icons::icon_button(ui, "copy", &format!("Copy the {} value", label.to_lowercase()), false).clicked()
-        {
-            ui.ctx().copy_text(value.to_string());
+        if copy && !value.is_empty() {
+            crate::ui::copy_icon(ui, ("value", label), &format!("Copy the {} value", label.to_lowercase()), || {
+                value.to_string()
+            });
         }
     });
 }

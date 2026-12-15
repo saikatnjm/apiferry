@@ -422,11 +422,7 @@ pub(crate) fn copy_line(ui: &mut Ui, text: &str) -> bool {
                 .font(theme::mono(12.0))
                 .desired_width(ui.available_width() - 70.0),
         );
-        if ui::button(ui, "Copy").clicked() {
-            ui.ctx().copy_text(text.to_string());
-            return true;
-        }
-        false
+        ui::copy_button(ui, ("line", text), "Copy", false, || text.to_string())
     })
     .inner
 }
@@ -452,13 +448,11 @@ pub(crate) fn avatar(ui: &mut Ui, name: &str) {
 
 /// "Copy message for them": install link, server address and how to get in, ready to paste in
 /// chat for someone new (see `apiferry_core::welcome`).
-pub(crate) fn welcome_button(ui: &mut Ui, st: &State, team: Option<&str>, access: apiferry_core::welcome::Access, todo: &mut Vec<Job>) {
+pub(crate) fn welcome_button(ui: &mut Ui, st: &State, team: Option<&str>, access: apiferry_core::welcome::Access) {
     let server = team::link_base(&st.net.base(), st.team.team_url.as_deref());
-    if ui::button(ui, "Copy message for them")
-        .on_hover_text("Where to download Apiferry, the server address and how to sign in, ready to paste in chat")
-        .clicked()
-    {
-        ui.ctx().copy_text(apiferry_core::welcome::message(team, &server, access));
-        todo.push(Box::new(|st| st.toast("Message copied")));
-    }
+    let id = egui::Id::unique(("copy", "welcome", team));
+    let label = if ui::copied(ui, id) { "Copied" } else { "Copy message for them" };
+    let r =
+        ui::button(ui, label).on_hover_text("Where to download Apiferry, the server address and how to sign in, ready to paste in chat");
+    ui::copy_clicked(ui, id, &r, || apiferry_core::welcome::message(team, &server, access));
 }

@@ -429,9 +429,7 @@ pub fn message_log(ui: &mut Ui, s: &mut Session, key: u64, empty_hint: &str) {
             if ui::icon_button(ui, "close", "Close").clicked() {
                 close = true;
             }
-            if ui::icon_button(ui, "copy", "Copy the message").clicked() {
-                ui.ctx().copy_text(m.body.raw());
-            }
+            ui::copy_icon(ui, "proto-message", "Copy the message", || m.body.raw());
         });
     });
     let lang = if proto::log::pretty(&m.body.raw()).is_some() {

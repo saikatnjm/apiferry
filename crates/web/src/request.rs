@@ -414,16 +414,7 @@ fn ResponseView(tab: Tab) -> impl IntoView {
             }
         }
     };
-    let copy = move |_| {
-        let text = shown_text();
-        spawn_local(async move {
-            if crate::api::copy_text(text).await {
-                store().toast("Copied to clipboard");
-            } else {
-                store().error("Could not copy: the browser blocked clipboard access.");
-            }
-        });
-    };
+    let copy = move |ev| crate::api::copy_from(ev, shown_text());
     let save_file = move |_| {
         let ct = content_type.get_untracked();
         let ext = if ct.contains("json") { "json" } else if ct.contains("html") { "html" } else if ct.contains("xml") { "xml" } else { "txt" };

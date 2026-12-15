@@ -176,7 +176,7 @@ pub fn ShareDialog(id: String) -> impl IntoView {
                     view! {
                         <div class="inline">
                             <input readonly prop:value=l.clone() on:focus=ev_fn(leptos::ev::focus, move |ev| { let _ = event_target::<web_sys::HtmlInputElement>(&ev).select(); }) />
-                            <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| { let l = l2.clone(); spawn_local(async move { if api::copy_text(l).await { s.toast("Link copied") } }) })>"Copy"</button>
+                            <button class="btn" on:click=ev_fn(leptos::ev::click, move |ev| api::copy_from(ev, l2.clone()))>"Copy"</button>
                             <a class="btn" href=l target="_blank" rel="noopener">"Open"</a>
                         </div>
                     }.into_any()
@@ -262,7 +262,7 @@ pub fn MockDialog(id: String) -> impl IntoView {
                     view! {
                         <div class="inline">
                             <input readonly prop:value=u.clone() on:focus=ev_fn(leptos::ev::focus, move |ev| { let _ = event_target::<web_sys::HtmlInputElement>(&ev).select(); }) />
-                            <button class="btn" on:click=ev_fn(leptos::ev::click, move |_| { let l = u2.clone(); spawn_local(async move { if api::copy_text(l).await { s.toast("Mock URL copied") } }) })>"Copy"</button>
+                            <button class="btn" on:click=ev_fn(leptos::ev::click, move |ev| api::copy_from(ev, u2.clone()))>"Copy"</button>
                         </div>
                         <p class="small">"To call it from your requests, set " <code>"baseUrl"</code> " to the mock URL in an environment"
                             {if has_base { "." } else { " and use {{baseUrl}} at the start of the request URLs." }}</p>

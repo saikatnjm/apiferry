@@ -34,7 +34,7 @@ pub fn show(ctx: &egui::Context, st: &State, d: &mut AdminDlg, todo: &mut Vec<Jo
         });
         ui.separator();
         if let Some(c) = d.code.clone() {
-            code_box(ui, d, &c, todo);
+            code_box(ui, d, &c);
         }
         match d.page {
             AdminPage::People => people(ui, st, d, todo),
@@ -46,7 +46,7 @@ pub fn show(ctx: &egui::Context, st: &State, d: &mut AdminDlg, todo: &mut Vec<Jo
 }
 
 /// The code just made: big, copyable, with who it is for and what they do with it.
-fn code_box(ui: &mut Ui, d: &mut AdminDlg, c: &team::IssuedCode, todo: &mut Vec<Job>) {
+fn code_box(ui: &mut Ui, d: &mut AdminDlg, c: &team::IssuedCode) {
     egui::Frame::new()
         .fill(crate::theme::alpha(p().accent, 0.08))
         .stroke(egui::Stroke::new(1.0, p().accent))
@@ -65,10 +65,7 @@ fn code_box(ui: &mut Ui, d: &mut AdminDlg, c: &team::IssuedCode, todo: &mut Vec<
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&c.code).font(crate::theme::mono(30.0)).color(p().accent));
                 ui.add_space(12.0);
-                if ui::accent_button(ui, "Copy code", 100.0).clicked() {
-                    ui.ctx().copy_text(c.code.clone());
-                    todo.push(Box::new(|st| st.toast("Code copied")));
-                }
+                ui::copy_button(ui, ("reset-code", &c.email), "Copy code", true, || c.code.clone());
             });
             ui.add_space(6.0);
             ui.label(RichText::new("What to tell them").small().strong().color(p().text_weak));
@@ -108,14 +105,12 @@ fn people(ui: &mut Ui, st: &State, d: &mut AdminDlg, todo: &mut Vec<Job>) {
     );
     if let Some((email, pw)) = d.created.clone() {
         ui.label(RichText::new(format!("Temporary password for {email}. Pass it on: it is shown only now.")).color(p().warn));
-        if copy_line(ui, &pw) {
-            todo.push(Box::new(|st| st.toast("Password copied")));
-        }
+        copy_line(ui, &pw);
         let access = apiferry_core::welcome::Access::Account {
             email: &email,
             password: &pw,
         };
-        super::welcome_button(ui, st, None, access, todo);
+        super::welcome_button(ui, st, None, access);
     }
 
     section(ui, "People on this server");

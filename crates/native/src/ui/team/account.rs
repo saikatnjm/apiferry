@@ -183,10 +183,7 @@ fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>, base: &str) {
                 let list = d.tokens.ready().map(Vec::as_slice).unwrap_or_default();
                 let seen = d.watching(list).flatten();
                 ui.horizontal(|ui| {
-                    if ui::button(ui, "Copy").clicked() {
-                        ui.ctx().copy_text(text.clone());
-                        todo.push(Box::new(|st| st.toast("Setup copied")));
-                    }
+                    ui::copy_button(ui, "ai-setup", "Copy", false, || text.clone());
                     super::tool_dot(ui, seen.is_some());
                     match &seen {
                         Some(l) => ui.label(RichText::new(format!("Connected: {l}")).color(p().ok)),

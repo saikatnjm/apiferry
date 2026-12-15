@@ -268,9 +268,7 @@ fn id_row(ui: &mut Ui, id: &str) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("ID").color(p().text_faint));
         ui.label(RichText::new(id).font(theme::mono(11.0)).color(p().text_weak));
-        if ui::icon_button(ui, "copy", "Copy the ID").clicked() {
-            ui.ctx().copy_text(id.to_string());
-        }
+        ui::copy_icon(ui, ("id", id), "Copy the ID", || id.to_string());
     });
 }
 
