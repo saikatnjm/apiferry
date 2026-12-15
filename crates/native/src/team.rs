@@ -396,6 +396,8 @@ pub struct TeamDlg {
     pub tab: TeamTab,
     /// Filter for the members list.
     pub search: String,
+    /// Filter for the workspaces list.
+    pub ws_search: String,
 }
 
 /// The team page's tabs.
@@ -526,7 +528,7 @@ pub enum Dialog {
     Mock(LinkDlg),
     Monitor(MonitorDlg),
     Roles(RolesDlg),
-    Admin(AdminDlg),
+    Admin(Box<AdminDlg>),
 }
 
 /// What a confirmed question does.
@@ -1578,6 +1580,7 @@ pub fn team_dialog(st: &State, id: &str) -> Dialog {
         new_link: None,
         tab: TeamTab::Members,
         search: String::new(),
+        ws_search: String::new(),
     })
 }
 
@@ -1833,7 +1836,9 @@ pub fn tick_tokens(st: &mut State) -> Option<std::time::Duration> {
         a.watch.as_ref().is_some_and(|w| w.1.elapsed().as_secs() < 600) && a.watching(&st.team.tokens) == Some(None)
     });
     let every = std::time::Duration::from_secs(if fast { 5 } else { 60 });
-    let (crate::state::Conn::Server(_), Some(me)) = (&st.conn, st.me.as_ref()) else { return None };
+    let (crate::state::Conn::Server(_), Some(me)) = (&st.conn, st.me.as_ref()) else {
+        return None;
+    };
     let key = format!("{}|{}", st.conn.key(), me.user.id);
     match &st.team.tokens_at {
         Some((k, t)) if *k == key => {
@@ -2748,10 +2753,10 @@ pub fn can_admin(st: &State) -> bool {
 
 /// Open Server admin on a page.
 pub fn open_admin(st: &mut State, page: AdminPage) {
-    st.team.dialog = Some(Dialog::Admin(AdminDlg {
+    st.team.dialog = Some(Dialog::Admin(Box::new(AdminDlg {
         page,
         ..Default::default()
-    }));
+    })));
     load_admin(st);
 }
 
@@ -2786,7 +2791,13 @@ fn load_ai_tools(st: &mut State) {
             // open on the first filter that has something in it
             if let Ok(l) = &res {
                 let n = |lim: i64| l.iter().filter(|r| r.seen_ago < lim).count();
-                a.tools_filter = if n(300) > 0 { 0 } else if n(86_400) > 0 { 1 } else { 2 };
+                a.tools_filter = if n(300) > 0 {
+                    0
+                } else if n(86_400) > 0 {
+                    1
+                } else {
+                    2
+                };
             }
             a.tools = match res {
                 Err(e) if e.status == 404 => Load::Failed("Update the team server to see which AI tools people use.".into()),

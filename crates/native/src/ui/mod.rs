@@ -295,8 +295,20 @@ pub fn menu_item_detail(ui: &mut Ui, icon: &str, title: &str, detail: &str) -> b
         1.3,
     );
     let y = rect.center().y;
-    ui.painter().text(egui::pos2(rect.min.x + 30.0, y), egui::Align2::LEFT_CENTER, title, theme::body(13.0), p().text);
-    ui.painter().text(egui::pos2(rect.min.x + 30.0 + tw + 10.0, y), egui::Align2::LEFT_CENTER, detail, theme::body(11.5), p().text_faint);
+    ui.painter().text(
+        egui::pos2(rect.min.x + 30.0, y),
+        egui::Align2::LEFT_CENTER,
+        title,
+        theme::body(13.0),
+        p().text,
+    );
+    ui.painter().text(
+        egui::pos2(rect.min.x + 30.0 + tw + 10.0, y),
+        egui::Align2::LEFT_CENTER,
+        detail,
+        theme::body(11.5),
+        p().text_faint,
+    );
     if resp.clicked() {
         ui.close();
         true
@@ -312,6 +324,25 @@ pub fn menu_heading(ui: &mut Ui, text: &str) {
         ui.add_space(8.0);
         ui.label(RichText::new(text).small().color(p().text_faint));
     });
+}
+
+/// Call first inside a dialog: it never gets shorter while it stays open (switching to a shorter
+/// tab or page used to make it jump). Pair with [`steady_end`]. Starts fresh when reopened.
+pub fn steady_begin(ui: &mut Ui, id: egui::Id) {
+    let now = ui.ctx().cumulative_pass_nr();
+    let (h, last) = ui.ctx().data(|d| d.get_temp::<(f32, u64)>(id)).unwrap_or_default();
+    if last + 3 >= now {
+        ui.set_min_height(h);
+    }
+}
+
+/// Call last inside a dialog: remembers its tallest height so far (see [`steady_begin`]).
+pub fn steady_end(ui: &Ui, id: egui::Id) {
+    let now = ui.ctx().cumulative_pass_nr();
+    let h = ui.min_rect().height();
+    let (old, last) = ui.ctx().data(|d| d.get_temp::<(f32, u64)>(id)).unwrap_or_default();
+    let keep = if last + 3 >= now { old.max(h) } else { h };
+    ui.ctx().data_mut(|d| d.insert_temp(id, (keep, now)));
 }
 
 /// Bytes in everyday units ("1.2 KB").

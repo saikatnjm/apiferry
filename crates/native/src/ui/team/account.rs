@@ -127,7 +127,9 @@ fn two_step(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>) {
 }
 
 fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>, base: &str) {
-    ui.add_space(10.0);
+    ui.add_space(12.0);
+    ui.separator();
+    ui.add_space(6.0);
     let head = ui.label(RichText::new("AI tools").strong().color(p().text_weak));
     if std::mem::take(&mut d.focus) {
         head.scroll_to_me(Some(egui::Align::TOP));
@@ -163,7 +165,11 @@ fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>, base: &str) {
         if let (Some(t), true) = (d.new_token.clone(), showing) {
             ui.add_space(6.0);
             card(ui, |ui| {
-                ui.label(RichText::new("Paste this into your tool. The token in it is shown only once.").color(p().warn).small());
+                ui.label(
+                    RichText::new("Paste this into your tool. The token in it is shown only once.")
+                        .color(p().warn)
+                        .small(),
+                );
                 let text = mcp_setup(tool, base, &t);
                 ui.add(
                     egui::TextEdit::multiline(&mut text.as_str())
@@ -206,7 +212,11 @@ fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>, base: &str) {
     section(ui, "Your tokens");
     if d.watch.is_none() {
         if let Some(t) = d.new_token.clone() {
-            ui.label(RichText::new("Your new token. Copy it now: it is shown only once.").color(p().warn).small());
+            ui.label(
+                RichText::new("Your new token. Copy it now: it is shown only once.")
+                    .color(p().warn)
+                    .small(),
+            );
             if copy_line(ui, &t) {
                 todo.push(Box::new(|st| st.toast("Token copied")));
             }
@@ -224,12 +234,24 @@ fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>, base: &str) {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&t.name).strong().color(p().text));
-                        let used = if t.last_used > 0 { format!("used {}", team::ago(t.last_used, now)) } else { "never used".into() };
-                        ui.label(RichText::new(format!("made {} · {used}", team::ago(t.created_at, now))).color(p().text_faint).small());
+                        let used = if t.last_used > 0 {
+                            format!("used {}", team::ago(t.last_used, now))
+                        } else {
+                            "never used".into()
+                        };
+                        ui.label(
+                            RichText::new(format!("made {} · {used}", team::ago(t.created_at, now)))
+                                .color(p().text_faint)
+                                .small(),
+                        );
                         for c in &t.clients {
                             ui.horizontal(|ui| {
                                 super::tool_dot(ui, c.active());
-                                let when = if c.active() { "active now".to_string() } else { format!("seen {}", team::age_short(c.seen_ago)) };
+                                let when = if c.active() {
+                                    "active now".to_string()
+                                } else {
+                                    format!("seen {}", team::age_short(c.seen_ago))
+                                };
                                 ui.label(RichText::new(c.label()).color(p().text_weak).small());
                                 ui.label(RichText::new(when).color(p().text_faint).small());
                             });
@@ -251,7 +273,16 @@ fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>, base: &str) {
         }
     }
     ui.add_space(2.0);
-    if ui::link(ui, if d.script { "Cancel new script token" } else { "+ New token for a script" }).clicked() {
+    if ui::link(
+        ui,
+        if d.script {
+            "Cancel new script token"
+        } else {
+            "+ New token for a script"
+        },
+    )
+    .clicked()
+    {
         d.script = !d.script;
     }
     if d.script {
@@ -271,13 +302,15 @@ fn tokens(ui: &mut Ui, d: &mut AccountDlg, todo: &mut Vec<Job>, base: &str) {
 
 /// A quiet rounded box that groups one thing (a setup, a token).
 fn card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
+    // the inside width, so the frame (margin 10 + border 1 a side) never spills past the dialog
+    let w = (ui.available_width() - 22.0).max(100.0);
     egui::Frame::new()
         .fill(p().raised)
         .stroke(egui::Stroke::new(1.0, p().border))
         .corner_radius(8.0)
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(w);
             body(ui);
         });
     ui.add_space(6.0);

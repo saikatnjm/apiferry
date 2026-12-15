@@ -26,6 +26,8 @@ pub fn show(ctx: &egui::Context, st: &mut State, mem_mb: Option<u64>, started_s:
                 Modal::NewSnippet | Modal::ViewSnippet(_) => 680.0,
                 _ => 400.0,
             });
+            let steady = egui::Id::unique(("modal-steady", std::mem::discriminant(&m)));
+            ui::steady_begin(ui, steady);
             match &mut m {
                 Modal::Rename { kind, id, name } => {
                     title(ui, "Rename");
@@ -79,6 +81,7 @@ pub fn show(ctx: &egui::Context, st: &mut State, mem_mb: Option<u64>, started_s:
                 Modal::NewSnippet => ui::snippet::create(ui, st, &mut close),
                 Modal::ViewSnippet(id) => ui::snippet::view(ui, st, id, &mut close),
             }
+            ui::steady_end(ui, steady);
         });
     if resp.should_close() {
         close = true;

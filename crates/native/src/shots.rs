@@ -277,7 +277,7 @@ fn admin(st: &mut State) {
         email: email.into(),
         is_admin,
     };
-    st.team.dialog = Some(crate::team::Dialog::Admin(crate::team::AdminDlg {
+    st.team.dialog = Some(crate::team::Dialog::Admin(Box::new(crate::team::AdminDlg {
         users: crate::team::Load::Ready(vec![
             user("1", "saikat", "njmsaikat@gmail.com", true),
             user("2", "Shihab Ahmed", "ahmedshihab7@gmail.com", false),
@@ -289,7 +289,7 @@ fn admin(st: &mut State) {
         }],
         audit: crate::team::Load::Ready(vec![]),
         ..Default::default()
-    }));
+    })));
 }
 
 impl Shots {
@@ -371,7 +371,11 @@ impl Shots {
             // AI tools: your tokens with the tools on them, with Claude Code picked; then the admins' list
             Step::Set("60-ai-account", |st| {
                 clear(st);
-                st.team.dialog = Some(crate::team::Dialog::Account(crate::team::AccountDlg { pick: Some(0), focus: true, ..Default::default() }));
+                st.team.dialog = Some(crate::team::Dialog::Account(crate::team::AccountDlg {
+                    pick: Some(0),
+                    focus: true,
+                    ..Default::default()
+                }));
                 crate::team::load_account(st);
             }),
             Step::Set("61-ai-admin", |st| {
@@ -386,6 +390,42 @@ impl Shots {
                         t.members = crate::team::Load::Ready(sample_people(st));
                     }
                     st.team.dialog = Some(d);
+                }
+            }),
+            // many workspaces: a compact, searchable list (the window keeps one size on every tab)
+            Step::Set("31c-team-workspaces", |st| {
+                let tid = st.me.as_ref().and_then(|m| m.teams.first()).map(|t| t.id.clone());
+                if let (Some(tid), Some(me)) = (tid, st.me.as_mut()) {
+                    for (i, n) in [
+                        "Coin APIs",
+                        "Laundry APIs",
+                        "medikeeper APIs",
+                        "MNT APIs",
+                        "sms_service",
+                        "Your shop",
+                        "admin-activity-log",
+                        "employee_management",
+                        "refiller_service",
+                        "Voucher Service",
+                        "insurance",
+                        "your-locker",
+                        "Survey and Loyalty System",
+                        "Product Service",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        me.workspaces.push(apiferry_core::WorkspaceInfo {
+                            id: format!("ws{i}"),
+                            name: n.to_string(),
+                            role: apiferry_core::Role::Editor,
+                            team_id: Some(tid.clone()),
+                            private: i == 3,
+                        });
+                    }
+                }
+                if let Some(crate::team::Dialog::Team(t)) = st.team.dialog.as_mut() {
+                    t.tab = crate::team::TeamTab::Workspaces;
                 }
             }),
             Step::Set("31b-team-invite", |st| {
@@ -467,13 +507,29 @@ impl Shots {
             Step::Set("63-chat-attach", |st| {
                 clear(st);
                 chat_sample(st, "dm");
-                for (i, n) in ["Admin Base Laundry", "Auth", "External Services (Coin, Notification)", "Firebase", "IoT", "IoT URL Request", "Laundry Dashboard", "User Base Laundry"].iter().enumerate() {
-                    if let Ok(c) = serde_json::from_value(serde_json::json!({"id": format!("c{i}"), "workspace_id": "", "name": n, "rev": 1})) {
+                for (i, n) in [
+                    "Admin Base Laundry",
+                    "Auth",
+                    "External Services (Coin, Notification)",
+                    "Firebase",
+                    "IoT",
+                    "IoT URL Request",
+                    "Laundry Dashboard",
+                    "User Base Laundry",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    if let Ok(c) =
+                        serde_json::from_value(serde_json::json!({"id": format!("c{i}"), "workspace_id": "", "name": n, "rev": 1}))
+                    {
                         st.collections.push(c);
                     }
                 }
                 for (i, n) in ["Local", "Staging", "Production"].iter().enumerate() {
-                    if let Ok(e) = serde_json::from_value(serde_json::json!({"id": format!("e{i}"), "workspace_id": "", "name": n, "rev": 1})) {
+                    if let Ok(e) =
+                        serde_json::from_value(serde_json::json!({"id": format!("e{i}"), "workspace_id": "", "name": n, "rev": 1}))
+                    {
                         st.envs.push(e);
                     }
                 }

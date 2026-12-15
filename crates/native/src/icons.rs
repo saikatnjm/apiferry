@@ -66,6 +66,10 @@ const ICONS: &[(&str, &str)] = &[
         r#"<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2 19h20"/>"#,
     ),
     (
+        "building",
+        r#"<path d="M3 21h18M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M15 9h2a2 2 0 0 1 2 2v10M9 7h2M9 11h2M9 15h2"/>"#,
+    ),
+    (
         "save",
         r#"<path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M8 3v5h7V3M8 21v-6h8v6"/>"#,
     ),
@@ -880,6 +884,7 @@ mod tests {
             "folder",
             "collection",
             "laptop",
+            "building",
             "save",
             "bell",
             "search",

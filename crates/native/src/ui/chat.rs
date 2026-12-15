@@ -1336,7 +1336,11 @@ fn composer(ui: &mut Ui, st: &State, v: &mut View, title: &str, todo: &mut Vec<D
         let clip = ui::icon_button(ui, "paperclip", "Attach a file, request, collection or environment");
         let pop = egui::Popup::menu(&clip);
         #[cfg(feature = "shots")]
-        let pop = if SHOT_ATTACH.load(std::sync::atomic::Ordering::Relaxed) { pop.open(true) } else { pop };
+        let pop = if SHOT_ATTACH.load(std::sync::atomic::Ordering::Relaxed) {
+            pop.open(true)
+        } else {
+            pop
+        };
         pop.show(|ui| {
             ui.set_max_height(320.0);
             ui.set_width(300.0);

@@ -33,7 +33,7 @@ pub enum Act {
     /// The team page, on its Invite tab.
     TeamInvite(String),
     Account,
-    /// Account, at the "Connect an AI tool" panel.
+    /// Account, scrolled to its AI tools part (the bottom bar's AI chip).
     Connect,
     /// Server admin (people, password resets, server switches).
     Admin,
@@ -194,10 +194,7 @@ pub fn workspace_menu(ui: &mut Ui, st: &State) -> Option<Act> {
 
 /// The account entries of the user menu.
 pub fn account_menu(ui: &mut Ui, st: &State) -> Option<Act> {
-    let mut out = ui::menu_item(ui, "user", "Account and API tokens").then_some(Act::Account);
-    if !team::is_local(st) && ui::menu_item(ui, "user", "Connect an AI tool") {
-        out = Some(Act::Connect);
-    }
+    let mut out = ui::menu_item(ui, "user", "Account and AI tools").then_some(Act::Account);
     if team::can_admin(st) {
         let n = st.team.reset_pending;
         let label = if n > 0 {
@@ -291,6 +288,8 @@ pub(crate) fn frame(ctx: &egui::Context, key: &str, title: &str, width: f32, kee
         .backdrop_color(egui::Color32::from_black_alpha(140))
         .show(ctx, |ui| {
             ui.set_width(width);
+            let steady = egui::Id::unique(("team-dialog-steady", key));
+            ui::steady_begin(ui, steady);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(title).size(16.0).strong().color(p().text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -313,6 +312,7 @@ pub(crate) fn frame(ctx: &egui::Context, key: &str, title: &str, width: f32, kee
             if out.content_size.y > shown + 1.0 && shown < max - 1.0 {
                 ctx.request_discard("team dialog grew");
             }
+            ui::steady_end(ui, steady);
         });
     if resp.should_close() && !keep {
         close = true;

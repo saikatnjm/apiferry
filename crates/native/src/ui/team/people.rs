@@ -512,7 +512,7 @@ pub fn team(ctx: &egui::Context, st: &State, d: &mut TeamDlg, todo: &mut Vec<Job
             m.workspaces.iter().filter(|w| w.team_id.as_deref() == Some(d.id.as_str())).count()
         });
         ui.label(
-            RichText::new(format!("You are {} here", team::role_label(my).to_lowercase()))
+            RichText::new(format!("You're {} here", team::role_label(my).to_lowercase()))
                 .color(p().text_faint)
                 .small(),
         );
@@ -534,12 +534,19 @@ pub fn team(ctx: &egui::Context, st: &State, d: &mut TeamDlg, todo: &mut Vec<Job
             d.tab = tabs[sel].0;
         }
         ui.add_space(10.0);
-        match d.tab {
-            TeamTab::Members => members(ui, st, d, my, todo),
-            TeamTab::Invite => invite(ui, st, d, my, todo),
-            TeamTab::Workspaces => workspaces(ui, st, d, my, todo),
-            TeamTab::Settings => settings(ui, st, d, my, todo),
-        }
+        // one height for every tab, so the window doesn't jump as you switch
+        let h = (ui.ctx().content_rect().height() * 0.75 - 130.0).clamp(220.0, 350.0);
+        egui::ScrollArea::vertical()
+            .id_salt(("team-tab", sel))
+            .min_scrolled_height(h)
+            .max_height(h)
+            .auto_shrink([false, false])
+            .show(ui, |ui| match d.tab {
+                TeamTab::Members => members(ui, st, d, my, todo),
+                TeamTab::Invite => invite(ui, st, d, my, todo),
+                TeamTab::Workspaces => workspaces(ui, st, d, my, todo),
+                TeamTab::Settings => settings(ui, st, d, my, todo),
+            });
     })
 }
 
@@ -739,7 +746,7 @@ fn members(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Jo
     }
 }
 
-fn workspaces(ui: &mut Ui, st: &State, d: &TeamDlg, my: Role, todo: &mut Vec<Job>) {
+fn workspaces(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
     let list: Vec<_> = st
         .me
         .as_ref()
@@ -751,39 +758,72 @@ fn workspaces(ui: &mut Ui, st: &State, d: &TeamDlg, my: Role, todo: &mut Vec<Job
                 .collect()
         })
         .unwrap_or_default();
-    for w in list {
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-            ui::icon_at(ui, if w.private { "lock" } else { "users" }, r, p().text_weak);
-            ui.label(RichText::new(&w.name).color(p().text));
-            ui.label(
-                RichText::new(if w.private {
-                    "Private: only the people added to it"
-                } else {
-                    "Everyone in the team"
-                })
-                .color(p().text_faint)
-                .small(),
+    ui.horizontal(|ui| {
+        if list.len() > 6 {
+            ui.add(
+                egui::TextEdit::singleline(&mut d.ws_search)
+                    .hint_text("Find a workspace")
+                    .desired_width(240.0),
             );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui::button(ui, "Settings").clicked() {
+        }
+        if my.can_edit() && ui::link(ui, "+ New workspace").clicked() {
+            let id = d.id.clone();
+            todo.push(Box::new(move |st| super::run(st, Act::NewWorkspace(Some(id)))));
+        }
+    });
+    ui.add_space(4.0);
+    let q = d.ws_search.trim().to_lowercase();
+    let mut shown = 0;
+    for w in list.iter().filter(|w| q.is_empty() || w.name.to_lowercase().contains(&q)) {
+        shown += 1;
+        let current = st.workspace_id.as_deref() == Some(w.id.as_str());
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+        let hot = ui.rect_contains_pointer(rect);
+        if hot {
+            ui.painter().rect_filled(rect, crate::theme::RADIUS_SM, p().raised);
+        }
+        if resp.double_clicked() && !current {
+            let id = w.id.clone();
+            todo.push(Box::new(move |st| st.switch_workspace(id)));
+        }
+        let mut row = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink2(egui::vec2(8.0, 0.0)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        let (r, _) = row.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+        ui::icon_at(&row, if w.private { "lock" } else { "users" }, r, p().text_faint);
+        row.label(RichText::new(&w.name).color(p().text));
+        if current {
+            row.label(RichText::new("open now").color(p().accent).small());
+        } else {
+            row.label(
+                RichText::new(if w.private { "private" } else { "everyone" })
+                    .color(p().text_faint)
+                    .small(),
+            );
+        }
+        if hot {
+            row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui::icon_button(ui, "settings", "Workspace settings").clicked() {
                     let id = w.id.clone();
                     todo.push(Box::new(move |st| super::run(st, Act::WorkspaceSettings(id))));
                 }
-                if st.workspace_id.as_deref() != Some(w.id.as_str()) && ui::button(ui, "Open").clicked() {
+                if !current && ui::link(ui, "Open").clicked() {
                     let id = w.id.clone();
                     todo.push(Box::new(move |st| st.switch_workspace(id)));
                 }
             });
-        });
-    }
-    ui.horizontal(|ui| {
-        if my.can_edit() && ui::button(ui, "New workspace").clicked() {
-            let id = d.id.clone();
-            todo.push(Box::new(move |st| super::run(st, Act::NewWorkspace(Some(id)))));
         }
-        hint(ui, "Your own workspace joins a team from its Workspace settings, Move.");
-    });
+    }
+    if shown == 0 && !list.is_empty() {
+        hint(ui, "No workspace matches that search.");
+    }
+    ui.add_space(6.0);
+    hint(
+        ui,
+        "Double-click a workspace to open it. Your own workspace joins a team from its Workspace settings, Move.",
+    );
 }
 
 fn settings(ui: &mut Ui, st: &State, d: &mut TeamDlg, my: Role, todo: &mut Vec<Job>) {
