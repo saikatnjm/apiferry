@@ -786,6 +786,7 @@ fn StatusBar() -> impl IntoView {
             <button class="link small" title="Your secrets, kept in this browser (pm.vault)" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Vault)))>"Vault"</button>
             <button class="link small" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Shortcuts)))>"Shortcuts"</button>
             <button class="icon-btn layout-btn" title="Layout" on:click=ev_fn(leptos::ev::click, move |ev: leptos::ev::MouseEvent| layout_menu(ev.client_x() as f64, ev.client_y() as f64))>{icon("layout")}</button>
+            <a class="coffee star" href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">"★ Star on GitHub"</a>
             <a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a>
         </footer>
     }

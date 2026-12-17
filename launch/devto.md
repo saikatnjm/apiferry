@@ -1,6 +1,6 @@
 # dev.to: practical how-to
 
-Not published. Post one day after Hashnode.
+Ready to post (checked 2026-12-17: Hashnode link already filled in, all links and installers return 200). Not published yet.
 
 ## Steps
 

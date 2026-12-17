@@ -340,7 +340,7 @@ fn under_the_hood(ui: &mut Ui, mem_mb: Option<u64>, started_s: Option<f32>, clos
             "https://github.com/saikatnjm/apiferry/blob/main/docs/native-ui.md",
         );
         ui.label(RichText::new("·").color(p().text_faint));
-        ui.hyperlink_to("Buy me a coffee", "https://buymeacoffee.com/njmsaikat");
+        ui::support_links(ui);
     });
     ui.add_space(10.0);
     ui::right_row(ui, |ui| {

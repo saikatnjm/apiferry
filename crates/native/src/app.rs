@@ -374,6 +374,7 @@ impl eframe::App for App {
         theme::sync(ui.ctx(), self.st.settings.theme);
         self.frame(ui);
         hand_over_clickable(ui.ctx());
+        open_links(ui.ctx());
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
@@ -392,6 +393,26 @@ impl eframe::App for App {
         self.st.save_history();
         self.st.net.stop_live();
         crate::local::remove_scratch();
+    }
+}
+
+/// Links (hyperlinks, `open_url`) open in the system browser. eframe's own opener sits behind its
+/// `links` feature, which pulls in the `webbrowser` crate; the app already has a small opener, so
+/// it handles them here and that feature stays off. Without this, every link did nothing.
+fn open_links(ctx: &egui::Context) {
+    let urls: Vec<String> = ctx.output_mut(|o| {
+        let mut urls = Vec::new();
+        o.commands.retain(|c| match c {
+            egui::OutputCommand::OpenUrl(u) => {
+                urls.push(u.url.clone());
+                false
+            }
+            _ => true,
+        });
+        urls
+    });
+    for url in urls {
+        crate::oauth::open_in_browser(&url);
     }
 }
 

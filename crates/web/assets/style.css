@@ -295,6 +295,7 @@ iframe.preview { flex: 1; border: 1px solid var(--border); background: #fff; bor
 .sync.on { color: var(--ok); } .sync.off { color: var(--warn); }
 .coffee { color: var(--muted); text-decoration: none; }
 .coffee:hover { color: var(--text); }
+.star { color: var(--warn); }
 
 /* ---------- modals ---------- */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 100; display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; }

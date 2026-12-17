@@ -529,8 +529,11 @@ fn account(ui: &mut Ui, st: &State, acts: &mut Vec<Act>) {
         if let Some(a) = ui::team::account_menu(ui, st) {
             acts.push(Act::Team(a));
         }
-        if ui::menu_item(ui, "external-link", "Buy me a coffee") {
-            ui.ctx().open_url(egui::OpenUrl::new_tab("https://buymeacoffee.com/njmsaikat"));
+        if ui::menu_item_tint(ui, "star", "Star on GitHub", p().warn) {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(ui::STAR_URL));
+        }
+        if ui::menu_item(ui, "coffee", "Buy me a coffee") {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(ui::COFFEE_URL));
         }
         // a globe for moving to a server, not an X that reads as "close this menu"
         let (icon, text) = if st.servers.active == LOCAL || st.conn == Conn::Scratch {

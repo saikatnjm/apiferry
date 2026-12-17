@@ -1,6 +1,6 @@
 # Medium: technical article
 
-Not published. Post it a day or two after Hashnode.
+Ready to post (checked 2026-12-17: Hashnode link filled in, all links return 200). Not published yet.
 
 ## Fields
 
@@ -88,12 +88,13 @@ A note of humility. My own history shows that idle memory moves for reasons that
 | 0.2.10 (chat with files and snippets) | 18.36 MB | 58 MB |
 | 0.2.11 | 17.90 MB | 80 MB |
 | 0.2.12 | 18.18 MB | 79 MB |
+| 0.2.13 | 18.26 MB | 77 MB |
 
-The 0.2.10 figure of 58 MB was a median of 3 on one day, and I measured 0.2.10 again at 80 MB in the same hour as 0.2.11. The 0.2.11 release also measured 79 MB in the same hour as 0.2.12. PSS depends on what else the PC is doing. So I treat "about 79 MB" as the honest number and I do not claim 58. If you benchmark it, run it a few times, on a quiet machine.
+The 0.2.10 figure of 58 MB was a median of 3 on one day, and I measured 0.2.10 again at 80 MB in the same hour as 0.2.11. The 0.2.11 release also measured 79 MB in the same hour as 0.2.12, and 0.2.13 measured 77 MB next to a 0.2.12 control that measured 77 MB too. PSS depends on what else the PC is doing. So I treat "about 79 MB" as the honest number and I do not claim 58. If you benchmark it, run it a few times, on a quiet machine.
 
 ## The web app and the server
 
-The server is also one Rust binary: 12 ms to start, 9.2 MB idle, 36 MB with a 5,000-request workspace, and 13 MB on disk including the web app. The web UI is Rust compiled to WebAssembly (Leptos) and is 585 KB with Brotli, as the server sends it. CI fails any pull request that takes it over 600 KB, so every new feature has to pay for itself. That rule has already forced a few small refactors, like boxing event handlers to one shared type so the UI library's event code is built once per event kind instead of once per handler.
+The server is also one Rust binary: 12 ms to start, 9.2 MB idle, 36 MB with a 5,000-request workspace, and 13 MB on disk including the web app. The web UI is Rust compiled to WebAssembly (Leptos) and is 599 KB with Brotli in 0.2.13, as the server sends it. CI fails any pull request that takes it over 600 KB, so every new feature has to pay for itself. That rule has already forced a few small refactors, like boxing event handlers to one shared type so the UI library's event code is built once per event kind instead of once per handler.
 
 A save reaches a teammate's screen in 2.3 ms (median) over WebSocket.
 

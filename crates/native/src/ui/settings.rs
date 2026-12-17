@@ -664,9 +664,7 @@ fn about(ui: &mut Ui) -> Option<Act> {
         if ui::button(ui, "Under the hood").clicked() {
             act = Some(Act::UnderTheHood);
         }
-        ui.hyperlink_to("Source code", "https://github.com/saikatnjm/apiferry");
-        ui.label(RichText::new("·").color(p().text_faint));
-        ui.hyperlink_to("Buy me a coffee", "https://buymeacoffee.com/njmsaikat");
+        ui::support_links(ui);
     });
     act
 }

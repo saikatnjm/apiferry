@@ -244,6 +244,11 @@ pub fn right_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// A menu entry with a leading icon. Returns true when clicked (the menu closes itself).
 pub fn menu_item(ui: &mut Ui, icon: &str, text: &str) -> bool {
+    menu_item_tint(ui, icon, text, p().text_weak)
+}
+
+/// [`menu_item`] with the icon in its own colour (the gold star of "Star on GitHub").
+pub fn menu_item_tint(ui: &mut Ui, icon: &str, text: &str, tint: Color32) -> bool {
     // As wide as the words need (icon + text + padding), or the widest item so far, so the
     // highlight lines up. Not `available_width()`: in a menu that is the largest width a menu may
     // have, so every item claimed it and menus came out far too wide.
@@ -258,7 +263,7 @@ pub fn menu_item(ui: &mut Ui, icon: &str, text: &str) -> bool {
             ui.painter(),
             icon,
             Rect::from_center_size(egui::pos2(rect.min.x + 14.0, rect.center().y), Vec2::splat(14.0)),
-            p().text_weak,
+            tint,
             1.3,
         );
     }
@@ -443,4 +448,15 @@ pub fn copy_button(
         button(ui, label)
     };
     copy_clicked(ui, id, &r, text)
+}
+
+/// The project's links, star first: GitHub stars help people find Apiferry, coffee is a thank-you.
+pub const STAR_URL: &str = "https://github.com/saikatnjm/apiferry";
+pub const COFFEE_URL: &str = "https://buymeacoffee.com/njmsaikat";
+
+/// "Star on GitHub · Buy me a coffee" (the star in gold) as links, for the About and Settings rows.
+pub fn support_links(ui: &mut Ui) {
+    ui.hyperlink_to(RichText::new("Star on GitHub").color(p().warn), STAR_URL);
+    ui.label(RichText::new("·").color(p().text_faint));
+    ui.hyperlink_to("Buy me a coffee", COFFEE_URL);
 }

@@ -1409,6 +1409,7 @@ fn SettingsDialog() -> impl IntoView {
             <div class="sub-label">"ACCOUNT"</div>
             <p class="muted"><button class="link" on:click=ev_fn(leptos::ev::click, move |_| s.modal.set(Some(Modal::Account)))>"Change your name or password"</button></p>
             <p class="muted small">{format!("Apiferry {} · ", env!("CARGO_PKG_VERSION"))}
+                <a class="star" href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">"★ Star on GitHub"</a>" · "
                 <a href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener">"☕ Buy me a coffee"</a></p>
         </div>
     }
