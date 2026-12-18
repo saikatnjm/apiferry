@@ -664,3 +664,21 @@ html, body { overflow-x: clip; }
 .mk .m { color: var(--ok); } .mk em { font-style: normal; color: var(--ok); }
 .more { margin-top: 10px; }
 .more summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+
+/* ---------- real app screenshots: the hero shot and the tour (no JS: radio tabs) ---------- */
+.shot-sec { padding-top: 28px; }
+.shot { position: relative; max-width: 1080px; margin: 0 auto; padding: 0; overflow: hidden; box-shadow: 0 40px 120px -40px rgba(34,211,238,.45), 0 0 0 1px rgba(34,211,238,.08); }
+.shot img, .tour img { display: block; width: 100%; height: auto; }
+.tour { max-width: 1080px; margin: 0 auto; padding: 0; overflow: hidden; }
+.tour > input { position: absolute; opacity: 0; pointer-events: none; }
+.tour .tabs { gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.tour .tabs label { padding: 9px 12px; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.tour .tabs label:hover { color: var(--text); }
+.tour .pane { display: none; margin: 0; }
+.tour .pane figcaption { padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+#t-scripts:checked ~ .p-scripts, #t-runner:checked ~ .p-runner, #t-env:checked ~ .p-env { display: block; }
+#t-scripts:checked ~ .tabs [for=t-scripts], #t-runner:checked ~ .tabs [for=t-runner], #t-env:checked ~ .tabs [for=t-env] { color: var(--text); border-bottom-color: var(--c1); }
+.tour > input:focus-visible + input, .tour > input:focus-visible ~ .tabs { outline: none; }
+#t-scripts:focus-visible ~ .tabs [for=t-scripts], #t-runner:focus-visible ~ .tabs [for=t-runner], #t-env:focus-visible ~ .tabs [for=t-env] { outline: 2px solid var(--c1); outline-offset: -2px; }
+.tour .tabs > label { margin: 0; }
+.shot a, .tour .pane a { display: block; cursor: zoom-in; }
