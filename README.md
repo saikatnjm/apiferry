@@ -6,6 +6,10 @@ and share every collection with your whole team.
 
 [Website](https://saikatnjm.github.io/apiferry/) · [Docs](docs/README.md) · MIT licence
 
+![Apiferry's main window: collections on the left, request tabs, a GET request with its JSON response, and the console below](site/assets/shots/main.webp)
+
+<sub>The real app, version 0.2.14 on Linux, with the demo collection from <code>examples/</code>.</sub>
+
 ## Why people switch
 
 - **Light.** The desktop app is one 18 MB program drawn natively in Rust: no Electron, no browser inside.
