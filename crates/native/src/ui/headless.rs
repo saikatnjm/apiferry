@@ -1455,7 +1455,9 @@ fn long_response_body_fills_the_pane() {
             child.set_clip_rect(pane);
             ui::response::show(&mut child, &mut st, key);
         });
-        out = Some(o);
+        if let Some(prev) = out.replace(o) {
+            prev.drop_without_applying_deltas();
+        }
     }
     let out = out.unwrap();
     let lowest = flat_shapes(&out)
@@ -1465,6 +1467,7 @@ fn long_response_body_fills_the_pane() {
             _ => None,
         })
         .fold(0.0f32, f32::max);
+    out.drop_without_applying_deltas();
     assert!(
         pane.max.y - lowest < 40.0,
         "empty strip of {} px under the body",
