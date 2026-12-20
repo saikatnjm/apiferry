@@ -288,10 +288,19 @@ fn deref(spec: &Value, v: &Value, depth: u8) -> Value {
     }
 }
 
-/// Build an example value from a JSON schema (depth-limited to survive recursive schemas).
+/// Build an example request body from a JSON schema (depth-limited to survive recursive
+/// schemas). Fields marked `readOnly` (ids, timestamps the server sets) are left out: a client
+/// does not send them.
 pub fn example_for(spec: &Value, schema: &Value, depth: u8) -> Value {
     let mut budget = 2000u32;
     example_inner(spec, schema, depth, &mut budget)
+}
+
+/// A property the server sets and a client never sends: `readOnly` on the property itself
+/// (also next to a `$ref` in OpenAPI 3.1) or on the schema it points to.
+fn read_only(spec: &Value, prop: &Value) -> bool {
+    let yes = |v: &Value| v.get("readOnly").and_then(|r| r.as_bool()) == Some(true);
+    yes(prop) || (prop.get("$ref").is_some() && yes(&deref(spec, prop, 0)))
 }
 
 /// `budget` caps the total number of schema nodes visited, so recursive schemas with
@@ -323,7 +332,7 @@ fn example_inner(spec: &Value, schema: &Value, depth: u8, budget: &mut u32) -> V
             }
             // sibling `properties` next to allOf
             if let Some(props) = schema.get("properties").and_then(|p| p.as_object()) {
-                for (k, v) in props {
+                for (k, v) in props.iter().filter(|(_, v)| !read_only(spec, v)) {
                     merged.insert(k.clone(), example_inner(spec, v, depth + 1, budget));
                 }
             }
@@ -355,7 +364,7 @@ fn example_inner(spec: &Value, schema: &Value, depth: u8, budget: &mut u32) -> V
         "object" => {
             let mut o = serde_json::Map::new();
             if let Some(props) = schema.get("properties").and_then(|p| p.as_object()) {
-                for (k, v) in props {
+                for (k, v) in props.iter().filter(|(_, v)| !read_only(spec, v)) {
                     o.insert(k.clone(), example_inner(spec, v, depth + 1, budget));
                 }
             }
@@ -378,6 +387,25 @@ fn example_inner(spec: &Value, schema: &Value, depth: u8, budget: &mut u32) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_examples_leave_out_read_only_fields() {
+        let spec = json!({ "definitions": {
+            "Stamp": { "type": "string", "format": "date-time", "readOnly": true },
+            "Order": { "type": "object", "properties": {
+                "id": { "type": "integer", "readOnly": true },
+                "copies": { "type": "integer", "example": 2 },
+                "created_at": { "$ref": "#/definitions/Stamp" },
+                "updated_at": { "$ref": "#/definitions/Stamp", "readOnly": true },
+                "machine": { "type": "object", "properties": { "id": { "type": "integer", "readOnly": true }, "name": { "type": "string" } } }
+            } },
+            "Wrapped": { "allOf": [{ "$ref": "#/definitions/Order" }], "properties": { "note": { "type": "string" }, "trnx_id": { "type": "string", "readOnly": true } } }
+        } });
+        let order = example_for(&spec, &json!({ "$ref": "#/definitions/Order" }), 0);
+        assert_eq!(order, json!({ "copies": 2, "machine": { "name": "string" } }));
+        let wrapped = example_for(&spec, &json!({ "$ref": "#/definitions/Wrapped" }), 0);
+        assert_eq!(wrapped, json!({ "copies": 2, "machine": { "name": "string" }, "note": "string" }));
+    }
 
     #[test]
     fn imports_openapi3() {
