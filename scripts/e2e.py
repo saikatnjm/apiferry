@@ -1263,6 +1263,27 @@ try:
     check("...which teammates see", any(n["body"] == "Deployed v2 of /login" and n.get("item_label") == "GET Ping" for n in feed["notices"]), str(feed)[:300])
     st, r = rpc(5, "tools/call", {"name": "send_request", "arguments": {"method": "GET", "url": BASE + "/api/info"}})
     check("MCP send_request", st == 200 and "Apiferry" in json.dumps(r), str(r)[:200])
+    tool = lambda i, name, args: rpc(i, "tools/call", {"name": name, "arguments": args})[1]["result"]
+    out = lambda res: json.loads(res["content"][0]["text"])
+    save = 'pm.environment.set("TOKEN", pm.response.json().access);'
+    col = out(tool(20, "create_collection", {"workspace_id": W, "name": "MCP scripts", "test_script": save}))
+    check("MCP create_collection keeps its script", col.get("test_script") == save, col)
+    col = out(tool(21, "update_collection", {"collection_id": col["id"], "pre_request_script": "pm.variables.set('a', 1);"}))
+    check("...update_collection changes a script and keeps the other", col.get("pre_request_script") == "pm.variables.set('a', 1);" and col.get("test_script") == save, col)
+    fo = out(tool(22, "create_folder", {"collection_id": col["id"], "name": "F", "test_script": "pm.test('ok', () => {});"}))
+    check("MCP create_folder keeps its script", fo["data"].get("test_script") == "pm.test('ok', () => {});", fo)
+    rq = out(tool(23, "create_request", {"collection_id": col["id"], "parent_id": fo["id"], "name": "Login", "method": "POST", "url": "{{AWS}}/login/",
+                                         "test_script": save, "captures": [{"var": "TOKEN", "from": "body.access"}]}))
+    it = out(tool(24, "get_item", {"id": rq["id"]}))["data"]
+    check("MCP create_request keeps its test script and captures", it.get("test_script") == save and it.get("captures") == [{"var": "TOKEN", "from": "body.access", "enabled": True}], it)
+    out(tool(25, "update_request", {"id": rq["id"], "pre_request_script": "1;", "captures": []}))
+    it = out(tool(26, "get_item", {"id": rq["id"]}))["data"]
+    check("...update_request changes them and leaves the rest", it.get("pre_request_script") == "1;" and it.get("captures", []) == [] and it.get("test_script") == save, it)
+    res = tool(27, "delete_item", {"id": col["id"]})
+    check("MCP delete_item on a collection id points to delete_collection", res.get("isError") and "delete_collection" in res["content"][0]["text"], res)
+    res = tool(28, "delete_collection", {"collection_id": col["id"]})
+    cols = out(tool(29, "list_collections", {"workspace_id": W}))["collections"]
+    check("MCP delete_collection removes it", not res.get("isError") and all(c["id"] != col["id"] for c in cols), (res, cols))
     st, r = rpc(6, "tools/list", tok=None)
     check("MCP without a token (401)", st == 401, st)
     st, r = call("POST", "/api/auth/login", {"email": "dee@test.local", "password": temp_d})

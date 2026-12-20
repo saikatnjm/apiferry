@@ -171,6 +171,16 @@ fn tools() -> Value {
     let kv = json!({ "description": "Either an object {\"Name\": \"value\"} or an array of {key, value, enabled?, description?}" });
     let auth = json!({ "type": "object", "description": "Auth, e.g. {\"type\":\"inherit\"} (default), {\"type\":\"none\"}, {\"type\":\"bearer\",\"token\":\"{{token}}\"}, {\"type\":\"basic\",\"username\":\"u\",\"password\":\"p\"}, {\"type\":\"apikey\",\"key\":\"X-API-Key\",\"value\":\"{{key}}\",\"in\":\"header\"|\"query\"}" });
     let body = json!({ "type": "object", "description": "Body: {\"mode\":\"raw\",\"lang\":\"json\"|\"text\"|\"xml\",\"text\":\"...\"}, {\"mode\":\"urlencoded\",\"fields\":[{key,value}]}, {\"mode\":\"formdata\",\"fields\":[{key,value}]}, {\"mode\":\"graphql\",\"query\":\"...\",\"variables\":\"{}\"} or {\"mode\":\"none\"}" });
+    let scripts = json!({
+        "pre_request_script": { "type": "string", "description": "JavaScript run before sending (pm.* API, like Postman's Pre-request Script)" },
+        "test_script": { "type": "string", "description": "JavaScript run after the response (pm.* API, like Postman's Tests), e.g. pm.environment.set(\"TOKEN\", pm.response.json().access);" },
+    });
+    let with_scripts = |mut v: Value| {
+        for (k, x) in scripts.as_object().into_iter().flatten() {
+            v[k] = x.clone();
+        }
+        v
+    };
     let request_props = json!({
         "name": { "type": "string" },
         "method": { "type": "string", "description": "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS" },
@@ -178,7 +188,9 @@ fn tools() -> Value {
         "headers": kv, "params": kv, "auth": auth, "body": body,
         "body_json": { "description": "Shortcut: any JSON value, sent as a raw JSON body (sets Content-Type)" },
         "description": { "type": "string", "description": "Markdown documentation for this request" },
+        "captures": { "type": "array", "description": "Save values from the response into the selected environment after each send, without a script: [{\"var\":\"TOKEN\",\"from\":\"body.access\"}]. from: body.path.to[0].value, header.X-Name, status or body" },
     });
+    let request_props = with_scripts(request_props);
     let mut create_req = request_props.clone();
     create_req["collection_id"] = json!({ "type": "string" });
     create_req["parent_id"] = json!({ "type": "string", "description": "Folder id; omit for the collection root" });
@@ -189,13 +201,14 @@ fn tools() -> Value {
         { "name": "list_collections", "description": "List collections and environments in a workspace.", "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" } }, "required": ["workspace_id"] } },
         { "name": "get_collection", "description": "A collection as a tree of folders and requests (ids, methods, URLs), plus its variables and auth.", "inputSchema": { "type": "object", "properties": { "collection_id": { "type": "string" } }, "required": ["collection_id"] } },
         { "name": "get_item", "description": "Full details of one request or folder: method, URL, params, headers, auth, body, description.", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } },
-        { "name": "create_collection", "description": "Create a collection.", "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" }, "variables": kv, "auth": auth }, "required": ["workspace_id", "name"] } },
-        { "name": "update_collection", "description": "Change a collection's name, description (Markdown docs), variables or auth.", "inputSchema": { "type": "object", "properties": { "collection_id": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" }, "variables": kv, "auth": auth }, "required": ["collection_id"] } },
-        { "name": "create_folder", "description": "Create a folder in a collection (optionally inside another folder).", "inputSchema": { "type": "object", "properties": { "collection_id": { "type": "string" }, "parent_id": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" }, "auth": auth }, "required": ["collection_id", "name"] } },
+        { "name": "create_collection", "description": "Create a collection. Scripts set here run for every request in it.", "inputSchema": { "type": "object", "properties": with_scripts(json!({ "workspace_id": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" }, "variables": kv, "auth": auth })), "required": ["workspace_id", "name"] } },
+        { "name": "update_collection", "description": "Change a collection's name, description (Markdown docs), variables, auth or scripts (they run for every request in it).", "inputSchema": { "type": "object", "properties": with_scripts(json!({ "collection_id": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" }, "variables": kv, "auth": auth })), "required": ["collection_id"] } },
+        { "name": "delete_collection", "description": "Delete a collection with all its folders and requests. Teammates see it go at once; it can be restored from Trash in the app.", "inputSchema": { "type": "object", "properties": { "collection_id": { "type": "string" } }, "required": ["collection_id"] } },
+        { "name": "create_folder", "description": "Create a folder in a collection (optionally inside another folder). Scripts set here run for every request in it.", "inputSchema": { "type": "object", "properties": with_scripts(json!({ "collection_id": { "type": "string" }, "parent_id": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" }, "auth": auth })), "required": ["collection_id", "name"] } },
         { "name": "create_request", "description": "Create a request in a collection or folder.", "inputSchema": { "type": "object", "properties": create_req, "required": ["collection_id", "name", "url"] } },
-        { "name": "update_request", "description": "Change fields of a request (only the fields you pass), or rename a folder / change its description with name / description.", "inputSchema": { "type": "object", "properties": update_req, "required": ["id"] } },
+        { "name": "update_request", "description": "Change fields of a request (only the fields you pass), or a folder's name, description, auth or scripts.", "inputSchema": { "type": "object", "properties": update_req, "required": ["id"] } },
         { "name": "move_item", "description": "Move a request or folder into another folder of the same collection, or to the collection root (parent_id null).", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "parent_id": { "type": ["string", "null"] } }, "required": ["id"] } },
-        { "name": "delete_item", "description": "Delete a request, or a folder with everything in it.", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } },
+        { "name": "delete_item", "description": "Delete a request, or a folder with everything in it (for a whole collection use delete_collection).", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } },
         { "name": "import", "description": "Import into a workspace from a link (OpenAPI / Swagger spec URL, Swagger UI or ReDoc docs page, Postman collection link) or from pasted text (OpenAPI 3 / Swagger 2 JSON or YAML, Postman v2.x, Insomnia, Hoppscotch, HAR, cURL). Creates collections with folders.", "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "url": { "type": "string" }, "text": { "type": "string" } }, "required": ["workspace_id"] } },
         { "name": "export_collection", "description": "Export a collection as Postman Collection v2.1 JSON.", "inputSchema": { "type": "object", "properties": { "collection_id": { "type": "string" } }, "required": ["collection_id"] } },
         { "name": "list_environments", "description": "List environments of a workspace with their variables.", "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" } }, "required": ["workspace_id"] } },
@@ -268,6 +281,32 @@ fn apply_request(r: &mut RequestData, a: &Value) -> Result<(), String> {
     if let Some(d) = a.get("description").and_then(|v| v.as_str()) {
         r.description = d.to_string();
     }
+    if let Some(x) = a.get("pre_request_script").and_then(|v| v.as_str()) {
+        r.pre_request_script = x.to_string();
+    }
+    if let Some(x) = a.get("test_script").and_then(|v| v.as_str()) {
+        r.test_script = x.to_string();
+    }
+    if let Some(c) = a.get("captures") {
+        r.captures = serde_json::from_value(c.clone()).map_err(|e| format!("Invalid captures (expected [{{var, from}}]): {e}"))?;
+    }
+    Ok(())
+}
+
+/// Folder fields from tool arguments: description, auth and scripts.
+fn apply_folder(f: &mut FolderData, a: &Value) -> Result<(), String> {
+    if let Some(d) = a.get("description").and_then(|v| v.as_str()) {
+        f.description = d.into();
+    }
+    if let Some(au) = a.get("auth") {
+        f.auth = serde_json::from_value(au.clone()).map_err(|e| format!("Invalid auth: {e}"))?;
+    }
+    if let Some(x) = a.get("pre_request_script").and_then(|v| v.as_str()) {
+        f.pre_request_script = x.into();
+    }
+    if let Some(x) = a.get("test_script").and_then(|v| v.as_str()) {
+        f.test_script = x.into();
+    }
     Ok(())
 }
 
@@ -336,10 +375,12 @@ async fn call(st: &Arc<AppState>, user: &User, name: &str, a: Value) -> Result<V
         }
         "create_collection" => {
             let col = val(api::create_collection(sx(), ux(), Path(s(&a, "workspace_id")?.into()), body(json!({ "name": s(&a, "name")? }))?).await)?;
-            if a.get("description").is_some() || a.get("variables").is_some() || a.get("auth").is_some() {
+            if ["description", "variables", "auth", "pre_request_script", "test_script"].iter().any(|k| a.get(k).is_some()) {
                 let mut upd = json!({ "base_rev": col.get("rev") });
-                if let Some(d) = a.get("description") {
-                    upd["description"] = d.clone();
+                for k in ["description", "pre_request_script", "test_script"] {
+                    if let Some(v) = a.get(k) {
+                        upd[k] = v.clone();
+                    }
                 }
                 if let Some(v) = a.get("variables") {
                     upd["variables"] = serde_json::to_value(kvs(v)?).unwrap_or_default();
@@ -354,7 +395,7 @@ async fn call(st: &Arc<AppState>, user: &User, name: &str, a: Value) -> Result<V
         }
         "update_collection" => {
             let mut upd = json!({ "force": true });
-            for k in ["name", "description", "auth"] {
+            for k in ["name", "description", "auth", "pre_request_script", "test_script"] {
                 if let Some(v) = a.get(k) {
                     upd[k] = v.clone();
                 }
@@ -366,12 +407,7 @@ async fn call(st: &Arc<AppState>, user: &User, name: &str, a: Value) -> Result<V
         }
         "create_folder" => {
             let mut f = FolderData::default();
-            if let Some(d) = a.get("description").and_then(|v| v.as_str()) {
-                f.description = d.into();
-            }
-            if let Some(au) = a.get("auth") {
-                f.auth = serde_json::from_value(au.clone()).map_err(|e| format!("Invalid auth: {e}"))?;
-            }
+            apply_folder(&mut f, &a)?;
             let b = json!({ "parent_id": a.get("parent_id"), "name": s(&a, "name")?, "data": ItemData::Folder(f) });
             val(api::create_item(sx(), ux(), Path(s(&a, "collection_id")?.into()), body(b)?).await)
         }
@@ -389,12 +425,7 @@ async fn call(st: &Arc<AppState>, user: &User, name: &str, a: Value) -> Result<V
                     ItemData::Request(r)
                 }
                 ItemData::Folder(mut f) => {
-                    if let Some(d) = a.get("description").and_then(|v| v.as_str()) {
-                        f.description = d.into();
-                    }
-                    if let Some(au) = a.get("auth") {
-                        f.auth = serde_json::from_value(au.clone()).map_err(|e| format!("Invalid auth: {e}"))?;
-                    }
+                    apply_folder(&mut f, &a)?;
                     ItemData::Folder(f)
                 }
             };
@@ -409,7 +440,14 @@ async fn call(st: &Arc<AppState>, user: &User, name: &str, a: Value) -> Result<V
             let b = json!({ "parent_id": a.get("parent_id").cloned().unwrap_or(Value::Null), "base_rev": it.rev });
             val(api::update_item(sx(), ux(), Path(it.id), body(b)?).await)
         }
-        "delete_item" => val(api::delete_item(sx(), ux(), Path(s(&a, "id")?.into())).await),
+        "delete_item" => {
+            let id = s(&a, "id")?;
+            if crate::db::get_item(&st.conn(), id).ok().flatten().is_none() && crate::db::get_collection(&st.conn(), id).ok().flatten().is_some() {
+                return Err("That id is a collection: use delete_collection.".into());
+            }
+            val(api::delete_item(sx(), ux(), Path(id.into())).await)
+        }
+        "delete_collection" => val(api::delete_collection(sx(), ux(), Path(s(&a, "collection_id")?.into())).await),
         "import" => {
             let tid = s(&a, "workspace_id")?.to_string();
             if let Some(u) = a.get("url").and_then(|v| v.as_str()).filter(|v| !v.is_empty()) {

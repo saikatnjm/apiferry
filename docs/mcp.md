@@ -78,7 +78,7 @@ MCP has no open connection, so "active" means the tool made a call in the last 5
 | Tool | Does |
 |---|---|
 | `list_workspaces`, `list_collections`, `get_collection`, `get_item` | Read your workspaces and request trees |
-| `create_collection`, `update_collection`, `create_folder`, `create_request`, `update_request`, `move_item`, `delete_item` | Organise and edit (needs Editor role) |
+| `create_collection`, `update_collection`, `create_folder`, `create_request`, `update_request`, `move_item`, `delete_item`, `delete_collection` | Organise and edit (needs Editor role). Requests, folders and collections take pre-request and test scripts (`pm.*`); requests also take captures, e.g. save `body.access` to `TOKEN` after each send. A deleted collection can be restored from Trash. |
 | `import` | Import from a link (any API docs page) or pasted text: OpenAPI, Swagger, Postman, Insomnia, Hoppscotch, HAR, cURL |
 | `export_collection` | Postman v2.1 JSON |
 | `list_environments`, `create_environment`, `set_environment_variables` | Environments |
@@ -89,5 +89,6 @@ Example prompts:
 
 - "Import https://petstore3.swagger.io into a new collection and write a description for every request."
 - "Log in with the Auth/Login request and store the token in the Dev environment."
+- "Add an Auth collection whose login saves the token to TOKEN, and make every collection use Bearer {{TOKEN}}."
 - "Send every GET request in Orders and tell me which ones fail."
 - "Add the new refresh_token field to the Login request's docs and tell the team what changed."
