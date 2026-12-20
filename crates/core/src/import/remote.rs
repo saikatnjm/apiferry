@@ -93,6 +93,7 @@ pub async fn import_url(url: &str, insecure: bool) -> Result<RemoteImport, Strin
     // 2. A docs page: look for spec / config links in the page and its initializer scripts.
     let mut candidates: Vec<Url> = vec![];
     let mut scripts: Vec<Url> = vec![];
+    candidates.extend(drf_yasg_spec(&body, &start));
     scan_page(&body, &start, &mut candidates, &mut scripts);
     for s in scripts.into_iter().take(3) {
         if let Ok(js) = f.get(&s).await {
@@ -248,6 +249,18 @@ fn scan_page(text: &str, base: &Url, candidates: &mut Vec<Url>, scripts: &mut Ve
     }
 }
 
+/// Django's drf-yasg builds its spec link in script (`currentPath + '?format=openapi'`), so the
+/// page has no link to find: its Swagger UI and ReDoc pages serve the spec at their own address.
+fn drf_yasg_spec(page: &str, start: &Url) -> Option<Url> {
+    if !page.contains("drf-yasg") {
+        return None;
+    }
+    let mut u = start.clone();
+    u.set_fragment(None);
+    u.query_pairs_mut().append_pair("format", "openapi");
+    Some(u)
+}
+
 fn quoted(text: &str, j: usize) -> Option<&str> {
     let q = *text.as_bytes().get(j)?;
     if !(q == b'"' || q == b'\'' || q == b'`') {
@@ -291,6 +304,15 @@ mod tests {
         let c: Vec<String> = c.iter().map(|u| u.to_string()).collect();
         assert_eq!(c, vec!["https://api.example.com/v3/api-docs", "https://api.example.com/docs/openapi.yaml"]);
         assert_eq!(s[0].as_str(), "https://api.example.com/docs/swagger-initializer.js");
+    }
+
+    #[test]
+    fn drf_yasg_pages_point_at_their_own_spec() {
+        let page = r#"<link rel="stylesheet" href="/static/drf-yasg/style.css"/><div id="swagger-ui"></div>"#;
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert_eq!(drf_yasg_spec(page, &u("https://h/")).unwrap().as_str(), "https://h/?format=openapi");
+        assert_eq!(drf_yasg_spec(page, &u("https://h/redoc/#x")).unwrap().as_str(), "https://h/redoc/?format=openapi");
+        assert!(drf_yasg_spec("<div id=\"swagger-ui\"></div>", &u("https://h/")).is_none());
     }
 
     #[test]
