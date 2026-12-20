@@ -46,6 +46,7 @@ changing one thing at a time. Memory and start-up: median of 3 launches on 2 cor
 | 0.2.12: chat search and pins, office network switching, Vault, Trash, find and replace, JSON body check (2026-12-14) | **18.18 MB** (+0.28 MB) | **79 MB** (median of 3, the release download; the 0.2.11 release measured the same 79 MB in the same hour, see [bench/](../bench/README.md)) | **0.10 s** |
 | 0.2.13: AI tools you can see and connect in three clicks, Copy buttons that say Copied, steady dialogs (2026-12-15) | **18.27 MB** (+0.09 MB) | not measured yet | not measured yet |
 | 0.2.14: links in the app open your browser again, Star on GitHub (2026-12-17) | **18.27 MB** (+0.01 MB) | not measured yet | not measured yet |
+| 0.2.15: long response bodies fill their pane, import from Django docs links, MCP scripts and delete collection (2026-12-20) | **18.29 MB** (+0.02 MB) | not measured yet | not measured yet |
 
 Kept:
 
