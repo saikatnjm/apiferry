@@ -14,7 +14,7 @@ Hi {name},
 
 I enjoyed your video "{their recent post}", especially {one specific thing you liked}.
 
-I'm the author of Apiferry, a free, open-source API client (MIT) written in Rust. It's a native app with no Electron: on my test PC it idles at 79 MB, against 599 MB for Postman. The method and scripts are public, so you can check them: https://saikatnjm.github.io/apiferry/benchmarks.html
+I'm the author of Apiferry, a free, open-source API client (MIT) written in Rust. It's a native app with no Electron: on my test PC it idles at 79 MB, against 599 MB for Postman (measured on 0.2.12; the current release is 0.2.14). The method and scripts are public, so you can check them: https://saikatnjm.github.io/apiferry/benchmarks.html
 
 It also has a self-hosted team server with live sync. It is young and I'm the only main developer, so it has rough edges and fewer features than Postman. I'd like honest feedback more than anything.
 
@@ -47,7 +47,7 @@ Hi {name},
 
 I read your issue "{their recent post}" and liked {one specific thing}.
 
-I made Apiferry, a free, open-source (MIT) Postman-style API client in Rust, and I'm sharing it because it might suit your readers. It's a native app that idles at 79 MB (Postman: 599 MB on the same PC; the measurements and scripts are public), and its team server is one binary plus SQLite, so teams can share collections without a cloud account.
+I made Apiferry, a free, open-source (MIT) Postman-style API client in Rust, and I'm sharing it because it might suit your readers. It's a native app that idles at 79 MB (Postman: 599 MB on the same PC, measured on 0.2.12; the measurements and scripts are public), and its team server is one binary plus SQLite, so teams can share collections without a cloud account.
 
 It's my own project. It is young, with one main developer, and it does less than Postman. Windows and macOS aren't benchmarked yet.
 

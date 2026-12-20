@@ -1,6 +1,26 @@
 # Apiferry launch drafts
 
-Everything here is a draft. Nothing is posted, published or sent. You do that yourself, from your own accounts.
+Everything here is a draft. You post, publish and send it yourself, from your own accounts.
+
+## Status (2026-12-20, current release 0.2.14)
+
+| Where | Status |
+|---|---|
+| Hashnode (main article) | Published 2026-12-15 |
+| LinkedIn | Posted 2026-12-15 (version A, links in the first comment) |
+| Facebook | Posted |
+| dev.to | Published 2026-12-17 |
+| Medium | Published |
+| Rustyard (Rust app store) | Listed: "A Postman-like desktop API client, with a self-hosted server for team sync and chat." |
+| AlternativeTo | Submitted 2026-12-14, waiting for review |
+| Reddit r/rust | Planned Tue 2026-01-05 |
+| Show HN | Planned Wed or Thu 2026-01-06/07, 8 to 10 am US Eastern |
+| Reddit r/selfhosted | Planned 2026-01-09/10 |
+| Reddit r/webdev | Planned around 2026-01-13 |
+| This Week in Rust | Optional: submit in the r/rust week (a small pull request to their repo) |
+| Outreach | From 2026-01-05, at most 10 a day |
+
+The published posts keep the 0.2.12 numbers they were written with; they are labelled with that version, so they stay correct. The unposted drafts (Reddit, Show HN, outreach) were updated for 0.2.14 on 2026-12-20.
 
 | File | Where it goes | Role |
 |---|---|---|
@@ -12,7 +32,7 @@ Everything here is a draft. Nothing is posted, published or sent. You do that yo
 | `linkedin.md` | LinkedIn | Two post versions and a first comment |
 | `influencer-outreach.md` | Email / DM | Three templates and a checklist |
 
-Every number in these drafts comes from `site/assets/data.js` (Apiferry 0.2.12, Postman 11.71.7, Insomnia 13.5.0, Yaak 2026.9.1; one Intel i5-7400 PC on Linux). If the benchmarks change, update the drafts.
+Every number in these drafts comes from `site/assets/data.js` (measured on Apiferry 0.2.12; the current release is 0.2.14, Postman 11.71.7, Insomnia 13.5.0, Yaak 2026.9.1; one Intel i5-7400 PC on Linux). If the benchmarks change, update the drafts.
 
 ## How to use these files
 
@@ -31,7 +51,7 @@ They show only measured numbers (idle memory, with versions). Add one or two rea
 
 ## Are all the latest features in the drafts?
 
-Yes, as of the 0.2.12 release and the site's feature pages: team chat (files, snippets, read ticks, notifications), chat search (Ctrl+F) and pins and the automatic office-network routing (all released in 0.2.12), Vault, find and replace, trash with restore, save-values-from-response, the response viewer, team management and invite links, Git backup, password reset by one-time code, import from a link and Swagger re-sync, mock servers, monitors, published docs, and the MCP server. The Hashnode article has a "More in the app" list. If you add a feature before launch, add one line there.
+Yes, as of the 0.2.14 release and the site's feature pages: the AI Connect panel for Claude Code, Cursor and other tools (0.2.13), Copy buttons that say Copied (0.2.13), links that open from the desktop app and Star on GitHub (0.2.14), team chat (files, snippets, read ticks, notifications), chat search (Ctrl+F) and pins and the automatic office-network routing (all released in 0.2.12), Vault, find and replace, trash with restore, save-values-from-response, the response viewer, team management and invite links, Git backup, password reset by one-time code, import from a link and Swagger re-sync, mock servers, monitors, published docs, and the MCP server. The Hashnode article has a "More in the app" list. If you add a feature before launch, add one line there.
 
 ## About SEO and search volume
 
@@ -41,11 +61,11 @@ To check volume yourself, for free: Google Keyword Planner, Google Search Consol
 
 ## Before you post anything (pre-launch checklist)
 
-- [x] Apiferry 0.2.12 (2026-12-14) is out with chat search, pins and office-network routing. If a newer release appears before you post, update the version and numbers in every draft and the images.
+- [x] Apiferry 0.2.14 (2026-12-17) is out and verified: every release file matches SHA256SUMS, the one-line installers install it, and going back to 0.2.13 or 0.2.12 works. The drafts say 0.2.14 and label the benchmark numbers as 0.2.12. If a newer release appears before you post, update them again.
 - [ ] Desktop downloads and the Docker image work from the README one-liners. Test them on a clean machine (Linux, and ideally Windows and macOS). If the first install fails, the launch is wasted.
-- [ ] Re-run the benchmarks on the released build if the version number changed, and update `site/assets/data.js` and the drafts to match.
-- [ ] Screenshots ready: main window, a team workspace, chat, the benchmarks table. (Three demo shots with made-up data are in `~/Pictures/apiferry-alternativeto/`: request and response, table view, collection runner.) A short GIF (import a Postman collection and send a request) helps most.
-- [ ] GitHub: a clear one-line description, topics (`rust`, `egui`, `api-client`, `postman-alternative`, `self-hosted`, `http-client`, `graphql`, `grpc`), website URL set, social preview image, a pinned "Good first issue" or two.
+- [ ] Optional: re-run the benchmarks on 0.2.14 and update `site/assets/data.js` and the drafts. Until then, quote the 0.2.12 numbers with their version, and don't promise a start-up time for 0.2.14 (0.2.13 varied from 0.10 to 0.39 s).
+- [x] Real app screenshots are on the site's homepage tour (`site/assets/shots/`: main window, environments, scripts, runner). Still nice to have: a team workspace, chat, and a short GIF.
+- [ ] GitHub: one-line description, topics and website URL are set (checked 2026-12-20; `grpc` is the only suggested topic missing). Still to check: social preview image, a pinned "Good first issue" or two.
 - [ ] README top section reads well in 10 seconds (it does today; just check it after any edits).
 - [x] An AlternativeTo.net listing for Apiferry (submitted 2026-12-14, waiting for review), linked as an alternative to Postman, Insomnia, Bruno, Hoppscotch, Yaak, Chapar, Thunder Client and HTTPie. It shows publicly only once approved; don't link to it before then.
 - [ ] Re-check Postman's pricing page before you repeat any pricing claim.
