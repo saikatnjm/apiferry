@@ -727,12 +727,14 @@ fn run(st: &mut State, d: Do) {
 pub(crate) fn diff_view(ui: &mut Ui, lines: &[(Line, String)]) {
     let row_h = 17.0;
     let font = theme::mono(12.0);
+    // show_rows counts rows with the item gap, so it is 0 before the call, not inside it
+    let gap = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::both()
         .id_salt("version-diff")
         .max_height(420.0)
         .auto_shrink([false, true])
         .show_rows(ui, row_h, lines.len(), |ui, range| {
-            ui.spacing_mut().item_spacing.y = 0.0;
             for (tag, text) in &lines[range] {
                 let (mark, color, bg) = match tag {
                     Line::Same => (' ', p().text_weak, None),
@@ -749,4 +751,5 @@ pub(crate) fn diff_view(ui: &mut Ui, lines: &[(Line, String)]) {
                 ui.painter().galley(at, galley, color);
             }
         });
+    ui.spacing_mut().item_spacing.y = gap;
 }

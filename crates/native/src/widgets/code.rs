@@ -1237,8 +1237,11 @@ pub fn view_large_with(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str,
             area = area.horizontal_scroll_offset((col as f32 * char_w - ui.available_width() / 2.0).max(0.0));
         }
     }
+    // show_rows works out which rows fit using row_h plus the item gap, so the gap must be 0
+    // before it is called (setting it inside left a blank strip under the last visible line)
+    let gap = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
     let out = area.show_rows(ui, row_h, n, |ui, range| {
-        ui.spacing_mut().item_spacing.y = 0.0;
         let w = total_w.max(ui.available_width());
         let num_col = ui.visuals().weak_text_color();
         let sel_bg = Color32::from_rgb(0x22, 0xd3, 0xee).gamma_multiply(0.16);
@@ -1347,6 +1350,7 @@ pub fn view_large_with(ui: &mut Ui, id: impl Hash + std::fmt::Debug, text: &str,
             });
         }
     });
+    ui.spacing_mut().item_spacing.y = gap;
     // clicking in the text clears the line selection
     if !gutter_clicked && ctx.input(|i| i.pointer.any_pressed()) && ctx.pointer_interact_pos().is_some_and(|p| out.inner_rect.contains(p)) {
         sel = LargeSel::default();

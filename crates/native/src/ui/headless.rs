@@ -1416,3 +1416,58 @@ fn settings_page_names_clear_their_icons() {
         assert!(x - title >= 24.0, "{name} starts {} px in, under its icon", x - title);
     }
 }
+
+/// A long response body fills the response pane down to its bottom edge: no empty strip under
+/// the last visible line while there are more lines to scroll to.
+#[test]
+fn long_response_body_fills_the_pane() {
+    let mut st = state();
+    st.new_request_tab();
+    let rows: Vec<String> = (1..=60)
+        .map(|i| format!(r#"{{"id":{i},"machine":{{"id":9,"name":"Office"}},"color_mode":"bw","price":"0.50"}}"#))
+        .collect();
+    let body = format!(r#"{{"count":60,"results":[{}]}}"#, rows.join(","));
+    let r = apiferry_core::SendResponse {
+        status: 200,
+        status_text: "OK".into(),
+        size: body.len() as u64,
+        headers: vec![("Content-Type".into(), "application/json".into())],
+        body,
+        ..Default::default()
+    };
+    let view = ui::response::BodyView::build(&r);
+    let key = st.active.unwrap();
+    if let Some(t) = st.tabs.iter_mut().find(|t| t.key == key) {
+        t.resp_section = crate::state::RespSection::Body;
+        t.response = Some(crate::state::Resp::Done(Box::new(crate::state::Done {
+            r,
+            view,
+            url: String::new(),
+        })));
+    }
+    let ctx = Context::default();
+    crate::theme::apply(&ctx, crate::theme::ThemeKind::Dark);
+    let pane = egui::Rect::from_min_max(egui::pos2(0.0, 400.0), egui::pos2(1280.0, 800.0));
+    let mut out = None;
+    for _ in 0..4 {
+        let o = ctx.run_ui(screen(1280.0, 800.0), |ui| {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(pane));
+            child.set_clip_rect(pane);
+            ui::response::show(&mut child, &mut st, key);
+        });
+        out = Some(o);
+    }
+    let out = out.unwrap();
+    let lowest = flat_shapes(&out)
+        .iter()
+        .filter_map(|s| match s {
+            egui::Shape::Text(t) if t.visual_bounding_rect().min.y < pane.max.y => Some(t.visual_bounding_rect().max.y),
+            _ => None,
+        })
+        .fold(0.0f32, f32::max);
+    assert!(
+        pane.max.y - lowest < 40.0,
+        "empty strip of {} px under the body",
+        pane.max.y - lowest
+    );
+}
