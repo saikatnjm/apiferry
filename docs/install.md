@@ -65,8 +65,15 @@ From the [latest release](https://github.com/saikatnjm/apiferry/releases/latest)
 Every file is listed in `SHA256SUMS` in the same release.
 
 The macOS and Windows files are not signed with a paid certificate yet, so the system may warn you the first
-time. On macOS, right-click the app and choose **Open**. On Windows, if SmartScreen warns, click
-**More info**, then **Run anyway**. The one-line installers don't trigger these warnings, and from 0.2.7 the app clears the mark itself after that first run, so it doesn't warn again.
+time. On macOS it says **"Apiferry" Not Opened**: click **Done** (not Move to Trash), then open
+**System Settings → Privacy & Security**, scroll to **Security** and click **Open Anyway**. Or run this once in
+Terminal, which also fixes "Apiferry is damaged":
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Apiferry.app
+```
+
+On Windows, if SmartScreen warns, click **More info**, then **Run anyway**. The one-line installers don't trigger these warnings, and from 0.2.7 the app clears the mark itself after that first run, so it doesn't warn again.
 
 On Linux the app needs a desktop session (X11 or Wayland) with OpenGL. Every desktop Linux has one.
 
