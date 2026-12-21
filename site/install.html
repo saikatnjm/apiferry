@@ -63,9 +63,10 @@
           <p class="small"><b>Ubuntu, Mint, Debian:</b> <code>sudo apt install ./Apiferry-linux-x86_64.deb</code></p>
           <p class="small"><b>Fedora, Arch, others:</b> the line above, or unpack the <code>.tar.gz</code> and run <code>./apiferry</code>.</p></details></div>
       <div class="ospanel" data-os="mac"><div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh</pre></div>
-        <details class="more"><summary>Using the .dmg instead</summary>
-          <p class="small">Drag to Applications, then <b>right-click → Open</b> once. If macOS says it's damaged:</p>
-          <div class="cmdw"><pre class="cmd">xattr -dr com.apple.quarantine /Applications/Apiferry.app</pre></div></details></div>
+        <details class="more" id="mac-open"><summary>Using the .dmg instead</summary>
+          <p class="small">Open the .dmg and drag Apiferry to <b>Applications</b>. The app isn't signed by Apple yet, so the first time macOS says <b>"Apiferry" Not Opened</b>. Click <b>Done</b> (not Move to Trash), then open <b>System Settings → Privacy &amp; Security</b>, scroll to <b>Security</b> and click <b>Open Anyway</b>. Or run this once in Terminal (it also fixes "Apiferry is damaged"):</p>
+          <div class="cmdw"><pre class="cmd">xattr -dr com.apple.quarantine /Applications/Apiferry.app</pre></div>
+          <p class="small">The one-line installer above never shows this message.</p></details></div>
       <div class="ospanel" data-os="windows"><div class="cmdw"><pre class="cmd ps">irm https://saikatnjm.github.io/apiferry/app.ps1 | iex</pre></div>
         <p class="small">In <b>PowerShell</b>, no admin needed.</p>
         <details class="more"><summary>Using the .exe instead</summary>
@@ -133,7 +134,7 @@
       <div class="card rv" id="update-macos"><h3>macOS</h3>
         <p class="small">Close Apiferry. In <b>Terminal</b>, run:</p>
         <div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/app.sh | sh</pre></div>
-        <p class="small">Or download the .dmg (<a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-macos-aarch64.dmg" download>Apple chip</a> or <a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-macos-x64.dmg" download>Intel</a>), open it and drag Apiferry to <b>Applications</b>, choosing <b>Replace</b>. "Apiferry is damaged"? Run:</p>
+        <p class="small">Or download the .dmg (<a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-macos-aarch64.dmg" download>Apple chip</a> or <a href="https://github.com/saikatnjm/apiferry/releases/latest/download/Apiferry-macos-x64.dmg" download>Intel</a>), open it and drag Apiferry to <b>Applications</b>, choosing <b>Replace</b>. If macOS says <b>"Apiferry" Not Opened</b> or <b>damaged</b> (the app isn't signed by Apple yet), click <b>Done</b> and either click <b>Open Anyway</b> in <b>System Settings → Privacy &amp; Security</b>, or run:</p>
         <div class="cmdw"><pre class="cmd">xattr -dr com.apple.quarantine /Applications/Apiferry.app</pre></div></div>
       <div class="card rv" id="update-debian"><h3>Ubuntu, Debian, Mint, Pop!_OS</h3>
         <p class="small">Installed from the .deb? Close Apiferry and run:</p>

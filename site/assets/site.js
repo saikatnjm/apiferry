@@ -236,6 +236,9 @@
   // the home page's main button downloads the desktop app for this OS (without script: the install guide)
   const main = $("#dl-main"), pick = $(`.dl[data-os="${mine}"]`);
   if (main && pick) { main.href = pick.href; main.setAttribute("download", ""); main.textContent = $("b", pick).textContent; }
+  // a link to a closed <details> (install.html#mac-open) opens it, so the reader lands on the answer
+  const opened = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+  if (opened && opened.tagName === "DETAILS") { opened.open = true; opened.scrollIntoView(); }
 
   console.log("%c\n   _          _  __\n  /_\\  _ __  (_)/ _|___ _ _ _ _ _  _\n / _ \\| '_ \\ | |  _/ -_) '_| '_| || |\n/_/ \\_\\ .__/ |_|_| \\___|_| |_|  \\_, |\n      |_|                       |__/\n   (\\_/)  slow sloth, fast client (native Rust)\n   (o.o)  https://buymeacoffee.com/njmsaikat\n", "color:#22d3ee;font-family:monospace");
 })();
