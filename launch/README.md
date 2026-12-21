@@ -13,12 +13,13 @@ Everything here is a draft. You post, publish and send it yourself, from your ow
 | Medium | Published |
 | Rustyard (Rust app store) | Listed: "A Postman-like desktop API client, with a self-hosted server for team sync and chat." |
 | AlternativeTo | Submitted 2026-12-14, waiting for review |
-| Reddit r/rust | Planned Tue 2026-01-05 |
-| Show HN | Planned Wed or Thu 2026-01-06/07, 8 to 10 am US Eastern |
-| Reddit r/selfhosted | Planned 2026-01-09/10 |
-| Reddit r/webdev | Planned around 2026-01-13 |
+| Reddit r/rust | Planned Tue 2027-01-05 |
+| Show HN | Planned Wed or Thu 2027-01-06/07, 8 to 10 am US Eastern |
+| Reddit r/selfhosted | Planned 2027-01-09/10 |
+| Reddit r/webdev | Planned around 2027-01-13 |
+| Product Hunt | Scheduled Tue 2027-01-19, 12:01 am PT (2:01 pm Dhaka). Draft complete: tagline, gallery, maker comment, tags. Can still be edited or moved |
 | This Week in Rust | Optional: submit in the r/rust week (a small pull request to their repo) |
-| Outreach | From 2026-01-05, at most 10 a day |
+| Outreach | From 2027-01-05, at most 10 a day |
 
 The published posts keep the 0.2.12 numbers they were written with; they are labelled with that version, so they stay correct. The unposted drafts (Reddit, Show HN, outreach) were updated for 0.2.14 on 2026-12-20.
 
