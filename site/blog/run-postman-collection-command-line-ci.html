@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run a Postman collection in CI: Newman, Postman CLI, Apiferry</title>
+<meta name="description" content="Run a Postman collection in a terminal or CI with Newman, the Postman CLI or apiferry-server: commands, exit codes and a GitHub Actions job to copy.">
+<link rel="canonical" href="https://saikatnjm.github.io/apiferry/blog/run-postman-collection-command-line-ci.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="Run a Postman collection in CI: Newman, Postman CLI, Apiferry">
+<meta property="og:description" content="Run a Postman collection in a terminal or CI with Newman, the Postman CLI or apiferry-server: commands, exit codes and a GitHub Actions job to copy.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/blog/run-postman-collection-command-line-ci.html">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Run a Postman collection in CI: Newman, Postman CLI, Apiferry", "description": "Run a Postman collection in a terminal or CI with Newman, the Postman CLI or apiferry-server: commands, exit codes and a GitHub Actions job to copy.", "datePublished": "2026-12-24", "dateModified": "2026-12-24", "url": "https://saikatnjm.github.io/apiferry/blog/run-postman-collection-command-line-ci.html", "mainEntityOfPage": "https://saikatnjm.github.io/apiferry/blog/run-postman-collection-command-line-ci.html", "inLanguage": "en", "author": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "publisher": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "isPartOf": {"@type": "Blog", "name": "Apiferry guides", "url": "https://saikatnjm.github.io/apiferry/blog/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Apiferry", "item": "https://saikatnjm.github.io/apiferry/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://saikatnjm.github.io/apiferry/blog/"}, {"@type": "ListItem", "position": 3, "name": "Run a Postman collection from the command line.", "item": "https://saikatnjm.github.io/apiferry/blog/run-postman-collection-command-line-ci.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is Newman deprecated?", "acceptedAnswer": {"@type": "Answer", "text": "Postman's documentation still covers Newman but recommends the Postman CLI. Newman reads v2.1 JSON collections and can't run the v3 format that Postman v12 uses in Local View."}}, {"@type": "Question", "name": "Can I run a Postman collection without a Postman account?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Newman and apiferry-server run both take an exported file and need no account. The Postman CLI can also run a local file by its path."}}, {"@type": "Question", "name": "How do I make CI fail when an API test fails?", "acceptedAnswer": {"@type": "Answer", "text": "Use the exit code. With apiferry-server run it is 0 when every test passed and every request was sent, 1 when not, and 2 when the command itself is wrong. CI systems treat anything but 0 as a failure."}}, {"@type": "Question", "name": "Can I run a collection with a CSV file from the command line?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. All three tools take a CSV or JSON file with -d, and run the collection once per row."}}]}</script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/data.js" defer blocking="render"></script>
+<script src="../assets/site.js" defer blocking="render"></script>
+<script src="../assets/analytics.js" defer></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sky" aria-hidden="true"></div>
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="../install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="../benchmarks.html">Benchmarks</a><a href="../compare.html">Compare</a><a href="../why-rust.html">Why Rust</a><a href="../ai.html">AI tools</a><a href="../blog/index.html" aria-current="page">Blog</a><a class="ghi" href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.67.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0z"/></svg><span>GitHub</span></a><a class="gh" href="../install.html">Install, free</a></div>
+  </div>
+</nav>
+<main class="wrap" id="main">
+
+  <header class="page-hero post">
+    <p class="eyebrow"><a href="../blog/index.html">guides</a> · command line &amp; ci</p>
+    <h1>Run a Postman collection <span class="grad">from the command line.</span></h1>
+    <p class="lead">You have a collection with tests, and you want it to run on every push. There are three free tools for that. This guide shows the same run in each, a GitHub Actions job you can copy, and what changed with Postman v12.</p>
+    <p class="meta"><time datetime="2026-12-24">2026-12-24</time> · 4 min read</p>
+  </header>
+  <article class="prose">
+
+<h2 id="v12">First: which format is your collection?</h2>
+<p>For years the answer was simply "use Newman". That is now only half true. Postman v12 stores collections in its Local View in a new v3 YAML format, and <a href="https://learning.postman.com/docs/reference/newman-cli/migrate-to-postman-cli/" rel="noopener">Postman's migration guide</a> says Newman can't run those: it only reads the v2.1 JSON format.</p>
+<ul>
+  <li><b>A <code>.json</code> file exported as Collection v2.1:</b> all three tools below can run it.</li>
+  <li><b>v3 YAML files from Postman v12:</b> use the Postman CLI, or export the collection as v2.1 first.</li>
+</ul>
+
+<h2 id="newman">Option 1: Newman</h2>
+<p>Newman is Postman's open-source runner. It needs Node.js and no account.</p>
+<div class="cmdw"><pre class="cmd">npm install -g newman
+newman run shop.postman_collection.json -e ci.postman_environment.json</pre></div>
+<p>It has been around for a long time, so you will find a reporter or a forum answer for nearly everything. Postman now recommends its own CLI for new work.</p>
+
+<h2 id="postman-cli">Option 2: the Postman CLI</h2>
+<div class="cmdw"><pre class="cmd">npm install -g postman-cli
+postman collection run shop.postman_collection.json -e ci.postman_environment.json</pre></div>
+<p>The options are close to Newman's. You can run a local file by its path, or sign in and run a collection by its ID. When you are signed in, results can be uploaded to Postman, which is handy if your team looks at runs there. It also handles v3 collections, monitors and mock servers. It doesn't support Alpine Linux, which matters if your CI images are based on it. See the <a href="https://learning.postman.com/docs/postman-cli/postman-cli-collections/postman-collection-run/" rel="noopener">command reference</a>.</p>
+
+<h2 id="apiferry">Option 3: <code>apiferry-server run</code></h2>
+<p>The Apiferry server is one file, and the same file runs collections. No account is involved, and nothing is uploaded.</p>
+<div class="cmdw"><pre class="cmd">curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh -s -- --no-service
+apiferry-server run shop.postman_collection.json -e ci.postman_environment.json</pre></div>
+<p>Requests are sent by Apiferry's Rust engine. Your <code>pm.*</code> scripts run in Node.js, so install Node.js if you have tests. Without it the requests still go out, but scripts are skipped with a note, and a run with skipped tests proves very little. Scripts that use lodash, moment or cheerio won't work yet.</p>
+<p>This is real output from a small collection run against a demo API, with a data file whose last row is wrong on purpose:</p>
+<div class="cmdw"><pre class="cmd file">Product search
+
+Find a product
+  GET http://127.0.0.1:4010/products/1  [200 OK, 1 ms]
+  ✓ found Mechanical keyboard
+
+Find a product
+  GET http://127.0.0.1:4010/products/2  [200 OK, 0 ms]
+  ✓ found USB-C cable
+
+Find a product
+  GET http://127.0.0.1:4010/products/3  [200 OK, 0 ms]
+  ✗ found Wrong name: expected '27-inch monitor' to equal 'Wrong name'
+
+3 requests, 3 iterations: 2 tests passed, 1 failed, 0 errors (419 ms)</pre></div>
+<p>The exit code was 1, which is what fails a CI job.</p>
+<p>It also runs an OpenAPI file directly. That makes a quick smoke test, though with no scripts it only tells you that each request could be sent:</p>
+<div class="cmdw"><pre class="cmd">apiferry-server run openapi.yaml</pre></div>
+
+<h2 id="actions">A GitHub Actions job</h2>
+<div class="cmdw"><pre class="cmd file">name: API tests
+on: [push]
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh -s -- --no-service
+      - run: |
+          ~/.local/bin/apiferry-server run tests/shop.postman_collection.json \
+            -e tests/ci.postman_environment.json \
+            --env-var token="${{ secrets.API_TOKEN }}" \
+            --reporter-json results.json</pre></div>
+<p>With Newman, replace the last two steps with <code>npx newman run</code> and the same <code>-e</code> and <code>--env-var</code> options.</p>
+
+<h2 id="options">The options you will need</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Common options in the three tools"><table class="cmp"><tr><td></td><th scope="col">Newman</th><th scope="col">Postman CLI</th><th scope="col">Apiferry</th></tr><tr><td class="k">Environment file</td><td><code>-e</code></td><td><code>-e</code></td><td><code>-e</code></td></tr><tr><td class="k">CSV or JSON data</td><td><code>-d</code></td><td><code>-d</code></td><td><code>-d</code></td></tr><tr><td class="k">Run n times</td><td><code>-n</code></td><td><code>-n</code></td><td><code>-n</code></td></tr><tr><td class="k">One folder</td><td><code>--folder name</code></td><td><code>-i</code></td><td><code>--folder name</code></td></tr><tr><td class="k">Set a variable</td><td><code>--env-var</code></td><td><code>--env-var</code></td><td><code>--env-var</code></td></tr><tr><td class="k">Stop at first failure</td><td><code>--bail</code></td><td><code>--bail</code></td><td><code>--bail</code></td></tr><tr><td class="k">Pause between requests</td><td><code>--delay-request</code></td><td><code>--delay-request</code></td><td><code>--delay-request</code></td></tr></table></div>
+
+<h2 id="mistakes">Mistakes that make a green run meaningless</h2>
+<ul>
+  <li><b>No tests.</b> A 500 response is still a response. Without <code>pm.test</code>, nothing fails.</li>
+  <li><b>Secrets in the environment file.</b> Leave the value empty in Git and pass it with <code>--env-var</code> from your CI secrets.</li>
+  <li><b>Requests that depend on old data.</b> Create what you need at the start of the run and delete it at the end.</li>
+</ul>
+
+<h2 id="pick">Which one to pick</h2>
+<p>If Newman works today and your collections are v2.1 files, there is no rush to change. If your team has moved to Postman v12 and its Git workflow, use the Postman CLI. If you want a single file, no account, and the same tool that hosts your team's collections, try Apiferry's.</p>
+
+<h2 id="faq">Questions people ask</h2><div class="faq"><details><summary>Is Newman deprecated?</summary><p>Postman's documentation still covers Newman but recommends the Postman CLI. Newman reads v2.1 JSON collections and can't run the v3 format that Postman v12 uses in Local View.</p></details><details><summary>Can I run a Postman collection without a Postman account?</summary><p>Yes. Newman and apiferry-server run both take an exported file and need no account. The Postman CLI can also run a local file by its path.</p></details><details><summary>How do I make CI fail when an API test fails?</summary><p>Use the exit code. With apiferry-server run it is 0 when every test passed and every request was sent, 1 when not, and 2 when the command itself is wrong. CI systems treat anything but 0 as a failure.</p></details><details><summary>Can I run a collection with a CSV file from the command line?</summary><p>Yes. All three tools take a CSV or JSON file with -d, and run the collection once per row.</p></details></div>
+  </article>
+<section class="related"><div class="sh rv"><p class="eyebrow">read next</p><h2>Keep reading</h2></div><div class="morelinks"><a class="rv" href="../blog/postman-collection-runner-data-file.html"><i>blog/postman-collection-runner-data-file</i><b>The Collection Runner: limits, data files, alternatives.</b><span>Is the Postman Collection Runner still limited? What the 2026 plans say, how to run a collection with a CSV or JSON data file, and how to do the same free and offline.</span></a><a class="rv" href="../blog/migrate-from-postman.html"><i>blog/migrate-from-postman</i><b>How to migrate from Postman, step by step.</b><span>Move your Postman collections, environments and globals to a free, open-source API client: what to export, how to import it, what comes across, and what to check afterwards.</span></a><a class="rv" href="../install.html"><i>install.html</i><b>Install Apiferry</b><span>Desktop app for Windows, macOS and Linux, and the team server.</span></a><a class="rv" href="../features/index.html"><i>features/index.html</i><b>Features</b><span>What the app and the team server can do.</span></a></div></section>
+  <section id="get">
+    <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it in <span class="grad">one command.</span></h2></div>
+    <div class="setup">
+      <div class="term hud rv"><div class="tbar"><i class="led"></i><b>~/apiferry</b></div><pre class="tty" data-term="setup"><span class="l p">❯ ./apiferry-server</span>
+
+<span class="l ">  Apiferry server 0.1.0</span>
+<span class="l ">  local:  http://localhost:8080</span>
+<span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
+<span class="l ok">  ✓ ready · one file, nothing else to install</span>
+
+<span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
+<span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
+<span class="l p">❯ <span class="caret"></span></span></pre></div>
+      <div class="rv">
+        <ul class="pts">
+          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
+          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.</li>
+        </ul>
+        <div class="cta"><a class="btn primary" href="../install.html">Install guide</a><a class="btn" href="../connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap site-foot">
+  <div class="fcols"><div class="fabout"><a class="brand" href="../index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a><p>An API client and team server, all in Rust. Free and MIT licensed.</p><a class="coffee star" href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l2.8 5.6 6.2.9-4.5 4.4 1.1 6.1-5.6-2.9-5.6 2.9 1.1-6.1L3 9.5l6.2-.9z"/></svg> Star on GitHub</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></div><div><h2>Product</h2><a href="../install.html">Install</a><a href="../features/index.html">Features</a><a href="../benchmarks.html">Benchmarks</a><a href="../why-rust.html">Why Rust</a><a href="../security.html">Security</a></div><div><h2>Compare</h2><a href="../compare.html">All compared</a><a href="../vs-postman.html">vs Postman</a><a href="../vs-insomnia.html">vs Insomnia</a><a href="../vs-bruno.html">vs Bruno</a><a href="../vs-hoppscotch.html">vs Hoppscotch</a></div><div><h2>AI</h2><a href="../ai.html">AI tools</a><a href="../connect.html">Connect (MCP)</a><a href="../llms.txt">llms.txt</a><a href="../llms-full.txt">llms-full.txt</a></div><div><h2>Project</h2><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub</a><a href="../blog/index.html">Blog</a><a href="../install.html#downgrade">Downgrade</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a></div></div>
+  <p class="legal">Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured. This website counts visits with Google Analytics; the app has no telemetry (<a href="../security.html#website">details</a>). <span>Made in Rust</span></p>
+</footer>
+</body>
+</html>

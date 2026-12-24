@@ -161,7 +161,7 @@ Collections, tokens and keys live on your own server. Works on an office LAN wit
 
 MIT
 
-#### No lock-in, no tracking
+#### No lock-in, no telemetry
 Open source, no telemetry. Your collections export to Postman's format any time.
 
 feature by feature
@@ -3695,3 +3695,518 @@ Example prompts:
 - "Log in with the Auth/Login request and store the token in the Dev environment."
 - "Send every GET request in Orders and tell me which ones fail."
 - "Add the new refresh_token field to the Login request's docs and tell the team what changed."
+
+
+## Open-source Postman alternatives in 2026, compared honestly
+
+URL: https://saikatnjm.github.io/apiferry/blog/open-source-postman-alternatives.html
+
+Five API clients you can read the source of: Bruno, Hoppscotch, Insomnia, Yaak and Apiferry. We make Apiferry, so read this with that in mind. Every claim about the others links to their own pages, and we say where they are the better pick.
+
+### The short answer
+
+  - You want requests as files in Git: Bruno.
+
+  - You want a browser tab and nothing to install: Hoppscotch.
+
+  - You want a mature app with plugins and API design tools: Insomnia.
+
+  - You work alone and want something polished and offline: Yaak.
+
+  - You want the Postman layout and pm.* scripts, and a free team server you run yourself: Apiferry.
+
+### Side by side
+
+ | Bruno | Hoppscotch | Insomnia | Yaak | Apiferry |
+Source licence | MIT | MIT | Apache 2.0 | MIT | MIT |
+Built with | Electron | Web app, also desktop | Electron | Tauri (Rust + system web view) | Native Rust (egui) |
+Free at work | Yes, with paid tiers | Yes, self-hosted | Yes, with paid tiers | Source yes; the ready-made app needs a licence | Yes, everything |
+Without an account | Yes | Yes, in the browser | Scratch Pad only | Yes | Yes |
+How a team shares | Git | Its cloud or your own server | Its cloud or Git | Git or a synced folder | Your own server, live |
+GitHub stars | 49k | 81k | 40k | 20k | New and small |
+
+Checked 24 December 2026 against each project's repository and pricing page: Bruno (pricing), Hoppscotch, Insomnia (pricing), Yaak (pricing). Star counts are rounded.
+
+### "Open source" does not always mean "free at work"
+
+This catches people out, so check it before you roll a tool out to a team:
+
+  - Yaak's code is MIT, and you can build and run it yourself for any purpose. The prebuilt app is free for personal use and needs a licence for work: $79 a year for one person, or $149 per user a year for a business.
+
+  - Insomnia's free Essentials plan covers Git Sync for up to 3 users. Role-based access starts with Pro at $12 per user a month.
+
+  - Bruno's open-source edition is free. Paid tiers start at $6 per user a month, billed yearly, and add more of the Git interface and support.
+
+  - Hoppscotch can be self-hosted from its open repository.
+
+  - Apiferry has no paid tier. The cost is that you run the team server, and there is no company to call for support.
+
+### Bruno
+
+Bruno saves each collection as plain files in a folder, and its README says cloud sync will never be added. If your team already reviews everything in pull requests, API requests fit right in. The trade-off is that sharing means commit, push and pull. There is no live view of what a teammate just changed. More in Apiferry vs Bruno.
+
+### Hoppscotch
+
+Hoppscotch opens in a browser tab, so it is the fastest way to send one request on a computer that isn't yours. It handles REST, GraphQL, WebSocket, SSE, Socket.IO and MQTT, and can be installed as a web app. More in Apiferry vs Hoppscotch.
+
+### Insomnia
+
+Insomnia, from Kong, goes beyond sending requests: it has an OpenAPI editor, linting, mock servers, plugins and a CLI. You can use its local Scratch Pad without an account; most of the rest asks for one. It is also the heaviest app we measured, at 755 MB of memory when idle. More in Apiferry vs Insomnia.
+
+### Yaak
+
+Yaak is made by the original author of Insomnia. It is offline first, stores secrets in your system keychain, and can mirror a workspace to a folder for Git. It has no request scripting, so collections that depend on pm.test or pre-request scripts need rework. On our PC it idled at 438 MB.
+
+### Apiferry
+
+Apiferry keeps Postman's layout, names and shortcuts, and runs its pm.* scripts. The desktop app is native Rust with no browser inside: 79 MB idle on the same PC, against 599 MB for Postman. The method and script are public. For teams there is a server you host, with live sync, roles and no user limit.
+
+What it doesn't have: plugins, an API design editor, or years of history. A few script libraries (lodash, moment, cheerio) aren't supported yet. It is a young project, so try it on one collection before moving everything.
+
+### How to choose in fifteen minutes
+
+  - Export one real collection from Postman, ideally the messiest one with scripts and auth.
+
+  - Import it into the two clients that sound right.
+
+  - Send the login request, then something that depends on its token. This shows you quickly whether scripts and variables survived.
+
+  - Share it with one teammate, the way you would for real.
+
+Whichever still feels fine after step 4 is your answer. The migration guide shows how to export, and the feature table goes much deeper.
+
+### Questions people ask
+
+What is the best open-source alternative to Postman?
+It depends on how you share. Bruno suits teams that keep everything in Git, Hoppscotch suits quick work in a browser, and Apiferry suits teams that want Postman's layout and scripts with a free server they run themselves.
+
+Is Bruno or Hoppscotch better?
+Bruno is a desktop app that saves requests as files for Git. Hoppscotch runs in the browser and can be self-hosted. Pick Bruno for reviews in pull requests, and Hoppscotch when you don't want to install anything.
+
+Is Yaak free for commercial use?
+Yaak's source code is MIT licensed and free to build and run. The prebuilt app needs a paid licence for work use, according to Yaak's pricing page.
+
+Which open-source client runs Postman scripts?
+Apiferry runs Postman's pm.* pre-request and test scripts, except those that use lodash, moment or cheerio. Insomnia has its own similar scripting and says imported Postman scripts should work. Yaak has no request scripting.
+
+
+## Postman MCP server vs self-hosted: Claude Code, Cursor setup
+
+URL: https://saikatnjm.github.io/apiferry/blog/postman-mcp-server-alternative.html
+
+An MCP server lets Claude Code, Cursor or Codex read your API collections and send requests. Postman has one that works with your Postman account. Apiferry has one built into the server you run yourself. Here is how they differ and how to set it up.
+
+### What it is good for
+
+Without MCP, you paste endpoints and sample responses into the chat, and they are out of date by next week. With it, the assistant looks things up itself. Things you can ask:
+
+  - "Send every GET request in Orders and tell me which ones fail."
+
+  - "Import this Swagger link into a new collection and write a description for every request."
+
+  - "Log in with the Auth/Login request and save the token in the Dev environment."
+
+  - "I added refresh_token to the login response. Update the docs for that request."
+
+### Postman's MCP server and Apiferry's
+
+ | Postman | Apiferry |
+Works on | Your workspaces in Postman, through its API | Collections on your own Apiferry server |
+Account | A Postman account | An account on your server |
+Where it runs | Postman's remote server, or a local copy you start | Inside the Apiferry server, at /mcp |
+Sign-in | API key, optional on the US remote server | A token you can revoke at any time |
+Size | Tool sets from minimal to 100+ tools | One small set: read, edit, import, export, send |
+Best at | Specs, mocks, monitors and code generation on Postman's platform | Collections that have to stay on your own network |
+
+Postman's details are from its MCP server overview, checked 24 December 2026.
+
+If your team lives in Postman, use Postman's. It is official and covers far more of their platform. The rest of this page is for people who want their collections, and the assistant's access to them, on a machine they control.
+
+### Set it up
+
+  - Run Apiferry. The team server is one file or one Docker container.
+
+  - Make a token. In the desktop app, open the user menu, then Account and AI tools. Pick your tool and click Connect.
+
+  - Paste what it shows you into your tool, then restart the tool. The panel turns green after the first call.
+
+To do it by hand, replace HOST and af_TOKEN in the lines below.
+
+### Claude Code
+
+claude mcp add --scope user --transport http apiferry https://HOST/mcp --header "Authorization: Bearer af_TOKEN"
+
+### Cursor, in ~/.cursor/mcp.json
+
+{"mcpServers":{"apiferry":{"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}
+
+### OpenAI Codex CLI, in ~/.codex/config.toml
+
+[mcp_servers.apiferry]
+url = "https://HOST/mcp"
+http_headers = { "Authorization" = "Bearer af_TOKEN" }
+
+### Gemini CLI
+
+gemini mcp add --transport http --header "Authorization: Bearer af_TOKEN" apiferry https://HOST/mcp
+
+VS Code, Windsurf, Cline, Zed and LM Studio are on the AI tools page.
+
+### A good first task
+
+Start with something that only reads, so you can see how the assistant behaves:
+
+List the collections in my workspace. Pick the smallest one and
+explain what each request does. Don't change anything.
+
+Then let it work somewhere harmless, such as a new collection made from a public spec. Once you trust it, point it at real work.
+
+### Keep it safe
+
+  - The token acts as you. It has your roles and nothing more. If the assistant should only read, make the token from an account with the Viewer role.
+
+  - Sending is real. A DELETE sent by an assistant deletes. Point it at a test environment, not production.
+
+  - What it reads goes to its model. Apiferry sends nothing to an AI company by itself, but your AI tool passes what it reads to whichever model it uses. For full privacy, use a local model through a client such as LM Studio.
+
+  - Revoke tokens you don't use. Access stops at once.
+
+### What it can't do yet
+
+ChatGPT only connects to custom MCP servers through OAuth, which Apiferry doesn't offer yet. Claude.ai on the web needs your server to be reachable over HTTPS from the internet. And Apiferry can't act as an MCP client: if you want to test an MCP server you are building, Postman and Insomnia can do that.
+
+### Questions people ask
+
+Does Postman have an MCP server?
+Yes. Postman offers an official MCP server, remote or local, that works with your Postman account and its workspaces, collections, specs, mocks and monitors.
+
+Can I use an API client's MCP server without a Postman account?
+Yes. Apiferry's MCP server is built into its own free, self-hosted server. You sign in with an account on that server.
+
+Do I need an AI API key?
+Not for Apiferry. It stores no AI key. Your AI tool uses its own subscription or model.
+
+Does it work with local models?
+Yes, through a client that speaks MCP, such as LM Studio or Cline. Ollama runs models but isn't an MCP client itself.
+
+
+## Run a Postman collection in CI: Newman, Postman CLI, Apiferry
+
+URL: https://saikatnjm.github.io/apiferry/blog/run-postman-collection-command-line-ci.html
+
+You have a collection with tests, and you want it to run on every push. There are three free tools for that. This guide shows the same run in each, a GitHub Actions job you can copy, and what changed with Postman v12.
+
+### First: which format is your collection?
+
+For years the answer was simply "use Newman". That is now only half true. Postman v12 stores collections in its Local View in a new v3 YAML format, and Postman's migration guide says Newman can't run those: it only reads the v2.1 JSON format.
+
+  - A .json file exported as Collection v2.1: all three tools below can run it.
+
+  - v3 YAML files from Postman v12: use the Postman CLI, or export the collection as v2.1 first.
+
+### Option 1: Newman
+
+Newman is Postman's open-source runner. It needs Node.js and no account.
+
+npm install -g newman
+newman run shop.postman_collection.json -e ci.postman_environment.json
+
+It has been around for a long time, so you will find a reporter or a forum answer for nearly everything. Postman now recommends its own CLI for new work.
+
+### Option 2: the Postman CLI
+
+npm install -g postman-cli
+postman collection run shop.postman_collection.json -e ci.postman_environment.json
+
+The options are close to Newman's. You can run a local file by its path, or sign in and run a collection by its ID. When you are signed in, results can be uploaded to Postman, which is handy if your team looks at runs there. It also handles v3 collections, monitors and mock servers. It doesn't support Alpine Linux, which matters if your CI images are based on it. See the command reference.
+
+### Option 3: apiferry-server run
+
+The Apiferry server is one file, and the same file runs collections. No account is involved, and nothing is uploaded.
+
+curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh -s -- --no-service
+apiferry-server run shop.postman_collection.json -e ci.postman_environment.json
+
+Requests are sent by Apiferry's Rust engine. Your pm.* scripts run in Node.js, so install Node.js if you have tests. Without it the requests still go out, but scripts are skipped with a note, and a run with skipped tests proves very little. Scripts that use lodash, moment or cheerio won't work yet.
+
+This is real output from a small collection run against a demo API, with a data file whose last row is wrong on purpose:
+
+Product search
+
+Find a product
+  GET http://127.0.0.1:4010/products/1  [200 OK, 1 ms]
+  ✓ found Mechanical keyboard
+
+Find a product
+  GET http://127.0.0.1:4010/products/2  [200 OK, 0 ms]
+  ✓ found USB-C cable
+
+Find a product
+  GET http://127.0.0.1:4010/products/3  [200 OK, 0 ms]
+  ✗ found Wrong name: expected '27-inch monitor' to equal 'Wrong name'
+
+3 requests, 3 iterations: 2 tests passed, 1 failed, 0 errors (419 ms)
+
+The exit code was 1, which is what fails a CI job.
+
+It also runs an OpenAPI file directly. That makes a quick smoke test, though with no scripts it only tells you that each request could be sent:
+
+apiferry-server run openapi.yaml
+
+### A GitHub Actions job
+
+name: API tests
+on: [push]
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: curl -fsSL https://saikatnjm.github.io/apiferry/install.sh | sh -s -- --no-service
+      - run: |
+          ~/.local/bin/apiferry-server run tests/shop.postman_collection.json \
+            -e tests/ci.postman_environment.json \
+            --env-var token="${{ secrets.API_TOKEN }}" \
+            --reporter-json results.json
+
+With Newman, replace the last two steps with npx newman run and the same -e and --env-var options.
+
+### The options you will need
+
+ | Newman | Postman CLI | Apiferry |
+Environment file | -e | -e | -e |
+CSV or JSON data | -d | -d | -d |
+Run n times | -n | -n | -n |
+One folder | --folder name | -i | --folder name |
+Set a variable | --env-var | --env-var | --env-var |
+Stop at first failure | --bail | --bail | --bail |
+Pause between requests | --delay-request | --delay-request | --delay-request |
+
+### Mistakes that make a green run meaningless
+
+  - No tests. A 500 response is still a response. Without pm.test, nothing fails.
+
+  - Secrets in the environment file. Leave the value empty in Git and pass it with --env-var from your CI secrets.
+
+  - Requests that depend on old data. Create what you need at the start of the run and delete it at the end.
+
+### Which one to pick
+
+If Newman works today and your collections are v2.1 files, there is no rush to change. If your team has moved to Postman v12 and its Git workflow, use the Postman CLI. If you want a single file, no account, and the same tool that hosts your team's collections, try Apiferry's.
+
+### Questions people ask
+
+Is Newman deprecated?
+Postman's documentation still covers Newman but recommends the Postman CLI. Newman reads v2.1 JSON collections and can't run the v3 format that Postman v12 uses in Local View.
+
+Can I run a Postman collection without a Postman account?
+Yes. Newman and apiferry-server run both take an exported file and need no account. The Postman CLI can also run a local file by its path.
+
+How do I make CI fail when an API test fails?
+Use the exit code. With apiferry-server run it is 0 when every test passed and every request was sent, 1 when not, and 2 when the command itself is wrong. CI systems treat anything but 0 as a failure.
+
+Can I run a collection with a CSV file from the command line?
+Yes. All three tools take a CSV or JSON file with -d, and run the collection once per row.
+
+
+## Postman Collection Runner: limits, CSV data, free alternative
+
+URL: https://saikatnjm.github.io/apiferry/blog/postman-collection-runner-data-file.html
+
+Many articles still say the Collection Runner is capped at 25 runs a month on the free plan. Postman's own documentation says otherwise for its 2026 plans. Here is the current state, plus a working example of data-driven runs.
+
+### Is the Collection Runner limited?
+
+Postman's resource usage page (checked 24 December 2026) says:
+
+  - On the 2026 plans, manual Collection Runner runs are unlimited.
+
+  - On older plans, there was a monthly limit. If you are still on a legacy plan, it can still apply, and each iteration counts as a run.
+
+  - Scheduled runs are different. They happen in Postman's cloud, and their requests count towards your monitoring allowance. The pricing page lists 1,000 requests a month on the Free plan.
+
+  - GraphQL and gRPC runs need a paid plan.
+
+So if you see "limit reached", check two things: whether your account is on an older plan, and whether the run was scheduled instead of manual.
+
+### Run a collection with a data file
+
+A data file runs the same requests once per row, with different values each time. It works the same way in Postman and in Apiferry. Say you want to check a list of products.
+
+### 1. Make the file
+
+The first row holds the column names:
+
+id,name
+1,Mechanical keyboard
+2,USB-C cable
+
+JSON works too, as a list of objects:
+
+[{"id": 1, "name": "Mechanical keyboard"},
+ {"id": 2, "name": "USB-C cable"}]
+
+### 2. Use the columns in the request
+
+A column is a variable, so the URL can be:
+
+{{baseUrl}}/products/{{id}}
+
+### 3. Test each row
+
+In the script that runs after the response, read the row with pm.iterationData:
+
+const expected = pm.iterationData.get("name");
+
+pm.test("found " + expected, () => {
+  pm.response.to.have.status(200);
+  pm.expect(pm.response.json().name).to.equal(expected);
+});
+
+Putting the value in the test's name is worth the extra word. When row 87 of 200 fails, the result tells you which one it was.
+
+### 4. Run it
+
+Open the runner for the collection, choose the file, and check that the number of rows is what you expect before you start.
+
+### When the data file doesn't work
+
+  - The variable shows as {{id}} in the URL. The column name doesn't match. Look for a space after a comma in the first row, or a capital letter.
+
+  - A value is always the same. A script may be setting a variable with the same name. In Apiferry, variables set for the run win over the data file, and the data file wins over the environment.
+
+  - A number test fails. Values from a CSV file may arrive as text. Convert before you compare: Number(pm.iterationData.get("id")).
+
+  - It works when you press Send, but not in the run. There is no data row when you send a single request. Set a default value in the environment.
+
+### The same thing in Apiferry, free and offline
+
+Apiferry's runner does the job on your own computer, with no account and no plan:
+
+  - Run a whole collection or one folder, choose the requests and their order.
+
+  - Set iterations and a delay, and load a CSV or JSON file.
+
+  - Stop at the first failure if you want to.
+
+  - Filter results by passed, failed and skipped, and export them.
+
+  - pm.execution.setNextRequest and skipRequest work, so flows with conditions carry over.
+
+For scheduled runs, your own team server can run a collection every 5 minutes up to once a day. There is no request allowance, because it is your machine.
+
+What it doesn't do: load testing with virtual users, which Postman has, and runs of WebSocket, Socket.IO, MQTT or gRPC requests.
+
+### Or skip the window
+
+The same collection and data file run in a terminal:
+
+apiferry-server run shop.postman_collection.json -d products.csv
+
+The command line guide compares this with Newman and the Postman CLI, and has a CI job to copy.
+
+### Questions people ask
+
+Is the Postman Collection Runner free?
+Yes. Postman's documentation says manual Collection Runner runs are unlimited in its 2026 pricing plans. Older plans had a monthly limit, and scheduled runs count towards a separate monitoring allowance.
+
+What file types can I use for iteration data?
+CSV with a header row, or a JSON list of objects. This is the same in Postman and Apiferry.
+
+How do I read a CSV value in a script?
+Use pm.iterationData.get("column"). In the URL, headers or body, write the column name in double curly brackets.
+
+Is there a free alternative to the Collection Runner?
+Yes. Apiferry has a runner in its free desktop app, with data files, ordering and exported results, and it works offline with no account.
+
+
+## Convert Swagger or OpenAPI to a Postman collection: 3 free ways
+
+URL: https://saikatnjm.github.io/apiferry/blog/openapi-swagger-to-postman-collection.html
+
+Your API has a Swagger page, and you want its endpoints as requests you can send. Here are three free ways to do it, what goes wrong most often, and how to update the collection when the API changes without losing your work.
+
+### Which way to use
+
+  - You already use Postman: its built-in import.
+
+  - You need it in a script or build: the openapi-to-postmanv2 command.
+
+  - You only have a link to a docs page, or don't want an account: paste the link into Apiferry.
+
+There is no need to upload a private spec to an online converter. All three can work from a file on your computer.
+
+### First, find the spec
+
+A Swagger UI page is only a viewer. The spec itself is a JSON or YAML file behind it. There is often a link to it under the page title. If not, open your browser's developer tools, go to the Network tab, reload, and look for a file such as swagger.json, openapi.json or v3/api-docs.
+
+### Way 1: import it in Postman
+
+  - In your workspace, click Use resources or import, then Import.
+
+  - Choose the file, or paste a link or the text.
+
+  - Pick Postman Collection, or Specification with a Postman Collection if you want to keep the spec in Postman as well.
+
+A collection generated from a specification can be kept in sync with it. The steps are from Postman's import page, checked 24 December 2026.
+
+### Way 2: one command
+
+Postman publishes its converter as an open-source npm package. It reads OpenAPI 3.0, 3.1 and Swagger 2.0, and needs Node.js but no account:
+
+npm i -g openapi-to-postmanv2
+openapi2postmanv2 -s openapi.yaml -o collection.json -p -O folderStrategy=Tags
+
+folderStrategy=Tags groups requests by the tags in the spec, which is usually how the docs page is organised.
+
+### Way 3: paste the docs link
+
+Apiferry can start from the page you are looking at, so you don't have to find the file first. It works out the spec behind Swagger UI, ReDoc and Scalar pages, including those made by Django's drf-yasg.
+
+  - Open Apiferry and pick This computer. There is no sign-up.
+
+  - Press Ctrl+O and paste the link, or drop in a JSON or YAML file.
+
+  - Check the list of requests it found, then click Import.
+
+Requests are grouped into folders by their first tag, and example bodies leave out read-only fields such as id. You also get notes about weak spots in the spec, for example endpoints that change data with no authentication, or tokens sent in the URL.
+
+Need the result in Postman? Open the collection's menu and choose Export. The file is in Postman's v2.1 format.
+
+### When the API changes
+
+This is where many people lose work. Importing the spec again gives you a second collection, and the examples and scripts you added are in the first one. Your options:
+
+  - Postman: use its sync between a specification and the collection generated from it.
+
+  - The command: openapi2postmanv2 -s spec.yaml --sync collection.json -o updated.json.
+
+  - Apiferry: import the spec again and choose Add to your existing collection. Endpoints you already have are left alone. New ones go into the folder where their neighbours are. Nothing is deleted, so a renamed endpoint shows up as new and you remove the old one yourself.
+
+### Common problems
+
+  - Every request goes to the wrong address. The spec's servers entry is missing, or points to localhost. Change the base URL variable once instead of editing each request.
+
+  - Everything returns 401. The spec says which kind of auth is used, but not your token. Set it on the collection and let requests inherit it.
+
+  - Bodies are full of "string" and 0. The spec has no examples. Adding example values there fixes it for everyone.
+
+  - All requests are in one long list. The operations have no tags.
+
+  - The import fails. Check that you have the spec and not the HTML page around it. A spec file starts with openapi or swagger near the top.
+
+### Questions people ask
+
+How do I convert Swagger to a Postman collection for free?
+Import the file or link in Postman, run Postman's open-source openapi-to-postmanv2 command, or import it into Apiferry and export it in Postman's format. All three are free.
+
+Can I convert OpenAPI to Postman without an account?
+Yes. The openapi-to-postmanv2 command and Apiferry's This computer mode both work without signing in.
+
+What is the difference between Swagger and OpenAPI?
+OpenAPI is the current name of the specification. Swagger was its earlier name, used up to version 2.0, and it lives on in tools such as Swagger UI.
+
+Will importing again overwrite my changes?
+In Apiferry, no: choose Add to your existing collection and only new endpoints are added. In Postman, use the sync between a specification and its collection instead of importing a second time.

@@ -18,7 +18,7 @@
   <url><loc>https://saikatnjm.github.io/apiferry/blog/postman-offline-without-login.html</loc><lastmod>2026-12-12</lastmod></url>
   <url><loc>https://saikatnjm.github.io/apiferry/blog/lightweight-postman-alternative.html</loc><lastmod>2026-12-12</lastmod></url>
   <url><loc>https://saikatnjm.github.io/apiferry/blog/postman-vs-insomnia-vs-yaak.html</loc><lastmod>2026-12-12</lastmod></url>
-  <url><loc>https://saikatnjm.github.io/apiferry/blog/</loc><lastmod>2026-12-12</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/</loc><lastmod>2026-12-24</lastmod></url>
   <url><loc>https://saikatnjm.github.io/apiferry/blog/rust-postman-alternative.html</loc><lastmod>2026-12-14</lastmod></url>
   <url><loc>https://saikatnjm.github.io/apiferry/blog/postman-vs-rust-api-client.html</loc><lastmod>2026-12-14</lastmod></url>
   <url><loc>https://saikatnjm.github.io/apiferry/blog/insomnia-vs-rust-api-client.html</loc><lastmod>2026-12-14</lastmod></url>
@@ -31,4 +31,9 @@
   <url><loc>https://saikatnjm.github.io/apiferry/features/trash.html</loc><lastmod>2026-12-14</lastmod></url>
   <url><loc>https://saikatnjm.github.io/apiferry/features/save-values.html</loc><lastmod>2026-12-14</lastmod></url>
   <url><loc>https://saikatnjm.github.io/apiferry/features/team-management.html</loc><lastmod>2026-12-14</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/open-source-postman-alternatives.html</loc><lastmod>2026-12-24</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/postman-mcp-server-alternative.html</loc><lastmod>2026-12-24</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/run-postman-collection-command-line-ci.html</loc><lastmod>2026-12-24</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/postman-collection-runner-data-file.html</loc><lastmod>2026-12-24</lastmod></url>
+  <url><loc>https://saikatnjm.github.io/apiferry/blog/openapi-swagger-to-postman-collection.html</loc><lastmod>2026-12-24</lastmod></url>
 </urlset>
