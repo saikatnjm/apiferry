@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Postman MCP server vs self-hosted: Claude Code, Cursor setup</title>
+<meta name="description" content="What an API client&#x27;s MCP server does, how Postman&#x27;s works, and how to connect Claude Code, Cursor, Codex or Gemini CLI to a free, self-hosted one in a few minutes.">
+<link rel="canonical" href="https://saikatnjm.github.io/apiferry/blog/postman-mcp-server-alternative.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Apiferry">
+<meta property="og:title" content="Postman MCP server vs self-hosted: Claude Code, Cursor setup">
+<meta property="og:description" content="What an API client&#x27;s MCP server does, how Postman&#x27;s works, and how to connect Claude Code, Cursor, Codex or Gemini CLI to a free, self-hosted one in a few minutes.">
+<meta property="og:url" content="https://saikatnjm.github.io/apiferry/blog/postman-mcp-server-alternative.html">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Postman MCP server vs self-hosted: Claude Code, Cursor setup", "description": "What an API client's MCP server does, how Postman's works, and how to connect Claude Code, Cursor, Codex or Gemini CLI to a free, self-hosted one in a few minutes.", "datePublished": "2026-12-24", "dateModified": "2026-12-24", "url": "https://saikatnjm.github.io/apiferry/blog/postman-mcp-server-alternative.html", "mainEntityOfPage": "https://saikatnjm.github.io/apiferry/blog/postman-mcp-server-alternative.html", "inLanguage": "en", "author": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "publisher": {"@type": "Organization", "name": "Apiferry", "url": "https://saikatnjm.github.io/apiferry/"}, "isPartOf": {"@type": "Blog", "name": "Apiferry guides", "url": "https://saikatnjm.github.io/apiferry/blog/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Apiferry", "item": "https://saikatnjm.github.io/apiferry/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://saikatnjm.github.io/apiferry/blog/"}, {"@type": "ListItem", "position": 3, "name": "Give your AI tool your API collections, from your own server.", "item": "https://saikatnjm.github.io/apiferry/blog/postman-mcp-server-alternative.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does Postman have an MCP server?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Postman offers an official MCP server, remote or local, that works with your Postman account and its workspaces, collections, specs, mocks and monitors."}}, {"@type": "Question", "name": "Can I use an API client's MCP server without a Postman account?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Apiferry's MCP server is built into its own free, self-hosted server. You sign in with an account on that server."}}, {"@type": "Question", "name": "Do I need an AI API key?", "acceptedAnswer": {"@type": "Answer", "text": "Not for Apiferry. It stores no AI key. Your AI tool uses its own subscription or model."}}, {"@type": "Question", "name": "Does it work with local models?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, through a client that speaks MCP, such as LM Studio or Cline. Ollama runs models but isn't an MCP client itself."}}]}</script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='7' width='9' height='6' rx='1.5' fill='%2322d3ee' opacity='.75'/%3E%3Cpath d='M3 14 H29 L25.5 22 H6.5 Z' fill='%2322d3ee'/%3E%3Cpath d='M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0' fill='none' stroke='%2322d3ee' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/data.js" defer blocking="render"></script>
+<script src="../assets/site.js" defer blocking="render"></script>
+<script src="../assets/analytics.js" defer></script>
+<noscript><style>@media (max-width:900px){nav.top .wrap{flex-wrap:wrap;height:auto;padding-bottom:10px}nav.top .links{display:flex;position:static;flex-flow:row wrap;width:100%;padding:0;border:0;background:none;gap:4px 18px}.burger{display:none}}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sky" aria-hidden="true"></div>
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a>
+    <a class="gh m" href="../install.html">Install</a>
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><i></i></button>
+    <div class="links" id="nav-links"><a href="../benchmarks.html">Benchmarks</a><a href="../compare.html">Compare</a><a href="../why-rust.html">Why Rust</a><a href="../ai.html">AI tools</a><a href="../blog/index.html" aria-current="page">Blog</a><a class="ghi" href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.67.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0z"/></svg><span>GitHub</span></a><a class="gh" href="../install.html">Install, free</a></div>
+  </div>
+</nav>
+<main class="wrap" id="main">
+
+  <header class="page-hero post">
+    <p class="eyebrow"><a href="../blog/index.html">guides</a> · mcp &amp; ai tools</p>
+    <h1>Give your AI tool your API collections, <span class="grad">from your own server.</span></h1>
+    <p class="lead">An MCP server lets Claude Code, Cursor or Codex read your API collections and send requests. Postman has one that works with your Postman account. Apiferry has one built into the server you run yourself. Here is how they differ and how to set it up.</p>
+    <p class="meta"><time datetime="2026-12-24">2026-12-24</time> · 4 min read</p>
+  </header>
+  <article class="prose">
+
+<h2 id="what">What it is good for</h2>
+<p>Without MCP, you paste endpoints and sample responses into the chat, and they are out of date by next week. With it, the assistant looks things up itself. Things you can ask:</p>
+<ul>
+  <li>"Send every GET request in Orders and tell me which ones fail."</li>
+  <li>"Import this Swagger link into a new collection and write a description for every request."</li>
+  <li>"Log in with the Auth/Login request and save the token in the Dev environment."</li>
+  <li>"I added <code>refresh_token</code> to the login response. Update the docs for that request."</li>
+</ul>
+
+<h2 id="compare">Postman's MCP server and Apiferry's</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Postman MCP server and Apiferry MCP server compared"><table class="cmp"><tr><td></td><th scope="col">Postman</th><th scope="col">Apiferry</th></tr><tr><td class="k">Works on</td><td>Your workspaces in Postman, through its API</td><td>Collections on your own Apiferry server</td></tr><tr><td class="k">Account</td><td>A Postman account</td><td>An account on your server</td></tr><tr><td class="k">Where it runs</td><td>Postman's remote server, or a local copy you start</td><td>Inside the Apiferry server, at <code>/mcp</code></td></tr><tr><td class="k">Sign-in</td><td>API key, optional on the US remote server</td><td>A token you can revoke at any time</td></tr><tr><td class="k">Size</td><td>Tool sets from minimal to 100+ tools</td><td>One small set: read, edit, import, export, send</td></tr><tr><td class="k">Best at</td><td>Specs, mocks, monitors and code generation on Postman's platform</td><td>Collections that have to stay on your own network</td></tr></table></div>
+<p class="small">Postman's details are from its <a href="https://learning.postman.com/docs/developer/postman-api/postman-mcp-server/overview/" rel="noopener">MCP server overview</a>, checked 24 December 2026.</p>
+<p>If your team lives in Postman, use Postman's. It is official and covers far more of their platform. The rest of this page is for people who want their collections, and the assistant's access to them, on a machine they control.</p>
+
+<h2 id="setup">Set it up</h2>
+<ol>
+  <li><b>Run Apiferry.</b> The <a href="../install.html#server">team server</a> is one file or one Docker container.</li>
+  <li><b>Make a token.</b> In the desktop app, open the user menu, then <b>Account and AI tools</b>. Pick your tool and click <b>Connect</b>.</li>
+  <li><b>Paste what it shows you</b> into your tool, then restart the tool. The panel turns green after the first call.</li>
+</ol>
+<p>To do it by hand, replace <code>HOST</code> and <code>af_TOKEN</code> in the lines below.</p>
+<h3>Claude Code</h3>
+<div class="cmdw"><pre class="cmd">claude mcp add --scope user --transport http apiferry https://HOST/mcp --header "Authorization: Bearer af_TOKEN"</pre></div>
+<h3>Cursor, in <code>~/.cursor/mcp.json</code></h3>
+<div class="cmdw"><pre class="cmd file">{"mcpServers":{"apiferry":{"url":"https://HOST/mcp","headers":{"Authorization":"Bearer af_TOKEN"}}}}</pre></div>
+<h3>OpenAI Codex CLI, in <code>~/.codex/config.toml</code></h3>
+<div class="cmdw"><pre class="cmd file">[mcp_servers.apiferry]
+url = "https://HOST/mcp"
+http_headers = { "Authorization" = "Bearer af_TOKEN" }</pre></div>
+<h3>Gemini CLI</h3>
+<div class="cmdw"><pre class="cmd">gemini mcp add --transport http --header "Authorization: Bearer af_TOKEN" apiferry https://HOST/mcp</pre></div>
+<p>VS Code, Windsurf, Cline, Zed and LM Studio are on the <a href="../ai.html">AI tools page</a>.</p>
+
+<h2 id="first">A good first task</h2>
+<p>Start with something that only reads, so you can see how the assistant behaves:</p>
+<div class="cmdw"><pre class="cmd file">List the collections in my workspace. Pick the smallest one and
+explain what each request does. Don't change anything.</pre></div>
+<p>Then let it work somewhere harmless, such as a new collection made from a public spec. Once you trust it, point it at real work.</p>
+
+<h2 id="safety">Keep it safe</h2>
+<ul>
+  <li><b>The token acts as you.</b> It has your roles and nothing more. If the assistant should only read, make the token from an account with the Viewer role.</li>
+  <li><b>Sending is real.</b> A <code>DELETE</code> sent by an assistant deletes. Point it at a test environment, not production.</li>
+  <li><b>What it reads goes to its model.</b> Apiferry sends nothing to an AI company by itself, but your AI tool passes what it reads to whichever model it uses. For full privacy, use a local model through a client such as LM Studio.</li>
+  <li><b>Revoke tokens you don't use.</b> Access stops at once.</li>
+</ul>
+
+<h2 id="limits">What it can't do yet</h2>
+<p>ChatGPT only connects to custom MCP servers through OAuth, which Apiferry doesn't offer yet. Claude.ai on the web needs your server to be reachable over HTTPS from the internet. And Apiferry can't act as an MCP <i>client</i>: if you want to test an MCP server you are building, Postman and Insomnia can do that.</p>
+
+<h2 id="faq">Questions people ask</h2><div class="faq"><details><summary>Does Postman have an MCP server?</summary><p>Yes. Postman offers an official MCP server, remote or local, that works with your Postman account and its workspaces, collections, specs, mocks and monitors.</p></details><details><summary>Can I use an API client's MCP server without a Postman account?</summary><p>Yes. Apiferry's MCP server is built into its own free, self-hosted server. You sign in with an account on that server.</p></details><details><summary>Do I need an AI API key?</summary><p>Not for Apiferry. It stores no AI key. Your AI tool uses its own subscription or model.</p></details><details><summary>Does it work with local models?</summary><p>Yes, through a client that speaks MCP, such as LM Studio or Cline. Ollama runs models but isn't an MCP client itself.</p></details></div>
+  </article>
+<section class="related"><div class="sh rv"><p class="eyebrow">read next</p><h2>Keep reading</h2></div><div class="morelinks"><a class="rv" href="../blog/self-hosted-postman-alternative.html"><i>blog/self-hosted-postman-alternative</i><b>Self-host your team's API client in ten minutes.</b><span>Step by step: run the Apiferry team server on a PC, a Raspberry Pi or a VPS with Docker or one command, add free HTTPS, invite your team, and back it up. Free and open source.</span></a><a class="rv" href="../blog/openapi-swagger-to-postman-collection.html"><i>blog/openapi-swagger-to-postman-collection</i><b>Turn a Swagger or OpenAPI spec into a collection.</b><span>Turn a Swagger or OpenAPI spec into a Postman collection with Postman's import, one command, or a pasted docs link. Plus how to update it later.</span></a><a class="rv" href="../ai.html"><i>ai.html</i><b>AI integration</b><span>Setup for every AI tool through the built-in MCP server.</span></a><a class="rv" href="../install.html"><i>install.html</i><b>Install Apiferry</b><span>Desktop app for Windows, macOS and Linux, and the team server.</span></a></div></section>
+  <section id="get">
+    <div class="sh rv"><p class="eyebrow">free. really.</p><h2>Try it in <span class="grad">one command.</span></h2></div>
+    <div class="setup">
+      <div class="term hud rv"><div class="tbar"><i class="led"></i><b>~/apiferry</b></div><pre class="tty" data-term="setup"><span class="l p">❯ ./apiferry-server</span>
+
+<span class="l ">  Apiferry server 0.1.0</span>
+<span class="l ">  local:  http://localhost:8080</span>
+<span class="l ">  team:   http://192.168.1.20:8080   &lt;- share this</span>
+<span class="l ok">  ✓ ready · one file, nothing else to install</span>
+
+<span class="l p">❯ cloudflared tunnel --url http://localhost:8080</span>
+<span class="l ok">  ✓ https://your-team.trycloudflare.com  (free HTTPS)</span>
+<span class="l p">❯ <span class="caret"></span></span></pre></div>
+      <div class="rv">
+        <ul class="pts">
+          <li><b>Alone?</b> Open the desktop app and pick <b>This computer</b>. The server is built in; nothing leaves your machine.</li>
+          <li><b>Team?</b> Run the server on any box, even a Raspberry Pi, and invite people with a link. Teammates use the desktop app or a browser.</li>
+          <li><b>On the internet?</b> Free HTTPS with Cloudflare Tunnel, Caddy or Tailscale.</li>
+          <li><b>AI?</b> Create a token and connect any MCP tool: Claude, Gemini CLI, Codex, Cursor, VS Code and more.</li>
+        </ul>
+        <div class="cta"><a class="btn primary" href="../install.html">Install guide</a><a class="btn" href="../connect.html">Connect to a server</a><a class="btn" href="https://github.com/saikatnjm/apiferry">Star on GitHub</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/self-hosting.md">Self-hosting guide</a><a class="btn" href="https://github.com/saikatnjm/apiferry/blob/main/docs/single-user.md">Use it alone</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap site-foot">
+  <div class="fcols"><div class="fabout"><a class="brand" href="../index.html"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect x="12" y="7" width="9" height="6" rx="1.5" fill="url(#lg)" opacity=".75"/><path d="M3 14 H29 L25.5 22 H6.5 Z" fill="url(#lg)"/><path d="M3 26 q3.25 -2.5 6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/></svg><b>Apiferry</b></a><p>An API client and team server, all in Rust. Free and MIT licensed.</p><a class="coffee star" href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l2.8 5.6 6.2.9-4.5 4.4 1.1 6.1-5.6-2.9-5.6 2.9 1.1-6.1L3 9.5l6.2-.9z"/></svg> Star on GitHub</a><a class="coffee" href="https://buymeacoffee.com/njmsaikat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3"/></svg> Buy me a coffee</a></div><div><h2>Product</h2><a href="../install.html">Install</a><a href="../features/index.html">Features</a><a href="../benchmarks.html">Benchmarks</a><a href="../why-rust.html">Why Rust</a><a href="../security.html">Security</a></div><div><h2>Compare</h2><a href="../compare.html">All compared</a><a href="../vs-postman.html">vs Postman</a><a href="../vs-insomnia.html">vs Insomnia</a><a href="../vs-bruno.html">vs Bruno</a><a href="../vs-hoppscotch.html">vs Hoppscotch</a></div><div><h2>AI</h2><a href="../ai.html">AI tools</a><a href="../connect.html">Connect (MCP)</a><a href="../llms.txt">llms.txt</a><a href="../llms-full.txt">llms-full.txt</a></div><div><h2>Project</h2><a href="https://github.com/saikatnjm/apiferry" target="_blank" rel="noopener">GitHub</a><a href="../blog/index.html">Blog</a><a href="../install.html#downgrade">Downgrade</a><a href="https://github.com/saikatnjm/apiferry/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a></div></div>
+  <p class="legal">Not affiliated with Postman, Inc. or Kong Inc. (Insomnia); their names are trademarks of their owners and are used only to say what was measured. This website counts visits with Google Analytics; the app has no telemetry (<a href="../security.html#website">details</a>). <span>Made in Rust</span></p>
+</footer>
+</body>
+</html>
